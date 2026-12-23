@@ -4,3 +4,4 @@
  * carreguem o cliente do banco.
  */
 export { getLedgerService } from './infra/ledger-service'
+export { getReconciliationService } from './infra/reconciliation-service'

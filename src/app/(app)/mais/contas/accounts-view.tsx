@@ -11,6 +11,7 @@ import type { AccountTotals, AccountView } from '@/server/modules/accounts'
 import { AccountCard } from './account-card'
 import { AccountSheet } from './account-sheet'
 import { callApi } from './api-client'
+import { ReconcileSheet } from './reconcile-sheet'
 
 export type AccountsViewProps = {
   accounts: AccountView[]
@@ -20,7 +21,7 @@ export type AccountsViewProps = {
 /**
  * Tela `Mais > Contas`: lista, cria, edita e arquiva contas. Os dados chegam prontos do
  * servidor (saldos e uso do limite do ledger); depois de cada mutação a página é recarregada
- * por `router.refresh()`. Ponto de extensão da conferência de saldo (F1-04): `AccountCard`.
+ * por `router.refresh()`. A conferência de saldo (F1-04) abre o `ReconcileSheet`.
  */
 export function AccountsView({ accounts, totals }: AccountsViewProps) {
   const router = useRouter()
@@ -28,6 +29,7 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
   const [editing, setEditing] = useState<AccountView | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [reconciling, setReconciling] = useState<AccountView | null>(null)
 
   const active = accounts.filter((account) => !account.isArchived)
   const archived = accounts.filter((account) => account.isArchived)
@@ -125,6 +127,7 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
                   account={account}
                   busy={busyId === account.id}
                   onEdit={openEdit}
+                  onReconcile={setReconciling}
                   onToggleArchive={toggleArchive}
                 />
               ))}
@@ -150,6 +153,7 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
                         account={account}
                         busy={busyId === account.id}
                         onEdit={openEdit}
+                        onReconcile={setReconciling}
                         onToggleArchive={toggleArchive}
                       />
                     ))}
@@ -160,6 +164,8 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
           ) : null}
         </div>
       )}
+
+      <ReconcileSheet account={reconciling} onClose={() => setReconciling(null)} />
 
       <AccountSheet
         open={sheetOpen}

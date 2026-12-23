@@ -121,6 +121,7 @@ export function bindToTransaction(
     refsExist: (...args) => tx.refsExist(...args),
     listTransactions: (...args) => tx.listTransactions(...args),
     findTxnByOccurrenceKey: (...args) => tx.findTxnByOccurrenceKey(...args),
+    sumByBucketUntil: (...args) => tx.sumByBucketUntil(...args),
     linkRefsExist: (...args) => tx.linkRefsExist(...args),
     withTransaction: (fn) => fn(tx),
   }
@@ -203,12 +204,25 @@ export async function runInTransaction<T>(
   ctx: LedgerContext,
   fn: (uow: LedgerUnitOfWork) => Promise<T>,
 ): Promise<T> {
+  return runInTransactionWithTx(deps, ctx, fn)
+}
+
+/**
+ * Variante INTERNA do módulo `ledger` (não reexportada): entrega também a `LedgerTx`, para
+ * use-cases do próprio ledger que precisam de locks de linha (`lockTxns`,
+ * `incrementBalance`). Mesmas regras de `runInTransaction`.
+ */
+export async function runInTransactionWithTx<T>(
+  deps: LedgerDeps,
+  ctx: LedgerContext,
+  fn: (uow: LedgerUnitOfWork, tx: LedgerTx) => Promise<T>,
+): Promise<T> {
   let events: LedgerMutationEvent[] = []
   const result = await deps.repo.withTransaction(async (tx) => {
     events = []
     const uow = createUnitOfWork(deps, tx, ctx, events)
     try {
-      return await fn(uow)
+      return await fn(uow, tx)
     } finally {
       uow.close()
     }

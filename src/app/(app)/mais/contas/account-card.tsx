@@ -10,6 +10,7 @@ export type AccountCardProps = {
   account: AccountView
   busy?: boolean
   onEdit: (account: AccountView) => void
+  onReconcile: (account: AccountView) => void
   onToggleArchive: (account: AccountView) => void
 }
 
@@ -18,7 +19,13 @@ export type AccountCardProps = {
  * automático), pendente/previsto quando existirem e a barra de uso do limite. Tudo o que é
  * número vem do ledger; aqui só se apresenta.
  */
-export function AccountCard({ account, busy, onEdit, onToggleArchive }: AccountCardProps) {
+export function AccountCard({
+  account,
+  busy,
+  onEdit,
+  onReconcile,
+  onToggleArchive,
+}: AccountCardProps) {
   const usage = summarizeUsage(account)
   const { pending, planned, current } = account.balance
   const hasSecondary = pending !== 0 || planned !== 0
@@ -76,7 +83,12 @@ export function AccountCard({ account, busy, onEdit, onToggleArchive }: AccountC
         </div>
       ) : null}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
+        {!account.isArchived ? (
+          <Button variant="ghost" disabled={busy} onClick={() => onReconcile(account)}>
+            Conferir saldo
+          </Button>
+        ) : null}
         <Button variant="ghost" disabled={busy} onClick={() => onEdit(account)}>
           Editar
         </Button>

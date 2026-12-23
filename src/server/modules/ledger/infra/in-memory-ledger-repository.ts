@@ -232,6 +232,20 @@ export class InMemoryLedgerRepository implements LedgerRepository {
     return found ? clone(found) : null
   }
 
+  async sumByBucketUntil(userId: string, accountId: string, untilDate: Date): Promise<Buckets> {
+    const total = zeroBuckets()
+    for (const txn of this.txns.values()) {
+      if (
+        txn.userId === userId &&
+        txn.accountId === accountId &&
+        txn.date.getTime() <= untilDate.getTime()
+      ) {
+        total[bucketOf(txn.status)] += txn.amount
+      }
+    }
+    return total
+  }
+
   async linkRefsExist(
     _userId: string,
     refs: { statementId: string | null; seriesId: string | null; importBatchId: string | null },
@@ -379,6 +393,9 @@ class InMemoryTx implements LedgerTx {
   }
   findTxnByOccurrenceKey(userId: string, occurrenceKey: string) {
     return this.repo.findTxnByOccurrenceKey(userId, occurrenceKey)
+  }
+  sumByBucketUntil(userId: string, accountId: string, untilDate: Date) {
+    return this.repo.sumByBucketUntil(userId, accountId, untilDate)
   }
   linkRefsExist(
     userId: string,

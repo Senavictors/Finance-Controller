@@ -281,9 +281,9 @@ await ledger.runInTransaction(ctx, async (uow) => {
 
 | código                                                                                          | HTTP |
 | ----------------------------------------------------------------------------------------------- | ---- |
-| `LEDGER_INVALID_SIGN`, `LEDGER_ZERO_AMOUNT`, `LEDGER_AMOUNT_OUT_OF_RANGE`, `LEDGER_INVALID_DATE`, `LEDGER_INVALID_KIND`, `LEDGER_SAME_ACCOUNT`, `LEDGER_USE_TRANSFER`, `LEDGER_CARD_TRANSFER_SOURCE`, `LEDGER_EMPTY_PATCH`, `LEDGER_INVALID_INPUT`, `LEDGER_INVALID_LINK` | 400 |
+| `LEDGER_INVALID_SIGN`, `LEDGER_ZERO_AMOUNT`, `LEDGER_AMOUNT_OUT_OF_RANGE`, `LEDGER_INVALID_DATE`, `LEDGER_INVALID_KIND`, `LEDGER_SAME_ACCOUNT`, `LEDGER_USE_TRANSFER`, `LEDGER_CARD_TRANSFER_SOURCE`, `LEDGER_EMPTY_PATCH`, `LEDGER_INVALID_INPUT`, `LEDGER_INVALID_LINK`, `RECON_DATE_IN_FUTURE` | 400 |
 | `LEDGER_ACCOUNT_NOT_FOUND`, `LEDGER_TXN_NOT_FOUND`, `LEDGER_CATEGORY_NOT_FOUND`, `LEDGER_MERCHANT_NOT_FOUND`, `LEDGER_LINK_NOT_FOUND` | 404 |
-| `LEDGER_RECONCILED_LOCKED`, `LEDGER_INVALID_STATUS_CHANGE`, `LEDGER_TRANSFER_ACCOUNT_IMMUTABLE`, `LEDGER_TRANSFER_KIND_IMMUTABLE`, `LEDGER_TRANSFER_PAIR_BROKEN`, `LEDGER_ACCOUNT_ARCHIVED`, `LEDGER_CONCURRENT_UPDATE`, `LEDGER_DUPLICATE_KEY`, `LEDGER_NESTED_TRANSACTION` | 409 |
+| `LEDGER_RECONCILED_LOCKED`, `LEDGER_INVALID_STATUS_CHANGE`, `LEDGER_TRANSFER_ACCOUNT_IMMUTABLE`, `LEDGER_TRANSFER_KIND_IMMUTABLE`, `LEDGER_TRANSFER_PAIR_BROKEN`, `LEDGER_ACCOUNT_ARCHIVED`, `LEDGER_CONCURRENT_UPDATE`, `LEDGER_DUPLICATE_KEY`, `LEDGER_NESTED_TRANSACTION`, `RECON_DATE_BEFORE_LAST`, `RECON_ADJUSTMENT_MOVED` | 409 |
 
 Corpo de erro: `{ error, code }` (validação Zod: `code: 'VALIDATION_FAILED'` com `details`; sessão: 401 `UNAUTHORIZED`).
 
@@ -302,4 +302,4 @@ Todas chamam `requireAuth()` no handler (além do proxy) e filtram por `userId`;
 
 ## Fora deste módulo
 
-CRUD de contas e regra do saldo inicial (F1-02), faturas/parcelas/pagamento de fatura (F1-03; o ledger só expõe vínculos e unit of work), reconciliação com o banco e desconciliar (F1-04), previstos automáticos e matching (F3/F4).
+CRUD de contas e regra do saldo inicial (F1-02), faturas/parcelas/pagamento de fatura (F1-03; o ledger só expõe vínculos e unit of work), travamento e desconciliar (fora do escopo entregue da F1-04; a conferência de saldo está em [`reconciliacao.md`](reconciliacao.md)), previstos automáticos e matching (F3/F4).

@@ -222,6 +222,9 @@ export const LEDGER_ERROR_CODES = [
   'LEDGER_LINK_NOT_FOUND',
   'LEDGER_DUPLICATE_KEY',
   'LEDGER_NESTED_TRANSACTION',
+  'RECON_DATE_IN_FUTURE',
+  'RECON_DATE_BEFORE_LAST',
+  'RECON_ADJUSTMENT_MOVED',
 ] as const
 export type LedgerErrorCode = (typeof LEDGER_ERROR_CODES)[number]
 
@@ -253,6 +256,9 @@ const CATEGORY_BY_CODE: Record<LedgerErrorCode, LedgerErrorCategory> = {
   LEDGER_LINK_NOT_FOUND: 'NOT_FOUND',
   LEDGER_DUPLICATE_KEY: 'CONFLICT',
   LEDGER_NESTED_TRANSACTION: 'CONFLICT',
+  RECON_DATE_IN_FUTURE: 'INVALID',
+  RECON_DATE_BEFORE_LAST: 'CONFLICT',
+  RECON_ADJUSTMENT_MOVED: 'CONFLICT',
 }
 
 /** Erro de regra do ledger com código estável (a camada HTTP traduz para 400/404/409). */

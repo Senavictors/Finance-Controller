@@ -1,14 +1,14 @@
 ---
 id: FC2-F1-04
 title: Reconciliação de saldo
-status: active
+status: completed
 type: feature
 phase: F1
 wave: 3
 owner: api-servidor
 depends_on: [FC2-F1-02]
 created_at: 2026-10-05
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 affected_modules: [ledger, accounts, app-mais]
 related_use_cases: [reconcileAccount, undoReconciliation, listReconciliations, getBalanceAsOf, findReconciliationSuspects]
 related_adrs: [ADR-019, ADR-016, ADR-025]
@@ -82,19 +82,19 @@ Somente a **última** reconciliação ativa da conta: em uma transação volta p
 - RN-09: Toda operação filtra por `userId`; conta de outro usuário => 404.
 
 ## Critérios de aceitação
-- [ ] CA-01: Conta com lançamentos compensados somando R$ 1.000,00 até 2026-10-01 e `bankBalance = 100000` retorna `MATCHED`, marca todos como `RECONCILED`, grava `Reconciliation(MATCHED, reconciledCount = N)` e `AccountBalance.balanceCleared` não muda.
-- [ ] CA-02: Com `bankBalance = 98500` (diferença -1500) e sem `createAdjustment`, retorna `MISMATCH` com `difference = -1500`, **nenhum** lançamento muda de status, nenhum `Reconciliation` é criado, e a lista de suspeitos é devolvida.
-- [ ] CA-03: Com `createAdjustment = true` na situação do CA-02, cria exatamente um `ADJUSTMENT` de -1500 (`CLEARED`, `NEEDS_REVIEW`, `excludeFromBudget`), todos os compensados até a data (incluindo o ajuste) ficam `RECONCILED`, `Reconciliation(ADJUSTED)` referencia o ajuste e `getBalanceAsOf(asOfDate)` passa a ser 98500.
-- [ ] CA-04: Lançamentos `PENDING` e `PLANNED` até a data **não** entram em `ledgerBalance` e permanecem com seus status após reconciliar.
-- [ ] CA-05: Tentar editar valor/data/conta de um lançamento recém-`RECONCILED` retorna `LEDGER_RECONCILED_LOCKED`; editar `notes` funciona.
-- [ ] CA-06: Reconciliar com `asOfDate` igual ou anterior à última reconciliação ativa retorna `RECON_DATE_BEFORE_LAST`; `asOfDate` no futuro retorna `RECON_DATE_IN_FUTURE`; conta arquivada retorna erro.
-- [ ] CA-07: `undoReconciliation` da última volta os lançamentos para `CLEARED` e marca `UNDONE`; do ajuste criado, o `ADJUSTMENT` permanece; desfazer uma reconciliação que não é a última retorna `RECON_NOT_LATEST`; após desfazer, editar um lançamento volta a ser possível.
-- [ ] CA-08: `findReconciliationSuspects` com um `PENDING` de -1500 e diferença -1500 retorna `EXACT_MATCH_PENDING` primeiro; com dois lançamentos `CLEARED` idênticos (mesmo valor/data/descrição) e diferença igual ao valor, retorna `POSSIBLE_DUPLICATE`; sem explicação retorna `MISSING_ENTRY_HINT` com o valor da diferença; com 60 pendentes o cálculo de subconjuntos respeita o limite (tempo < 200 ms no teste).
-- [ ] CA-09: Duas chamadas simultâneas de `reconcileAccount` na mesma conta resultam em uma `MATCHED/ADJUSTED` e uma `RECON_CONFLICT` (teste de integração com `DATABASE_URL_TEST`).
-- [ ] CA-10: Conta de cartão: `bankBalance` negativo (valor da fatura como dívida) é aceito e reconcilia da mesma forma.
-- [ ] CA-11: Em 390x844, o sheet "Conferir saldo" mostra saldo do app, diferença colorida, suspeitos e histórico; alvos >= 44px; sem cor literal (guard verde).
-- [ ] CA-12: Critério de saída da F1: seguindo o roteiro manual (abaixo) com contas fictícias, o saldo no app, após reconciliar, é igual ao saldo informado "do banco" em todas as contas e a diferença exibida é R$ 0,00.
-- [ ] CA-13: `npm run lint`, `npm test`, `npx next build`, `npm run format:check` passam.
+- [ ] CA-01: Conta com lançamentos compensados somando R$ 1.000,00 até 2026-10-01 e `bankBalance = 100000` retorna `MATCHED`, marca todos como `RECONCILED`, grava `Reconciliation(MATCHED, reconciledCount = N)` e `AccountBalance.balanceCleared` não muda. _(parcial no escopo reduzido: grava MATCHED sem alterar o saldo; não trava lançamentos)_
+- [ ] CA-02: Com `bankBalance = 98500` (diferença -1500) e sem `createAdjustment`, retorna `MISMATCH` com `difference = -1500`, **nenhum** lançamento muda de status, nenhum `Reconciliation` é criado, e a lista de suspeitos é devolvida. _(parcial: MISMATCH sem alterar nada; sem lista de suspeitos)_
+- [ ] CA-03: Com `createAdjustment = true` na situação do CA-02, cria exatamente um `ADJUSTMENT` de -1500 (`CLEARED`, `NEEDS_REVIEW`, `excludeFromBudget`), todos os compensados até a data (incluindo o ajuste) ficam `RECONCILED`, `Reconciliation(ADJUSTED)` referencia o ajuste e `getBalanceAsOf(asOfDate)` passa a ser 98500. _(parcial: um ADJUSTMENT com os atributos pedidos, linha ADJUSTED e saldo na data igual ao informado; sem marcar RECONCILED)_
+- [x] CA-04: Lançamentos `PENDING` e `PLANNED` até a data **não** entram em `ledgerBalance` e permanecem com seus status após reconciliar. _(coberto em reconcile-account.test.ts)_
+- [ ] CA-05: Tentar editar valor/data/conta de um lançamento recém-`RECONCILED` retorna `LEDGER_RECONCILED_LOCKED`; editar `notes` funciona. _(fora do escopo: não há travamento)_
+- [ ] CA-06: Reconciliar com `asOfDate` igual ou anterior à última reconciliação ativa retorna `RECON_DATE_BEFORE_LAST`; `asOfDate` no futuro retorna `RECON_DATE_IN_FUTURE`; conta arquivada retorna erro. _(atendido com a regra do escopo reduzido: data IGUAL à última é permitida e atualiza a mesma conferência; anterior, futura e conta arquivada são recusadas)_
+- [ ] CA-07: `undoReconciliation` da última volta os lançamentos para `CLEARED` e marca `UNDONE`; do ajuste criado, o `ADJUSTMENT` permanece; desfazer uma reconciliação que não é a última retorna `RECON_NOT_LATEST`; após desfazer, editar um lançamento volta a ser possível. _(fora do escopo)_
+- [ ] CA-08: `findReconciliationSuspects` com um `PENDING` de -1500 e diferença -1500 retorna `EXACT_MATCH_PENDING` primeiro; com dois lançamentos `CLEARED` idênticos (mesmo valor/data/descrição) e diferença igual ao valor, retorna `POSSIBLE_DUPLICATE`; sem explicação retorna `MISSING_ENTRY_HINT` com o valor da diferença; com 60 pendentes o cálculo de subconjuntos respeita o limite (tempo < 200 ms no teste). _(fora do escopo)_
+- [ ] CA-09: Duas chamadas simultâneas de `reconcileAccount` na mesma conta resultam em uma `MATCHED/ADJUSTED` e uma `RECON_CONFLICT` (teste de integração com `DATABASE_URL_TEST`). _(fora do escopo com banco real; há teste de chamadas simultâneas só em memória)_
+- [x] CA-10: Conta de cartão: `bankBalance` negativo (valor da fatura como dívida) é aceito e reconcilia da mesma forma. _(coberto em reconcile-account.test.ts)_
+- [ ] CA-11: Em 390x844, o sheet "Conferir saldo" mostra saldo do app, diferença colorida, suspeitos e histórico; alvos >= 44px; sem cor literal (guard verde). _(não verificado em navegador; sem suspeitos no escopo reduzido)_
+- [ ] CA-12: Critério de saída da F1: seguindo o roteiro manual (abaixo) com contas fictícias, o saldo no app, após reconciliar, é igual ao saldo informado "do banco" em todas as contas e a diferença exibida é R$ 0,00. _(não executado: sem banco neste worktree)_
+- [x] CA-13: `npm run lint`, `npm test`, `npx next build`, `npm run format:check` passam. _(2ª rodada do QA: lint, testes, build e format:check passaram)_
 
 ## Impacto técnico
 ### Backend
@@ -134,13 +134,81 @@ Operação destrutiva leve (trava lançamentos): exige sessão, `userId`, confir
 
 ## Registro de execução
 ### Alterações realizadas
+Entrega com escopo reduzido (definido na delegação de 2026-12-23): saldo na data, prévia, ajuste idempotente por conta e data, histórico, três rotas e o sheet "Conferir saldo" em `/mais/contas`.
+
 ### Arquivos principais
+- `src/server/modules/ledger/domain/reconciliation.ts`
+- `src/server/modules/ledger/application/{get-balance-as-of,reconcile-account,list-reconciliations,reconciliation-ports,reconciliation-service}.ts`
+- `src/server/modules/ledger/infra/{prisma,in-memory}-reconciliation-repository.ts`, `infra/reconciliation-service.ts`
+- `src/server/modules/ledger/http/reconciliation-{schemas,dto}.ts`
+- `src/app/api/accounts/[id]/{balance-as-of,reconcile,reconciliations}/route.ts`
+- `src/app/(app)/mais/contas/{reconcile-sheet.tsx,reconcile-ui.ts,account-card.tsx,accounts-view.tsx}`
+- `docs/domain/reconciliacao.md`, `docs/api/accounts.md`
+
 ### Decisões
+- Repositório de `Reconciliation` dentro do módulo `ledger`, escrevendo pelo handle da mesma transação.
+- Porta do ledger ganhou `sumByBucketUntil`; `runInTransactionWithTx` (interno) dá acesso aos locks de linha sem ampliar o contrato público do unit of work.
+- Ordem de locks: advisory da `occurrenceKey`, linha do ajuste, linha de saldo da conta.
+- Sem `clientRequestId`: a idempotência é por conta e data.
+- Diferença zero também pode ser registrada pela tela ("Registrar conferência"), para o histórico e para a regra de data.
+- A prévia devolve também `current` e `pendingUntilDate`; a tela compara o saldo informado com `current`.
+- Códigos novos no ledger: `RECON_DATE_IN_FUTURE` (400), `RECON_DATE_BEFORE_LAST` (409), `RECON_ADJUSTMENT_MOVED` (409).
+- Risco de cartão achado pelo QA (bloqueante, corrigido): a compra em fatura aberta nasce `PENDING`; a comparação só com compensados via dívida 0 e o ajuste contava a compra duas vezes. Para `CREDIT_CARD` o saldo comparável passou a ser `CLEARED` + `RECONCILED` + `PENDING` + `PLANNED` com `date <= asOfDate` (`comparableBalance` no domínio); os demais tipos não mudam.
+- Ajuste movido para outra conta ou data é recusado em vez de regravado ou apagado.
+- Campo de valor apagado conta como não digitado; "0" digitado continua valendo.
+- Quando a conferência vai apagar o ajuste, o botão diz "Remover ajuste" e "Confirmar remoção".
+
 ### Divergências
+Motivo comum: o histórico importado está incompleto e travar lançamentos atrapalharia a correção.
+- Não marca lançamentos como `RECONCILED`; sem `undoReconciliation`, `findReconciliationSuspects`, página `/mais/contas/[id]` (o botão fica na lista) e tool MCP.
+- Data igual à última conferência é permitida (atualiza em vez de recusar).
+- RN-01 e o "Comportamento esperado" (só compensados) não valem para cartão: nele pendentes e previstos até a data entram na comparação.
+- Sem teste de concorrência com banco real (CA-09).
+
 ### Pendências
+- Itens fora do escopo acima (travamento, desfazer, suspeitos, CA-09 com banco, página da conta, MCP).
+- Testar o caminho Prisma (repositório de conferências e `sumByBucketUntil`) contra banco de teste.
+- Verificar o sheet em 390 a 430 px e executar o roteiro manual (CA-12).
+- Edição que mude só a data de um lançamento não espera o lock da conta; a conferência seguinte corrige.
+- O ajuste "histórico importado sem transferências" entra no saldo numa data apenas a partir da data dele; conferir data anterior pode mostrar diferença grande.
+- Sem índice único `(accountId, asOfDate)` em `reconciliations`; a unicidade depende do lock.
+- Sem "desfazer", uma conferência registrada com data errada bloqueia as datas anteriores.
+- O ajuste de cartão não entra em nenhuma fatura (`statementId` nulo); a soma das faturas pode divergir da dívida da conta.
+
+
+- (QA, 2ª rodada) Em conta que não é cartão, se o usuário mudar o ajuste da conferência para `PENDING` sem movê-lo e a diferença der zero, a conferência o apaga sem aviso na prévia. Aceito como pendência: exige alterar de propósito o status de um lançamento criado pelo sistema. Reproduzido em `src/server/modules/cards/application/second-round.qa.test.ts` (`it.fails`).
+- (QA, 2ª rodada) No cartão, todo `PLANNED` com data até a conferência entra na comparação; um pagamento agendado ou previsto de série que não aconteceu distorceria o ajuste (premissa não reproduzida).
+
+### Parecer do qa-revisor
+- 1ª rodada (2026-12-23): REPROVADO. Bloqueante: em cartão, compras `PENDING` ficavam fora da comparação e o ajuste duplicava a dívida. Corrigido (ver Decisões).
+- 2ª rodada (2026-12-24): APROVADO, sem achado bloqueante ou importante; itens menores registrados acima.
 
 ## Validação
-Comandos e resultados.
+Executado em 2026-12-24 (após as correções do QA), sem `.env` e sem banco.
+
+| comando | resultado |
+| --- | --- |
+| `npx vitest run` | 1739 testes passaram, 104 pulados (integração com banco), 1 falhou por timeout de 30 s (guard de cores, máquina carregada); 110 arquivos passaram, 11 pulados |
+| `npx vitest run tests/guards/no-literal-colors.test.ts` | 108 testes passaram (o que havia estourado o tempo, isolado) |
+| `npm run lint` | sem erros |
+| `npx tsc --noEmit` | sem erros |
+| `npm run guard:data` | 4 arquivos, 195 testes passaram |
+| `npx next build` | concluído |
+| `npx prettier --check --end-of-line auto <arquivos alterados>` | todos no padrão |
+
+Não verificado: repositórios Prisma contra banco real, concorrência real no Postgres e a tela em navegador (inclusive o campo apagado desabilitando "Conferir": só a função pura tem teste).
+
+### Validação final (orquestrador, 2026-12-24, branch integrada com FC2-F1-04, FC2-F1-11 e FC2-F3-06)
+
+| comando | resultado |
+| --- | --- |
+| `npx vitest run` | 122 arquivos passaram, 11 pulados (integração, sem banco); 1839 testes passaram, 1 falha esperada (`it.fails` em `second-round.qa.test.ts`, pendência registrada na FC2-F1-04), 104 pulados |
+| `npm run lint` | sem erros |
+| `npx tsc --noEmit` | sem erros |
+| `npm run guard:data` | 195 testes passaram |
+| `npx next build` (`DATABASE_URL` fictício) | concluído |
+
+Não verificado: nada rodou contra Postgres nem em navegador.
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.

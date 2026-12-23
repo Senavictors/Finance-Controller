@@ -192,6 +192,26 @@ class PrismaLedgerReader implements LedgerReader {
     return row ? toLedgerTxn(row) : null
   }
 
+  async sumByBucketUntil(userId: string, accountId: string, untilDate: Date): Promise<Buckets> {
+    return this.sumBuckets({ userId, accountId, date: { lte: untilDate } })
+  }
+
+  protected async sumBuckets(where: Prisma.TransactionWhereInput): Promise<Buckets> {
+    const groups = await this.db.transaction.groupBy({
+      by: ['status'],
+      where,
+      _sum: { amount: true },
+    })
+    const total: Buckets = { cleared: 0, pending: 0, planned: 0 }
+    for (const group of groups) {
+      const sum = group._sum.amount ?? 0
+      if (group.status === 'PLANNED') total.planned += sum
+      else if (group.status === 'PENDING') total.pending += sum
+      else total.cleared += sum
+    }
+    return total
+  }
+
   async linkRefsExist(
     userId: string,
     refs: { statementId: string | null; seriesId: string | null; importBatchId: string | null },
@@ -378,19 +398,7 @@ class PrismaLedgerTx extends PrismaLedgerReader implements LedgerTx {
   }
 
   async sumByBucket(userId: string, accountId: string): Promise<Buckets> {
-    const groups = await this.db.transaction.groupBy({
-      by: ['status'],
-      where: { userId, accountId },
-      _sum: { amount: true },
-    })
-    const total: Buckets = { cleared: 0, pending: 0, planned: 0 }
-    for (const group of groups) {
-      const sum = group._sum.amount ?? 0
-      if (group.status === 'PLANNED') total.planned += sum
-      else if (group.status === 'PENDING') total.pending += sum
-      else total.cleared += sum
-    }
-    return total
+    return this.sumBuckets({ userId, accountId })
   }
 }
 

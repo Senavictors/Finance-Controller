@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/accounts/** e src/server/modules/accounts/http/ (task FC2-F1-02)
-ultima-revisao: FC2-F1-02 2026-10-07
+fonte: src/app/api/accounts/** e src/server/modules/accounts/http/ (tasks FC2-F1-02 e FC2-F1-04)
+ultima-revisao: FC2-F1-04 2026-12-23
 ---
 
 # API de contas
@@ -20,6 +20,9 @@ Route Handlers finos: `requireAuth()` (sessão por cookie; sem sessão 401 `UNAU
 | `POST /api/accounts/[id]/archive`   | arquiva; `warnings: ['ARCHIVED_WITH_BALANCE']` se houver saldo                        |
 | `POST /api/accounts/[id]/unarchive` | reabre                                                                               |
 | `POST /api/accounts/reorder`        | `{ ids: string[] }`: define `sortOrder`                                              |
+| `GET /api/accounts/[id]/balance-as-of?date=AAAA-MM-DD` | saldo comparável na data (no cartão inclui pendentes): `{ accountId, date, balance, pendingUntilDate }` |
+| `POST /api/accounts/[id]/reconcile` | conferência de saldo: prévia ou registro (abaixo)                                     |
+| `GET /api/accounts/[id]/reconciliations` | `{ reconciliations: [...] }`, mais recente primeiro                              |
 
 ## `POST /api/accounts`
 
@@ -62,6 +65,14 @@ Resposta `201`: `{ account, warnings }`, com `warnings` vindos do ledger (`OVERD
 ```
 
 `GET /api/accounts` devolve `{ accounts: [...], totals: { cash, investments, cardDebt } }`. `GET /api/accounts/[id]` devolve `{ account }`; `PATCH` e `archive` devolvem `{ account, warnings }`; `unarchive` devolve `{ account }`; `DELETE` e `reorder` devolvem `{ ok: true }`.
+
+## `POST /api/accounts/[id]/reconcile`
+
+Corpo (`.strict()`): `{ "asOfDate": "2026-10-01", "bankBalance": 100000, "createAdjustment": true, "note": "Observação" }`. `createAdjustment` e `note` são opcionais; sem `createAdjustment` nada é gravado. `bankBalance` é assinado. Regras, respostas e idempotência (por conta e data; não usa `clientRequestId`) em [`../domain/reconciliacao.md`](../domain/reconciliacao.md).
+
+Cada item do histórico: `{ id, accountId, asOfDate, status, ledgerBalance, bankBalance, difference, adjustmentTransactionId, note, createdAt }`.
+
+Erros próprios: `RECON_DATE_IN_FUTURE` (400), `RECON_DATE_BEFORE_LAST` (409) e `RECON_ADJUSTMENT_MOVED` (409); conta arquivada: `LEDGER_ACCOUNT_ARCHIVED` (409); conta alheia: `LEDGER_ACCOUNT_NOT_FOUND` (404).
 
 ## Erros
 
