@@ -40,10 +40,26 @@ export function isTelegramAuthorized(headers: Headers, env: SecretEnv = process.
   return secret !== null && token !== null && safeEqual(token, secret)
 }
 
+/**
+ * O conector personalizado do Claude só deixa escolher nomes de cabeçalho de uma lista aprovada,
+ * que inclui `X-Auth-Token` e `X-Api-Key`. Aceita o valor puro ou com o prefixo `Bearer `.
+ */
+function headerToken(headers: Headers, name: string): string | null {
+  const value = headers.get(name)?.trim()
+  if (!value) return null
+  const match = /^Bearer (.+)$/i.exec(value)
+  return match ? match[1] : value
+}
+
 export function isMcpAuthorized(headers: Headers, env: SecretEnv = process.env): boolean {
   const secret = readSecret(env, 'MCP_TOKEN')
-  const token = bearerToken(headers)
-  return secret !== null && token !== null && safeEqual(token, secret)
+  if (secret === null) return false
+  const candidates = [
+    bearerToken(headers),
+    headerToken(headers, 'x-auth-token'),
+    headerToken(headers, 'x-api-key'),
+  ]
+  return candidates.some((token) => token !== null && safeEqual(token, secret))
 }
 
 /** Lança `AuthError` quando o `Authorization: Bearer` não bate com `CRON_SECRET`. */
@@ -56,7 +72,7 @@ export function requireTelegramSecret(request: Request, env: SecretEnv = process
   if (!isTelegramAuthorized(request.headers, env)) throw new AuthError()
 }
 
-/** Lança `AuthError` quando o `Authorization: Bearer` não bate com `MCP_TOKEN`. */
+/** Lança `AuthError` quando nenhum cabeçalho aceito (`Authorization: Bearer`, `X-Auth-Token`, `X-Api-Key`) bate com `MCP_TOKEN`. */
 export function requireMcpToken(request: Request, env: SecretEnv = process.env): void {
   if (!isMcpAuthorized(request.headers, env)) throw new AuthError()
 }

@@ -9,7 +9,7 @@ ultima-revisao: FC2-EX-01 2026-12-23
 Endpoint `POST /api/mcp`: Streamable HTTP sem estado (cada POST devolve um JSON), JSON-RPC 2.0. `GET` e `DELETE` respondem 405. Versões aceitas: `2025-11-25`, `2025-06-18`, `2025-03-26`.
 
 ## Autenticação
-`Authorization: Bearer <MCP_TOKEN>`. Sem a variável, ou com token diferente, a resposta é 401 (comparação em tempo constante; `src/server/auth/secrets.ts`). O proxy (`src/proxy.ts`) aplica a mesma checagem antes do handler. O usuário das tools é o único dono cadastrado.
+`Authorization: Bearer <MCP_TOKEN>`, ou o token nos cabeçalhos `X-Auth-Token` ou `X-Api-Key` (com ou sem o prefixo `Bearer `), porque a tela de conector personalizado do Claude só oferece nomes de cabeçalho de uma lista aprovada. Sem a variável, ou com token diferente, a resposta é 401 (comparação em tempo constante; `src/server/auth/secrets.ts`). O proxy (`src/proxy.ts`) aplica a mesma checagem antes do handler. O usuário das tools é o único dono cadastrado.
 
 ## Variáveis
 | Variável | Uso |
@@ -33,7 +33,7 @@ Erros de regra voltam como resultado da tool com `isError: true` e mensagem em p
 1. Em produção, defina `MCP_TOKEN` e `MCP_WRITE_ENABLED=true`.
 2. No Claude: Configurações > Conectores > Adicionar conector personalizado.
 3. URL: `https://<seu-dominio>/api/mcp`.
-4. Em cabeçalhos da requisição, adicione `Authorization` com o valor `Bearer <MCP_TOKEN>`.
+4. Método de login: "Sem login". Em "Adicionar cabeçalho extra", escolha `x-auth-token` e cole o valor de `MCP_TOKEN`.
 5. Peça ao Claude: "liste minhas contas e categorias no Finance Controller" para testar.
 
 ## Limites

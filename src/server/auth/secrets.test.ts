@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { AuthError } from './errors'
 import {
+  isMcpAuthorized,
   isTokenAuthorized,
   requireCronSecret,
   requireMcpToken,
@@ -110,5 +111,22 @@ describe('esquema Bearer (RFC 7235: nome do esquema sem diferenciar maiúsculas)
       AuthError,
     )
     expect(() => requireCronSecret(req({ authorization: 'bearer' }), ENV)).toThrow(AuthError)
+  })
+})
+
+describe('isMcpAuthorized: cabeçalhos aceitos pelo conector do Claude', () => {
+  const env = { MCP_TOKEN: 'segredo-de-teste' }
+  const headers = (init: Record<string, string>) => new Headers(init)
+
+  it('aceita X-Auth-Token e X-Api-Key, com ou sem o prefixo Bearer', () => {
+    expect(isMcpAuthorized(headers({ 'x-auth-token': 'segredo-de-teste' }), env)).toBe(true)
+    expect(isMcpAuthorized(headers({ 'x-auth-token': 'Bearer segredo-de-teste' }), env)).toBe(true)
+    expect(isMcpAuthorized(headers({ 'x-api-key': ' segredo-de-teste ' }), env)).toBe(true)
+  })
+
+  it('nega valor errado, cabeçalho vazio e segredo ausente', () => {
+    expect(isMcpAuthorized(headers({ 'x-auth-token': 'outro' }), env)).toBe(false)
+    expect(isMcpAuthorized(headers({ 'x-auth-token': '' }), env)).toBe(false)
+    expect(isMcpAuthorized(headers({ 'x-auth-token': 'segredo-de-teste' }), {})).toBe(false)
   })
 })
