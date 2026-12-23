@@ -1,4 +1,4 @@
-import type { AccountPosition } from '../domain/types'
+import { LedgerError, type AccountPosition, type LedgerTxn } from '../domain/types'
 import type { LedgerContext, LedgerDeps, TxnListFilter, TxnPage } from './ports'
 import { buildPosition, loadAccount } from './shared'
 
@@ -40,4 +40,15 @@ export async function listTransactions(
 ): Promise<TxnPage> {
   const limit = Math.min(Math.max(1, Math.trunc(input.limit ?? DEFAULT_PAGE_SIZE)), MAX_PAGE_SIZE)
   return deps.repo.listTransactions(ctx.userId, { ...input, limit })
+}
+
+/** Um lançamento do usuário (detalhe). De outro usuário ou inexistente: `LEDGER_TXN_NOT_FOUND`. */
+export async function getTransaction(
+  deps: LedgerDeps,
+  ctx: LedgerContext,
+  id: string,
+): Promise<LedgerTxn> {
+  const txn = await deps.repo.findTxn(ctx.userId, id)
+  if (!txn) throw new LedgerError('LEDGER_TXN_NOT_FOUND', 'Lançamento não encontrado.')
+  return txn
 }

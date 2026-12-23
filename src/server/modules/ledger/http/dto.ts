@@ -19,6 +19,11 @@ export interface TransactionDto {
   tags: string[]
   transferId: string | null
   excludeFromBudget: boolean
+  /** Fatura do cartão (`CreditCardStatement`) e o mês de vencimento dela (`AAAA-MM`). */
+  statementId: string | null
+  statementKey: string | null
+  /** Lançamento original, quando este é um estorno. */
+  refundOfId: string | null
   userLocked: Record<string, boolean>
   createdAt: string
   updatedAt: string
@@ -46,6 +51,9 @@ export function toTransactionDto(txn: LedgerTxn): TransactionDto {
     tags: txn.tags,
     transferId: txn.transferId,
     excludeFromBudget: txn.excludeFromBudget,
+    statementId: txn.statementId,
+    statementKey: txn.statementKey,
+    refundOfId: txn.refundOfId,
     userLocked: txn.userLocked,
     createdAt: txn.createdAt.toISOString(),
     updatedAt: txn.updatedAt.toISOString(),

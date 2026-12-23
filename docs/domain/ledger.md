@@ -293,6 +293,7 @@ Corpo de erro: `{ error, code }` (validação Zod: `code: 'VALIDATION_FAILED'` c
 | ----------------------------------- | -------------------------------------------------------------------------- |
 | `POST /api/transactions`            | cria lançamento (`kind` em EXPENSE/INCOME/FEE/INTEREST/ADJUSTMENT)         |
 | `GET /api/transactions`             | lista (`from`, `to`, `accountId`, `status`, `q`, `cursor`, `limit` até 100) |
+| `GET /api/transactions/[id]`        | detalhe (`getTransaction(ctx, id)`; `LEDGER_TXN_NOT_FOUND` se não for do usuário) |
 | `PATCH /api/transactions/[id]`      | edita (propaga em pares)                                                   |
 | `DELETE /api/transactions/[id]`     | apaga (par inteiro)                                                        |
 | `POST /api/transactions/[id]/status` | muda o status `{ status }`                                                 |

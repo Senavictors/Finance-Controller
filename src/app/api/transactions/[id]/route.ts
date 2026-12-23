@@ -6,6 +6,14 @@ import { updateTransactionSchema } from '@/server/modules/ledger/http/schemas'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
+export async function GET(_request: NextRequest, { params }: RouteContext) {
+  return ledgerRoute(async ({ userId }) => {
+    const { id } = await params
+    const transaction = await getLedgerService().getTransaction({ userId }, id)
+    return NextResponse.json({ transaction: toTransactionDto(transaction) })
+  })
+}
+
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
   return ledgerRoute(async ({ userId }) => {
     const { id } = await params

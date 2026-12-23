@@ -8,7 +8,16 @@ const STATUS_LABEL: Partial<Record<TxnLine['status'], string>> = {
 }
 
 /** Linha de lançamento (sem vidro próprio: vai dentro de um único `GlassCard`). */
-export function TxnRow({ line, showDate = false }: { line: TxnLine; showDate?: boolean }) {
+export function TxnRow({
+  line,
+  showDate = false,
+  onPress,
+}: {
+  line: TxnLine
+  showDate?: boolean
+  /** Quando presente, a linha vira um botão. */
+  onPress?: () => void
+}) {
   const status = STATUS_LABEL[line.status]
   const subtitle = [
     status,
@@ -20,6 +29,7 @@ export function TxnRow({ line, showDate = false }: { line: TxnLine; showDate?: b
     .join(' · ')
   return (
     <ListRow
+      onPress={onPress}
       leading={<CategoryIcon icon={line.icon ?? undefined} colorKey={line.colorKey} />}
       title={line.description}
       subtitle={subtitle}

@@ -1,14 +1,18 @@
 'use client'
 
 import * as React from 'react'
+import { useRouter } from 'next/navigation'
 import { ReceiptText, Search } from 'lucide-react'
 
-import { AmountText, Chip, EmptyState, GlassCard } from '@/components/fc'
+import { AmountText, Chip, EmptyState, GlassCard, toast } from '@/components/fc'
 import { TxnRow } from '@/components/insights/txn-row'
 import { capitalize, dayLabel } from '@/lib/period'
 import type { TxnLine } from '@/server/modules/reports'
 
+import type { CategoryChoice } from './txn-edit'
+import { TxnEditSheet, type TxnEditTarget } from './txn-edit-sheet'
 import { filterLines, groupByDay, type TxnFilter } from './txn-list'
+import { useDeferredDelete } from './use-deferred-delete'
 
 const FILTERS: ReadonlyArray<{ key: TxnFilter; label: string }> = [
   { key: 'all', label: 'Tudo' },
@@ -17,15 +21,37 @@ const FILTERS: ReadonlyArray<{ key: TxnFilter; label: string }> = [
   { key: 'open', label: 'A confirmar' },
 ]
 
-/** Lista do mês agrupada por dia, com busca por texto e filtro rápido (tudo no cliente). */
-export function TxnListView({ lines }: { lines: TxnLine[] }) {
+/**
+ * Lista do mês agrupada por dia, com busca por texto e filtro rápido (tudo no cliente).
+ * Tocar numa linha abre o sheet de edição.
+ */
+export function TxnListView({
+  lines,
+  categories,
+}: {
+  lines: TxnLine[]
+  categories: readonly CategoryChoice[]
+}) {
+  const router = useRouter()
+  const { hidden, remove } = useDeferredDelete()
+  const [editing, setEditing] = React.useState<TxnEditTarget | null>(null)
+  // Só fecha o sheet que originou a ação (um salvamento lento não fecha o próximo).
+  const close = (session: number) =>
+    setEditing((current) => (current?.session === session ? { ...current, open: false } : current))
+  const open = (id: string) =>
+    setEditing((current) => ({ id, session: (current?.session ?? 0) + 1, open: true }))
+  const present = React.useMemo(
+    () => (hidden.size > 0 ? lines.filter((line) => !hidden.has(line.id)) : lines),
+    [lines, hidden],
+  )
+
   const [filter, setFilter] = React.useState<TxnFilter>('all')
   const [query, setQuery] = React.useState('')
   const deferredQuery = React.useDeferredValue(query)
 
   const visible = React.useMemo(
-    () => filterLines(lines, filter, deferredQuery),
-    [lines, filter, deferredQuery],
+    () => filterLines(present, filter, deferredQuery),
+    [present, filter, deferredQuery],
   )
   const days = React.useMemo(() => groupByDay(visible), [visible])
   const sum = visible.reduce((total, line) => total + line.amount, 0)
@@ -64,7 +90,7 @@ export function TxnListView({ lines }: { lines: TxnLine[] }) {
           icon={<ReceiptText />}
           title="Nenhum lançamento"
           description={
-            lines.length === 0
+            present.length === 0
               ? 'Não há lançamentos neste mês.'
               : 'Nada combina com a busca ou o filtro.'
           }
@@ -88,13 +114,28 @@ export function TxnListView({ lines }: { lines: TxnLine[] }) {
               </div>
               <GlassCard padding="none" className="px-4 py-1">
                 {day.lines.map((line) => (
-                  <TxnRow key={line.id} line={line} />
+                  <TxnRow key={line.id} line={line} onPress={() => open(line.id)} />
                 ))}
               </GlassCard>
             </section>
           ))}
         </>
       )}
+
+      <TxnEditSheet
+        target={editing}
+        categories={categories}
+        onClose={close}
+        onSaved={(session) => {
+          close(session)
+          toast({ tone: 'success', message: 'Lançamento atualizado' })
+          router.refresh()
+        }}
+        onDelete={(id, session) => {
+          close(session)
+          remove(id)
+        }}
+      />
     </div>
   )
 }

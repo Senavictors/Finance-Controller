@@ -58,6 +58,7 @@ describe('rotas do ledger', () => {
     const responses = [
       await transactions.GET(json('/api/transactions', 'GET')),
       await transactions.POST(json('/api/transactions', 'POST', {})),
+      await transactionById.GET(json('/api/transactions/x', 'GET'), idParams('x')),
       await transactionById.PATCH(json('/api/transactions/x', 'PATCH', {}), idParams('x')),
       await transactionById.DELETE(json('/api/transactions/x', 'DELETE'), idParams('x')),
       await transactionStatus.POST(json('/api/transactions/x/status', 'POST', {}), idParams('x')),
@@ -85,6 +86,73 @@ describe('rotas do ledger', () => {
     expect(body.transaction).not.toHaveProperty('userId')
     expect(body.position.current).toBe(-30000)
     expect(body.warnings).toEqual([{ code: 'OVERDRAFT_USED', accountId: 'acc-a' }])
+  })
+
+  it('GET /api/transactions/[id]: detalhe com vínculos; 404 para outro usuário', async () => {
+    const created = await transactions.POST(
+      json('/api/transactions', 'POST', {
+        accountId: 'acc-a',
+        kind: 'EXPENSE',
+        amount: 4290,
+        date: '2026-10-05',
+        description: 'Compra',
+      }),
+    )
+    const { transaction } = await created.json()
+
+    const found = await transactionById.GET(
+      json(`/api/transactions/${transaction.id}`, 'GET'),
+      idParams(transaction.id),
+    )
+    expect(found.status).toBe(200)
+    const body = await found.json()
+    expect(body.transaction).toMatchObject({
+      id: transaction.id,
+      amount: -4290,
+      date: '2026-10-05',
+      statementId: null,
+      statementKey: null,
+      refundOfId: null,
+    })
+    expect(body.transaction).not.toHaveProperty('userId')
+
+    state.userId = 'user-2'
+    const other = await transactionById.GET(
+      json(`/api/transactions/${transaction.id}`, 'GET'),
+      idParams(transaction.id),
+    )
+    expect(other.status).toBe(404)
+    expect((await other.json()).code).toBe('LEDGER_TXN_NOT_FOUND')
+  })
+
+  it('PATCH muda valor, data e situação juntos e acerta o saldo', async () => {
+    const created = await transactions.POST(
+      json('/api/transactions', 'POST', {
+        accountId: 'acc-a',
+        kind: 'EXPENSE',
+        amount: 1800,
+        date: '2026-01-31',
+        status: 'CLEARED',
+        description: 'Compra',
+      }),
+    )
+    const { transaction } = await created.json()
+
+    const response = await transactionById.PATCH(
+      json(`/api/transactions/${transaction.id}`, 'PATCH', {
+        amount: 2000,
+        date: '2026-02-28',
+        status: 'PENDING',
+      }),
+      idParams(transaction.id),
+    )
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.transaction).toMatchObject({ amount: -2000, date: '2026-02-28', status: 'PENDING' })
+    expect(await state.env.deps.repo.findBalance('user-1', 'acc-a')).toMatchObject({
+      balanceCleared: 0,
+      balancePending: -2000,
+    })
   })
 
   it('400 de validação com detalhes; JSON inválido => 400 INVALID_JSON', async () => {
