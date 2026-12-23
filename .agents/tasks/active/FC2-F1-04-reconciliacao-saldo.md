@@ -1,14 +1,14 @@
 ---
 id: FC2-F1-04
 title: Reconciliação de saldo
-status: backlog
+status: active
 type: feature
 phase: F1
 wave: 3
 owner: api-servidor
 depends_on: [FC2-F1-02]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [ledger, accounts, app-mais]
 related_use_cases: [reconcileAccount, undoReconciliation, listReconciliations, getBalanceAsOf, findReconciliationSuspects]
 related_adrs: [ADR-019, ADR-016, ADR-025]

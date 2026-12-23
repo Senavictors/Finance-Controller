@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-06
 title: Tela Cartões (carrossel, fatura, pagar, parcelas, mover, estorno)
-status: backlog
+status: active
 type: feature
 phase: F3
 wave: 1
 owner: telas-produto
 depends_on: [FC2-F1-03]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [app-cartoes, cards, components-fc]
 related_use_cases: []
 related_adrs: [ADR-008, ADR-017, ADR-018, ADR-019]
