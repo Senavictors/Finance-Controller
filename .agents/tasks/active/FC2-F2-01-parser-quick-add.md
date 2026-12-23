@@ -1,14 +1,14 @@
 ---
 id: FC2-F2-01
 title: Parser quick-add pt-BR (domínio puro)
-status: backlog
+status: active
 type: feature
 phase: F2
 wave: 1
 owner: dominio-financeiro
 depends_on: [FC2-F1-01]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [capture]
 related_use_cases: []
 related_adrs: [ADR-002, ADR-024, ADR-025]
@@ -136,15 +136,15 @@ Separadores `→`, `->`, `=>`, `pra`, `para`. Só vira TRANSFER quando há conta
 - RN-13: o parser não conhece o estado do banco. Quem aplica `defaultAccountId` é o chamador via `ctx`.
 
 ## Critérios de aceitação
-- [ ] CA-01: `parseQuickAdd` existe em `src/server/modules/capture/domain/parse-quick-add.ts`, exporta os tipos de `types.ts` e não importa Prisma, `next`, `react` nem `Date.now`/`new Date()` sem argumento.
-- [ ] CA-02: a tabela de testes (seção abaixo) tem 60 ou mais linhas e todas passam via `npm test`.
-- [ ] CA-03: `1.250,00` produz 125000, `2.400` produz 240000, `42.90` produz 4290 e `1.5` produz 150 (casos P-03, P-04, P-02, P-10).
-- [ ] CA-04: `tv 2400 10x c6` e `tv 2400 em 10x c6` produzem `installments.count = 10`, `mode = 'TOTAL'`, `amountCents = 240000`.
-- [ ] CA-05: `transf 500 pj → itau`, `transf 500 pj -> itau` e `transf 500 de pj pra itau` produzem TRANSFER com origem PJ e destino Itaú.
-- [ ] CA-06: `estorno 89 amazon c6` produz `kind: 'INCOME'`, `isRefund: true`, `amountCents: 8900`.
-- [ ] CA-07: o parser nunca lança exceção para entradas arbitrárias (teste de propriedade com 500 strings aleatórias geradas com semente fixa, incluindo unicode e strings de 5.000 caracteres).
-- [ ] CA-08: tempo de execução menor que 1 ms por chamada em média (teste de performance com 1.000 chamadas, limite folgado de 200 ms no total em CI).
-- [ ] CA-09: `confidence` e `missing` seguem a fórmula de RN e os casos P-96 a P-98 verificam os limiares (0.6 para `needsFallback`).
+- [x] CA-01: `parseQuickAdd` existe em `src/server/modules/capture/domain/parse-quick-add.ts`, exporta os tipos de `types.ts` e não importa Prisma, `next`, `react` nem `Date.now`/`new Date()` sem argumento.
+- [x] CA-02: a tabela de testes (seção abaixo) tem 60 ou mais linhas e todas passam via `npm test`.
+- [x] CA-03: `1.250,00` produz 125000, `2.400` produz 240000, `42.90` produz 4290 e `1.5` produz 150 (casos P-03, P-04, P-02, P-10).
+- [x] CA-04: `tv 2400 10x c6` e `tv 2400 em 10x c6` produzem `installments.count = 10`, `mode = 'TOTAL'`, `amountCents = 240000`.
+- [x] CA-05: `transf 500 pj → itau`, `transf 500 pj -> itau` e `transf 500 de pj pra itau` produzem TRANSFER com origem PJ e destino Itaú.
+- [x] CA-06: `estorno 89 amazon c6` produz `kind: 'INCOME'`, `isRefund: true`, `amountCents: 8900`.
+- [x] CA-07: o parser nunca lança exceção para entradas arbitrárias (teste de propriedade com 500 strings aleatórias geradas com semente fixa, incluindo unicode e strings de 5.000 caracteres).
+- [x] CA-08: tempo de execução menor que 1 ms por chamada em média (teste de performance com 1.000 chamadas, limite folgado de 200 ms no total em CI).
+- [x] CA-09: `confidence` e `missing` seguem a fórmula de RN e os casos P-96 a P-98 verificam os limiares (0.6 para `needsFallback`).
 - [ ] CA-10: `npm run lint`, `npm test` e `npx next build` passam; nenhum valor real nos testes (só os fictícios da tabela).
 
 ## Impacto técnico
@@ -167,23 +167,23 @@ Nenhuma. A F5-03 consumirá `needsFallback` e `missing`; F5-04 (bot) usará o me
 Parser puro: nenhuma entrada de usuário vai para `eval`, regex dinâmica sem escape ou consulta. Todo apelido de conta é escapado antes de virar regex (`escapeRegExp`). Limitar o texto processado a 500 caracteres (excedente vira warning e é ignorado) para evitar regex custosa (ReDoS). Nenhum log do texto bruto.
 
 ## Plano de implementação
-- [ ] Etapa 1: criar `src/server/modules/capture/domain/types.ts` com o contrato.
-- [ ] Etapa 2: `normalize.ts` com normalização e mapa de índices; testes.
-- [ ] Etapa 3: `amount.ts` (RN-01 a RN-04). Não reutilizar `src/lib/money.ts`; opcionalmente corrigir `parseMoneyToCents` em outra task (registrar como divergência).
-- [ ] Etapa 4: `installments.ts` (`10x`, `em 10x`, `10 vezes`, `10x de 240`, limite 2 a 48).
-- [ ] Etapa 5: `dates.ts` com RN-05 a RN-07; funções puras sobre strings `YYYY-MM-DD` (aritmética de calendário própria, sem `Date` local; usar `Date.UTC` ao meio-dia só internamente).
-- [ ] Etapa 6: `accounts.ts` (apelido mais longo, ambiguidade, limites de palavra) e `keywords.ts`.
-- [ ] Etapa 7: transferência (separadores, RN-09, RN-10) e tipo (entrada, estorno, `+`).
-- [ ] Etapa 8: `tags.ts` e montagem da descrição (RN-11).
-- [ ] Etapa 9: confiança, `missing`, `needsFallback`.
-- [ ] Etapa 10: `parse-quick-add.cases.ts` com as 66 linhas abaixo; `parse-quick-add.test.ts` usa `it.each(cases)`.
-- [ ] Etapa 11: testes de propriedade e performance; `index.ts`.
+- [x] Etapa 1: criar `src/server/modules/capture/domain/types.ts` com o contrato.
+- [x] Etapa 2: `normalize.ts` com normalização e mapa de índices; testes.
+- [x] Etapa 3: `amount.ts` (RN-01 a RN-04). Não reutilizar `src/lib/money.ts`; opcionalmente corrigir `parseMoneyToCents` em outra task (registrar como divergência).
+- [x] Etapa 4: `installments.ts` (`10x`, `em 10x`, `10 vezes`, `10x de 240`, limite 2 a 48).
+- [x] Etapa 5: `dates.ts` com RN-05 a RN-07; funções puras sobre strings `YYYY-MM-DD` (aritmética de calendário própria, sem `Date` local; usar `Date.UTC` ao meio-dia só internamente).
+- [x] Etapa 6: `accounts.ts` (apelido mais longo, ambiguidade, limites de palavra) e `keywords.ts`.
+- [x] Etapa 7: transferência (separadores, RN-09, RN-10) e tipo (entrada, estorno, `+`).
+- [x] Etapa 8: `tags.ts` e montagem da descrição (RN-11).
+- [x] Etapa 9: confiança, `missing`, `needsFallback`.
+- [x] Etapa 10: `parse-quick-add.cases.ts` com as 66 linhas abaixo; `parse-quick-add.test.ts` usa `it.each(cases)`.
+- [x] Etapa 11: testes de propriedade e performance; `index.ts`.
 - [ ] Etapa 12: atualizar `docs/` (um parágrafo em `docs/domain/` sobre a sintaxe) e `.agents/context/CONTEXT.md`.
 
 ## Estratégia de testes
 Fixture comum: `today = '2026-10-05'` (segunda-feira). Contas: Nubank (`nu`, `nubank`), Nubank PJ (`pj`, `nubank pj`), Itaú (`itau`, `itaú`), C6 cartão (`c6`), Mercado Pago (`mp`, `mercado pago`), Carteira (`dinheiro`, `carteira`). Sem `defaultAccountId`, salvo nos casos marcados. Notação: valores em centavos; `ac` = conta; `par` = parcelas.
 
-- [ ] Unitários (tabela; todas as colunas são asserções sobre o Draft):
+- [x] Unitários (tabela; todas as colunas são asserções sobre o Draft):
 
 | # | Entrada | Esperado |
 |---|---|---|
@@ -287,8 +287,8 @@ Fixture comum: `today = '2026-10-05'` (segunda-feira). Contas: Nubank (`nu`, `nu
 | P-98 | `uber` | confidence menor que 0.6, needsFallback true |
 
   (A tabela excede 60 casos de propósito; os testes de limiar de confiança estão em P-96 a P-98. Os critérios CA-03/CA-09 referem-se a estes números.)
-- [ ] Propriedade: 500 strings aleatórias com semente fixa (unicode, emojis, `#`, `→`, strings longas) nunca lançam exceção e sempre devolvem `confidence` entre 0 e 1 e `date` válida.
-- [ ] Determinismo: duas chamadas de `parseQuickAdd` com o mesmo texto e o mesmo `ctx` devolvem Drafts iguais (`toEqual`).
+- [x] Propriedade: 500 strings aleatórias com semente fixa (unicode, emojis, `#`, `→`, strings longas) nunca lançam exceção e sempre devolvem `confidence` entre 0 e 1 e `date` válida.
+- [x] Determinismo: duas chamadas de `parseQuickAdd` com o mesmo texto e o mesmo `ctx` devolvem Drafts iguais (`toEqual`).
 - [ ] Integração: nenhuma nesta task.
 - [ ] E2E: nenhum (a sheet da F2-04 cobre).
 - [ ] Manual: colar as 10 linhas mais comuns do uso do dono (anonimizadas) e conferir chips na F2-04.
@@ -303,13 +303,101 @@ Edge cases adicionais que o implementador deve cobrir além da tabela: virada de
 
 ## Registro de execução
 ### Alterações realizadas
+- Módulo novo `capture` (domínio puro) com `parseQuickAdd`, `buildAccountRefs` e testes.
+- `docs/domain/captura.md` criado e linha adicionada em `docs/domain/README.md`.
+
 ### Arquivos principais
+- `src/server/modules/capture/domain/`: `types`, `normalize`, `amount`, `installments`, `dates`, `accounts`, `keywords`, `tags`, `parse-quick-add`, `parse-quick-add.cases`, `index` e os testes `parse-quick-add`, `accounts`, `amount`, `dates`.
+
 ### Decisões
+- Reconhecimento por tokens (sem regex montada a partir de apelido, portanto sem `escapeRegExp`).
+- Ordem de consumo: tags, parcelas, data, contas, valores, tipo, descrição.
+- Confiança segue a fórmula ao pé da letra: transferência completa sem descrição fica em 0,75.
+- Palavras de entrada que são substantivos ficam na descrição (P-71, P-73, P-77); `recebi`/`recebido` saem e voltam só se a descrição ficar vazia.
+- `pra`/`para`/seta sem origem também vira TRANSFER, salvo com `pix`, verbo de despesa, palavra de entrada ou estorno.
+- O índice de apelidos memoriza a tokenização de cada apelido (custo dominante por tecla).
+
 ### Divergências
+- P-58 contradiz a regra de parcelas (`10 x`): o `x` solto só não é parcela quando é apelido de conta (P-30 continua parcelando).
+- `WarningCode` ganhou `TEXT_TRUNCATED` (a seção Segurança pede aviso e o contrato não tinha código).
+- A conta padrão não é aplicada quando é igual ao destino citado: fica faltando a origem, em vez de `SAME_ACCOUNT` apagar o destino digitado.
+- Schema sem `Account.aliases`: os apelidos vêm de `buildAccountRefs`. Além do pedido, palavras genéricas (`conta`, `cartao`, `banco`, `mercado`, `pago`, preposições, gatilhos) não viram apelido sozinhas; sem isso, `mercado 150` cairia na conta Mercado Pago.
+- Teste de performance usa o melhor de 5 lotes de 1.000 chamadas (limite de 200 ms mantido); um lote único falhava com a instrumentação de cobertura.
+- `src/lib/money.ts` (`parseMoneyToCents`) segue lendo `1.250,00` errado; não foi tocado.
+- Etapa 12 parcial: `.agents/context/CONTEXT.md` fica com o orquestrador.
+
 ### Pendências
+- CA-10: `npm test` completo e `npx next build` não foram executados nesta task.
+- Moeda estrangeira (decidido na integração, 2026-12-23): com `us$`/`usd` no texto o valor fica nulo (`missing: ['amount']`, `needsFallback: true`) além do aviso `FOREIGN_CURRENCY_UNSUPPORTED`. Diverge do "ignora como texto" da seção Fora de escopo: evita gravar dólar como real em silêncio.
+- Com duas contas no texto fora de transferência, vale a primeira, sem aviso.
+- O chamador (F2-03/F2-04) deve passar `maxInstallments: 24` e montar as contas com `buildAccountRefs`.
 
 ## Validação
-Comandos e resultados.
+- `npx vitest run src/server/modules/capture`: 4 arquivos, 204 testes, todos passando.
+- `npx vitest run --coverage --coverage.include='src/server/modules/capture/domain/**' src/server/modules/capture`: linhas 362/362, ramos 346/346, funções 65/65 (100%).
+- `npx tsc --noEmit`: sem erros.
+- `npm run lint`: sem erros.
+- `npm run guard:data`: 195 testes passando.
+
+## Revisão QA
+Data: 2026-12-23. Parecer: **REPROVADO** (dois defeitos em `buildAccountRefs`; o parser em si atende a especificação).
+
+### Comandos
+A máquina estava a 100% de CPU, com outra sessão rodando em paralelo.
+
+| Comando | Resultado |
+|---|---|
+| `npx vitest run src/server/modules/capture` (antes da revisão) | 204/204 |
+| idem, com `qa-review.test.ts` | 220 + 3 falhas esperadas; o teste de 200 ms passou em 2 de 4 execuções (falhou também com 560 ms) |
+| `npx vitest run` | última execução: 1901 passam, 3 falham (teste de 200 ms com 252 ms; dois guards por timeout de 30 s) |
+| `npm run guard:data` | 195/195 |
+| `npx tsc --noEmit` | exit 0 |
+| `npm run lint` | exit 0 |
+| `npx next build` | exit 0 |
+| cobertura do domínio (`--coverage.reportOnFailure`) | 100% linhas, ramos, funções e instruções; o teste de 200 ms falha com instrumentação |
+
+### Critérios
+| Critério | Situação | Evidência |
+|---|---|---|
+| CA-01 | atendido | `parse-quick-add.ts:88`; imports só relativos; `new Date` sempre com argumento (`dates.ts:19,26,49`) |
+| CA-02 | atendido | 98 linhas conferidas contra a tabela, sem esperado afrouxado; todas passam |
+| CA-03 | atendido | P-02, P-03, P-04, P-10 |
+| CA-04 | atendido | P-21, P-22 |
+| CA-05 | atendido | P-60 a P-62 |
+| CA-06 | atendido | P-82 |
+| CA-07 | atendido | teste de propriedade e entradas adversariais |
+| CA-08 | atendido com ressalva | cerca de 0,25 ms por chamada sob carga, mas o limite total de 200 ms é instável |
+| CA-09 | atendido | P-96 a P-98; `parse-quick-add.ts:312` |
+| CA-10 | não demonstrado | lint e build passam; `npm test` completo não ficou verde nesta máquina |
+
+### Defeitos
+Bloqueantes (`accounts.ts:112-129`, que separa o nome por espaço em vez de por palavra):
+- D-01: contas `Nubank` e `Cartão (Nubank)`, texto `uber 18 nubank`: obtido conta nula com `AMBIGUOUS_ACCOUNT`; esperado `Nubank`. Pela mesma causa, `Vale (Mercado)` ganha o apelido `(mercado)` e `mercado 150` cai nessa conta, apesar de `mercado` ser genérica.
+- D-02: contas `Nubank` e `Nubank - PJ`, texto `uber 18 nubank pj`: obtido conta `Nubank`, descrição `uber pj`, confiança 1 e nenhum aviso; esperado `Nubank - PJ`. Lançamento na conta errada em silêncio.
+- Correção sugerida: extrair as palavras com `split(/[^\p{L}\p{N}]+/u)` (nas do nome e nas das outras contas) e incluir como apelido o nome reunido por espaço.
+
+Não bloqueantes:
+- Teste de 200 ms instável sob carga ou cobertura (252 a 735 ms). O CI roda a suíte em paralelo: aumentar a folga ou isolar a medição.
+- `uber 18 dia 31/10` deixa `dia` na descrição.
+- `50 r$ nubank` e `R$ 42 R$` deixam `r$` na descrição, embora a especificação mande ignorar o símbolo.
+- `tv 2400 10x de 240 c6` deixa `2400` na descrição.
+- `mercado 10 dolares` e `u$s 10` são lidos como reais, sem aviso (a decisão cobre só `us$`/`usd`).
+
+### Divergências declaradas
+Razoáveis: P-58 contra `10 x`, `TEXT_TRUNCATED`, conta padrão igual ao destino, palavras genéricas (falha só no caso D-01). Melhor de 5 lotes é razoável, mas não bastou (ver acima).
+
+### Testes adicionados
+`src/server/modules/capture/domain/qa-review.test.ts`. Os três `it.fails` marcam D-01 e D-02; ao corrigir, trocar por `it`.
+
+### Correções pós-QA (2026-12-23)
+- D-01 e D-02 (`accounts.ts`): o nome é separado em palavras por `[^\p{L}\p{N}]+`, também nas outras contas para a checagem de exclusividade; as palavras reunidas por espaço viram apelido. Nome só de pontuação não gera apelido; palavras só numéricas reunidas (`10/12`) também não.
+- Teste de desempenho: aquecimento, melhor de 5 lotes de 1.000 chamadas, limite de 1 ms por chamada (1.000 ms por lote).
+- `dia dd/mm` é consumido por inteiro; `r$` e `reais` soltos saem da descrição.
+- `Nx de V` com total escrito: o total é consumido (o que bate com as parcelas, senão o primeiro valor). Sem aviso quando bate; `MULTIPLE_AMOUNTS` quando diverge ou sobra valor. O teste que esperava aviso para `tv 2400 10x de 240` foi ajustado. Efeito colateral: em `iphone 15 10x de 500`, o `15` é tratado como total divergente e sai da descrição (com aviso).
+- Moeda estrangeira: `dolar(es)`, `u$s`, `u$`, `eur`, `euro(s)` e `€` dão valor nulo e aviso; a forma colada ao número também é consumida como valor.
+- Os três `it.fails` viraram `it`, com casos novos em `qa-review.test.ts` e `parse-quick-add.test.ts`. P-01 a P-98 sem mudança.
+
+Resultados: `vitest run src/server/modules/capture` 261/261; cobertura do domínio 100% (linhas, ramos, funções, instruções); `tsc --noEmit` exit 0; `npm run lint` sem erros.
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.

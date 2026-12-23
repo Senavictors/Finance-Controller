@@ -24,6 +24,7 @@ Documentos do 1.x movidos para cá; descrevem o comportamento antigo e serão re
 - [`categories.md`](categories.md) — categorias padrão BR, natureza Must/Need/Want e chaves de sistema (F1-07)
 - [`dividas.md`](dividas.md) — Price, juros de atraso, cheque especial, rotativo, ordem por taxa e pagamento de parcela (F1-05)
 - [`cartoes.md`](cartoes.md) — ciclo de fatura, `statementKey`, parcelas, pagamento, estorno e mover (F1-03)
+- [`captura.md`](captura.md) — sintaxe do quick-add, valor, data, conta e confiança (F2-01)
 
 ## Planejados do 2.0 (nascem sob demanda, por módulo)
 
@@ -34,7 +35,6 @@ Cada um é criado pela task que implementa o módulo correspondente:
 - `cartoes.md` — ciclo de fatura, parcelas, estorno (F1-03)
 - `dividas.md` — Price, juros, ordem por taxa (F1-05)
 - [`renda-mei.md`](renda-mei.md) — base + dia presencial, DAS, teto anual (F1-06, feito)
-- `captura.md` — sintaxe do parser e Draft (F2-01)
 - `recorrencias.md` — RRULE, PLANNED, matching (F3-01)
 - `orcamento-flex.md` — 3 baldes, ritmo (F3-03)
 - `disponivel.md` — modos Normal e Aperto (F3-02)
