@@ -1,0 +1,357 @@
+/**
+ * Registro de tools (ADR-025, ADR-033): a superfície que agentes externos enxergam. Cada tool é
+ * um invólucro fino sobre um use-case; nenhuma regra de negócio mora aqui. O servidor MCP
+ * (`src/app/api/mcp`) só publica e despacha o que este registro declara.
+ */
+import { z } from 'zod'
+
+import type { ImportEntriesInput, ImportEntriesResult } from '@/server/modules/imports'
+import type { FinancialReport, ReportTxn } from '@/server/modules/reports'
+
+const dateString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .describe('Data AAAA-MM-DD')
+
+const periodSchema = z.object({
+  from: dateString.describe('Primeiro dia do período, AAAA-MM-DD'),
+  to: dateString.describe('Último dia do período, AAAA-MM-DD'),
+})
+
+const entrySchema = z.object({
+  externalId: z
+    .string()
+    .min(1)
+    .max(200)
+    .describe(
+      'Identificador estável do lançamento dentro da origem (ex.: "2027-01-05-001"). Reenviar o mesmo source + externalId nunca duplica.',
+    ),
+  date: dateString,
+  amountCents: z
+    .number()
+    .int()
+    .positive()
+    .describe('Valor em centavos, sempre positivo (R$ 12,50 = 1250). O sentido vem de kind.'),
+  kind: z
+    .enum(['expense', 'income', 'refund'])
+    .describe('expense: saída. income: entrada de renda. refund: estorno que abate um gasto.'),
+  account: z.string().min(1).describe('Nome exato de uma conta existente ou criada neste lote.'),
+  category: z
+    .string()
+    .nullish()
+    .describe('Chave ou nome da categoria. Sem categoria, o lançamento fica para revisão.'),
+  description: z.string().min(1).max(200).describe('Estabelecimento ou descrição curta.'),
+  status: z
+    .enum(['CLEARED', 'PENDING', 'PLANNED'])
+    .optional()
+    .describe('CLEARED (padrão): já aconteceu. PENDING: a confirmar. PLANNED: previsto.'),
+  tags: z
+    .array(z.string())
+    .optional()
+    .describe('Forma de pagamento como tag: "credito", "debito" ou "pix".'),
+  notes: z.string().nullish(),
+})
+
+const importSchema = z.object({
+  source: z
+    .string()
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .max(60)
+    .describe(
+      'Rótulo estável da origem em kebab-case, sem dados pessoais (ex.: "fatura-cartao-2027-01", "extrato-corrente-janeiro").',
+    ),
+  entries: z.array(entrySchema).min(1).max(2000),
+  accounts: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(60),
+        type: z.enum(['CHECKING', 'SAVINGS', 'WALLET', 'INVESTMENT', 'CREDIT_CARD', 'BUSINESS']),
+        issuerKey: z.string().nullish(),
+        creditLimit: z.number().int().positive().nullish().describe('Centavos; só CREDIT_CARD.'),
+        closingDay: z.number().int().min(1).max(31).nullish(),
+        dueDay: z.number().int().min(1).max(31).nullish(),
+      }),
+    )
+    .optional()
+    .describe('Contas a criar se ainda não existirem. Cartão exige limite e dias de fatura.'),
+  categories: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(60),
+        type: z.enum(['INCOME', 'EXPENSE']),
+        nature: z.enum(['MUST', 'NEED', 'WANT']).nullish(),
+        parent: z.string().nullish().describe('Chave ou nome da categoria pai.'),
+      }),
+    )
+    .optional()
+    .describe('Categorias a criar se ainda não existirem. Prefira as que já existem.'),
+  dryRun: z
+    .boolean()
+    .optional()
+    .describe('true: só confere e conta, sem gravar. Use antes de importar lotes grandes.'),
+})
+
+const listSchema = periodSchema.extend({
+  account: z.string().optional().describe('Filtra pelo nome da conta.'),
+  category: z.string().optional().describe('Filtra pelo nome ou chave da categoria (ou da raiz).'),
+  search: z.string().optional().describe('Trecho da descrição.'),
+  limit: z.number().int().min(1).max(500).optional().describe('Padrão 100.'),
+})
+
+const updateSchema = z.object({
+  id: z.string().min(1),
+  category: z.string().nullish().describe('Nova categoria (chave ou nome); null remove.'),
+  description: z.string().min(1).max(200).optional(),
+  amountCents: z.number().int().positive().optional(),
+  date: dateString.optional(),
+  status: z.enum(['CLEARED', 'PENDING', 'PLANNED']).optional(),
+})
+
+const deleteSchema = z.object({ id: z.string().min(1) })
+
+/** O que as tools precisam do resto do app; a borda (`./service`) liga ao Prisma real. */
+export interface ToolDeps {
+  getReport(userId: string, period: { from: string; to: string }): Promise<FinancialReport>
+  listTxns(userId: string, period: { from: string; to: string }): Promise<ReportTxn[]>
+  listAccounts(userId: string): Promise<Array<{ name: string; type: string; balance: number }>>
+  listCategories(
+    userId: string,
+  ): Promise<Array<{ id: string; key: string; name: string; type: string; parent: string | null }>>
+  importEntries(userId: string, input: ImportEntriesInput): Promise<ImportEntriesResult>
+  updateTxn(
+    userId: string,
+    id: string,
+    patch: {
+      categoryId?: string | null
+      description?: string
+      amount?: number
+      date?: Date
+      status?: 'CLEARED' | 'PENDING' | 'PLANNED'
+    },
+  ): Promise<void>
+  deleteTxn(userId: string, id: string): Promise<void>
+}
+
+export interface ToolContext {
+  userId: string
+}
+
+export interface ToolDefinition {
+  name: string
+  title: string
+  description: string
+  /** Tool de escrita: só é publicada com a escrita habilitada. */
+  write: boolean
+  destructive?: boolean
+  schema: z.ZodType
+  run(deps: ToolDeps, ctx: ToolContext, args: unknown): Promise<unknown>
+}
+
+function define<S extends z.ZodType>(tool: {
+  name: string
+  title: string
+  description: string
+  write: boolean
+  destructive?: boolean
+  schema: S
+  run(deps: ToolDeps, ctx: ToolContext, args: z.infer<S>): Promise<unknown>
+}): ToolDefinition {
+  return { ...tool, run: (deps, ctx, args) => tool.run(deps, ctx, tool.schema.parse(args)) }
+}
+
+const reais = (cents: number) => Math.round(cents) / 100
+const norm = (value: string) => value.trim().toLocaleLowerCase('pt-BR')
+
+export const TOOLS: readonly ToolDefinition[] = [
+  define({
+    name: 'resumo_financeiro',
+    title: 'Resumo financeiro do período',
+    description:
+      'Entradas, gastos, saldo, evolução mês a mês, gasto por categoria, por conta, maiores gastos e o diagnóstico (onde está errando e o que melhorar). Valores em reais.',
+    write: false,
+    schema: periodSchema,
+    async run(deps, ctx, args) {
+      const report = await deps.getReport(ctx.userId, args)
+      return {
+        periodo: report.period,
+        totais: {
+          entradas: reais(report.totals.income),
+          gastos: reais(report.totals.expense),
+          saldo: reais(report.totals.net),
+          taxaDeSobra: report.totals.savingsRate,
+          lancamentos: report.totals.count,
+          gastoMedioMensal: reais(report.totals.averageMonthlyExpense),
+        },
+        porMes: report.byMonth.map((point) => ({
+          mes: point.month,
+          entradas: reais(point.income),
+          gastos: reais(point.expense),
+          saldo: reais(point.net),
+        })),
+        porCategoria: report.byCategory.map((slice) => ({
+          categoria: slice.name,
+          total: reais(slice.total),
+          fatia: Math.round(slice.share * 1000) / 10,
+          lancamentos: slice.count,
+        })),
+        entradasPorFonte: report.incomeBySource.map((item) => ({
+          fonte: item.name,
+          total: reais(item.total),
+        })),
+        porConta: report.byAccount.map((item) => ({ conta: item.name, total: reais(item.total) })),
+        maioresGastos: report.biggest.map((line) => ({
+          data: line.date,
+          descricao: line.description,
+          valor: reais(-line.amount),
+          categoria: line.category,
+        })),
+        aindaNaoEfetivados: report.upcoming.map((line) => ({
+          data: line.date,
+          descricao: line.description,
+          valor: reais(line.amount),
+          situacao: line.status,
+        })),
+        diagnostico: report.insights.map((insight) => ({
+          gravidade: insight.tone,
+          titulo: insight.title,
+          detalhe: insight.detail,
+          acao: insight.action,
+        })),
+      }
+    },
+  }),
+  define({
+    name: 'listar_lancamentos',
+    title: 'Listar lançamentos',
+    description:
+      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria e texto. Valor em reais, assinado (negativo = saída).',
+    write: false,
+    schema: listSchema,
+    async run(deps, ctx, args) {
+      const txns = await deps.listTxns(ctx.userId, args)
+      const account = args.account ? norm(args.account) : null
+      const category = args.category ? norm(args.category) : null
+      const search = args.search ? norm(args.search) : null
+      const matches = txns
+        .filter((txn) => !txn.excludeFromBudget)
+        .filter((txn) => !account || norm(txn.account.name) === account)
+        .filter(
+          (txn) =>
+            !category ||
+            [txn.category, txn.rootCategory].some(
+              (ref) => ref && (ref.key === category || norm(ref.name) === category),
+            ),
+        )
+        .filter((txn) => !search || norm(txn.description).includes(search))
+        .reverse()
+      const limit = args.limit ?? 100
+      return {
+        total: matches.length,
+        soma: reais(matches.reduce((sum, txn) => sum + txn.amount, 0)),
+        lancamentos: matches.slice(0, limit).map((txn) => ({
+          id: txn.id,
+          data: txn.date.toISOString().slice(0, 10),
+          descricao: txn.description,
+          valor: reais(txn.amount),
+          categoria: txn.category?.name ?? null,
+          conta: txn.account.name,
+          situacao: txn.status,
+          tags: txn.tags,
+        })),
+      }
+    },
+  }),
+  define({
+    name: 'listar_contas_e_categorias',
+    title: 'Contas e categorias cadastradas',
+    description:
+      'Nomes de contas e categorias válidos. Consulte antes de importar para usar exatamente os nomes que já existem.',
+    write: false,
+    schema: z.object({}),
+    async run(deps, ctx) {
+      const [accounts, categories] = await Promise.all([
+        deps.listAccounts(ctx.userId),
+        deps.listCategories(ctx.userId),
+      ])
+      return {
+        contas: accounts.map((account) => ({ nome: account.name, tipo: account.type })),
+        categorias: categories.map((category) => ({
+          chave: category.key,
+          nome: category.name,
+          tipo: category.type,
+          pai: category.parent,
+        })),
+      }
+    },
+  }),
+  define({
+    name: 'importar_lancamentos',
+    title: 'Importar lançamentos',
+    description: [
+      'Grava ganhos e gastos lidos de extratos e faturas. Idempotente: o mesmo source + externalId nunca entra duas vezes, então reenviar um lote é seguro.',
+      'Regras: NÃO envie transferências entre contas próprias, pagamento de fatura de cartão nem reembolsos de terceiros (contariam em dobro). Compras no cartão entram pela data da compra, na conta do cartão. Estorno entra como refund na categoria do gasto original.',
+      'Fluxo: chame listar_contas_e_categorias, monte o lote, rode com dryRun true, confira o retorno e então rode sem dryRun.',
+    ].join(' '),
+    write: true,
+    schema: importSchema,
+    run: (deps, ctx, args) => deps.importEntries(ctx.userId, args),
+  }),
+  define({
+    name: 'atualizar_lancamento',
+    title: 'Corrigir um lançamento',
+    description:
+      'Corrige categoria, descrição, valor, data ou situação de um lançamento existente (id vem de listar_lancamentos).',
+    write: true,
+    schema: updateSchema,
+    async run(deps, ctx, args) {
+      let categoryId: string | null | undefined
+      if (args.category === null) categoryId = null
+      else if (args.category !== undefined) {
+        const wanted = norm(args.category)
+        const categories = await deps.listCategories(ctx.userId)
+        const found = categories.find(
+          (category) => category.key === wanted || norm(category.name) === wanted,
+        )
+        if (!found) throw new ToolError(`Categoria não encontrada: ${args.category}.`)
+        categoryId = found.id
+      }
+      await deps.updateTxn(ctx.userId, args.id, {
+        ...(categoryId !== undefined ? { categoryId } : {}),
+        ...(args.description ? { description: args.description } : {}),
+        ...(args.amountCents ? { amount: args.amountCents } : {}),
+        ...(args.date ? { date: new Date(`${args.date}T12:00:00.000Z`) } : {}),
+        ...(args.status ? { status: args.status } : {}),
+      })
+      return { ok: true, id: args.id }
+    },
+  }),
+  define({
+    name: 'excluir_lancamento',
+    title: 'Excluir um lançamento',
+    description:
+      'Apaga um lançamento de forma definitiva. Use só quando o dono pedir ou para desfazer um lançamento importado por engano.',
+    write: true,
+    destructive: true,
+    schema: deleteSchema,
+    async run(deps, ctx, args) {
+      await deps.deleteTxn(ctx.userId, args.id)
+      return { ok: true, id: args.id }
+    },
+  }),
+]
+
+/** Erro de uso da tool, com mensagem segura para devolver ao agente. */
+export class ToolError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ToolError'
+  }
+}
+
+export function listTools(opts: { writeEnabled: boolean }): ToolDefinition[] {
+  return TOOLS.filter((tool) => opts.writeEnabled || !tool.write)
+}
+
+export function findTool(name: string, opts: { writeEnabled: boolean }): ToolDefinition | null {
+  return listTools(opts).find((tool) => tool.name === name) ?? null
+}

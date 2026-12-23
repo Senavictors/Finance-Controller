@@ -115,5 +115,11 @@ Saída: Lighthouse PWA ok; uso em 5 de 7 dias.
 | FC2-F7-01 | Open Finance via Pluggy | ia-integracoes | F4-04 |
 | FC2-F7-02 | Modo casal (household + permissões por conta) | api-servidor | F1-02 |
 
+### Fora de fase
+
+| ID | Task | Papel | Observação |
+|---|---|---|---|
+| FC2-EX-01 | Carga do histórico, telas de análise e conector do Claude com escrita | orquestrador | Concluída em 2026-12-23 (ADR-033). Antecipa parte de F5-01, F5-06 e F6-03 |
+
 ## Concluídos
 _(ver `.agents/tasks/completed/`)_ — fases 8 a 41 do FC 1.x migradas como histórico (`legacy-*`).

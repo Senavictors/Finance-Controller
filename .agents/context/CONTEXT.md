@@ -1,6 +1,6 @@
 # Contexto Atual do Projeto — Finance Controller 2.0
 
-Última atualização: 2026-10-06
+Última atualização: 2026-12-23
 
 ## Estado atual
 
@@ -11,6 +11,8 @@ Em 2026-10-05 foi decidida a **reescrita completa para o FC 2.0** no mesmo repos
 Branch de trabalho: `main` (sem push desde o bootstrap; tag local `fc-1.x-final` → `5cfb2c9`).
 
 **F0 — Fundação: código concluído em 2026-10-06** (orquestrador Opus + subagentes Sonnet, worktrees isolados, QA obrigatório). Entregue: legado 1.x removido; schema Prisma 2.0 (29 modelos, 26 enums, migration única `init_fc2` com 5 CHECKs, validada em Postgres 16 local); tokens dark glass no Tailwind v4/shadcn com Geist; 18 primitivos em `src/components/fc/`; app shell com tab bar e PWA instalável; auth single-user (sessão 90 dias com hash, `src/proxy.ts`, rate limit atômico em banco, segredos de cron/Telegram/MCP); fundação de testes/CI com `guard:data` e guard de cores literais no pre-commit e no CI. Pendente: **FC2-F0-08** (reset do Neon e aplicação da migration — portão humano) e o teste em iPhone real.
+
+**FC2-EX-01 (2026-12-23, branch `feat/fc2-painel-claude`)**: fora das fases, a pedido do dono (ADR-033, proposto). Entregue: importação por lote normalizado (`src/server/modules/imports`, `npm run import:batch`), relatórios e diagnóstico (`src/server/modules/reports`), servidor MCP com escrita opcional (`/api/mcp`, `src/server/modules/tools`), telas Hoje, Lançamentos e Mais > Análise, shell largo no desktop. Hospedagem passa a ser Railway. Os dados reais do dono ficam só em `private/` e no banco.
 
 ## Iniciativas ativas
 

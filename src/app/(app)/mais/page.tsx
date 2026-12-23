@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: 'Mais' }
 
 /** Destinos do Mais; sem `href` ainda não existe a tela (aparece como "Em breve"). */
 const MORE_DESTINATIONS: ReadonlyArray<{ label: string; icon: LucideIcon; href?: string }> = [
-  { label: 'Relatórios', icon: ChartColumn },
+  { label: 'Análise', icon: ChartColumn, href: '/mais/analise' },
   { label: 'Contas', icon: Wallet, href: '/mais/contas' },
   { label: 'Categorias', icon: Tags },
   { label: 'Regras', icon: SlidersHorizontal },

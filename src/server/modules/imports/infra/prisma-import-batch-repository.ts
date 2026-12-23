@@ -1,0 +1,77 @@
+import type { Prisma, PrismaClient } from '@/generated/prisma/client'
+
+import type { ImportBatchRecord, ImportBatchRepository } from '../application/ports'
+
+const HASH_CHUNK = 500
+
+function toRecord(row: {
+  id: string
+  status: ImportBatchRecord['status']
+  newCount: number
+  duplicateCount: number
+}): ImportBatchRecord {
+  return {
+    id: row.id,
+    status: row.status,
+    newCount: row.newCount,
+    duplicateCount: row.duplicateCount,
+  }
+}
+
+/**
+ * Lotes de importação (`import_batches`). O lote normalizado não tem formato de arquivo próprio
+ * no enum `ImportKind`: é registrado como `CSV`, com o `source` em `fileLabel` (ADR-033).
+ * Lê `transactions` só para conferir hashes; quem grava lançamentos é o ledger.
+ */
+export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatchRepository {
+  return {
+    async findByFingerprint(userId, fingerprint) {
+      const row = await db.importBatch.findUnique({
+        where: { userId_fileSha256: { userId, fileSha256: fingerprint } },
+      })
+      return row ? toRecord(row) : null
+    },
+
+    async create(userId, input) {
+      const row = await db.importBatch.create({
+        data: {
+          userId,
+          kind: 'CSV',
+          fileSha256: input.fingerprint,
+          fileLabel: input.label,
+          totalRows: input.totalRows,
+          status: 'PENDING',
+        },
+      })
+      return toRecord(row)
+    },
+
+    async finish(userId, id, status, counts) {
+      await db.importBatch.updateMany({
+        where: { id, userId },
+        data: {
+          status,
+          totalRows: counts.totalRows,
+          newCount: counts.newCount,
+          duplicateCount: counts.duplicateCount,
+          errorCount: counts.errorCount,
+          periodStart: counts.periodStart,
+          periodEnd: counts.periodEnd,
+          errorLog: (counts.errorLog ?? undefined) as Prisma.InputJsonValue | undefined,
+        },
+      })
+    },
+
+    async existingHashes(userId, hashes) {
+      const found = new Set<string>()
+      for (let start = 0; start < hashes.length; start += HASH_CHUNK) {
+        const rows = await db.transaction.findMany({
+          where: { userId, importHash: { in: hashes.slice(start, start + HASH_CHUNK) } },
+          select: { importHash: true },
+        })
+        for (const row of rows) if (row.importHash) found.add(row.importHash)
+      }
+      return found
+    },
+  }
+}

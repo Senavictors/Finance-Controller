@@ -1,20 +1,200 @@
 import type { Metadata } from 'next'
-import { Sun } from 'lucide-react'
+import Link from 'next/link'
+import { redirect } from 'next/navigation'
+import { ChartColumn, Sparkles, Sun } from 'lucide-react'
 
-import { EmptyState } from '@/components/fc'
+import {
+  AmountText,
+  Button,
+  CategoryIcon,
+  EmptyState,
+  GlassCard,
+  ProgressBar,
+} from '@/components/fc'
+import { BarList, InsightCard, MonthBars, Section, Stat } from '@/components/insights'
+import { TxnRow } from '@/components/insights/txn-row'
 import { ScreenHeader } from '@/components/shell'
+import { formatCurrency } from '@/lib/format'
+import { capitalize, monthBounds, monthLabel, shiftMonth, todayInBusinessZone } from '@/lib/period'
+import { validateSession } from '@/server/auth'
+import { toTxnLine } from '@/server/modules/reports'
+import { getFinancialReport, listReportTxns } from '@/server/modules/reports/service'
 
 export const metadata: Metadata = { title: 'Hoje' }
 
-export default function HojePage() {
+/**
+ * Hoje: como está o mês, o que o diagnóstico aponta e o que vem pela frente. Server Component
+ * fino: todos os números vêm do módulo de relatórios (ADR-033).
+ */
+export default async function HojePage() {
+  const session = await validateSession()
+  if (!session) redirect('/login')
+
+  const today = todayInBusinessZone()
+  const month = today.slice(0, 7)
+  const bounds = monthBounds(month)
+  const [monthReport, yearReport, around] = await Promise.all([
+    getFinancialReport(session.userId, bounds),
+    getFinancialReport(session.userId, { from: `${shiftMonth(month, -11)}-01`, to: bounds.to }),
+    listReportTxns(session.userId, {
+      from: `${shiftMonth(month, -1)}-01`,
+      to: monthBounds(shiftMonth(month, 1)).to,
+    }),
+  ])
+
+  if (yearReport.totals.count === 0) {
+    return (
+      <>
+        <ScreenHeader title="Hoje" />
+        <EmptyState
+          icon={<Sun />}
+          title="Nenhum lançamento ainda"
+          description="Conecte o Claude em Mais > Integrações e envie um extrato ou fatura: os ganhos e gastos aparecem aqui."
+        />
+      </>
+    )
+  }
+
+  const { totals } = monthReport
+  const typical = yearReport.totals.typicalMonthlyExpense
+  const overTypical = typical > 0 ? totals.expense / typical - 1 : 0
+  const spentRatio = totals.income > 0 ? totals.expense / totals.income : totals.expense > 0 ? 1 : 0
+  const visible = around.filter((txn) => !txn.excludeFromBudget)
+  const recent = visible
+    .filter((txn) => txn.status !== 'PLANNED' && txn.date.toISOString().slice(0, 10) <= today)
+    .slice(-6)
+    .reverse()
+    .map(toTxnLine)
+  const upcoming = visible
+    .filter((txn) => txn.status === 'PLANNED' || txn.status === 'PENDING')
+    .slice(0, 8)
+    .map(toTxnLine)
+  const upcomingNet = upcoming.reduce((sum, line) => sum + line.amount, 0)
+  const topCategories = monthReport.byCategory.slice(0, 5)
+
   return (
     <>
-      <ScreenHeader title="Hoje" />
-      <EmptyState
-        icon={<Sun />}
-        title="Em breve"
-        description="Aqui você vai ver quanto pode gastar, o que vence e o que precisa de revisão."
+      <ScreenHeader
+        title="Hoje"
+        actions={
+          <Button asChild variant="glass" size="icon">
+            <Link href="/mais/analise" aria-label="Análise completa">
+              <ChartColumn aria-hidden="true" className="size-5" />
+            </Link>
+          </Button>
+        }
       />
+
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        <div className="flex min-w-0 flex-col gap-6">
+          <GlassCard as="section" variant="strong" padding="lg" className="flex flex-col gap-5">
+            <div className="flex flex-col gap-1">
+              <span className="fc-text-caption text-fc-text-2 uppercase">
+                {capitalize(monthLabel(month, { year: true }))} · saldo do mês
+              </span>
+              <AmountText cents={totals.net} size="hero" showSign animate />
+              <p className="fc-text-sub text-fc-text-2">
+                {totals.net < 0
+                  ? `Você gastou ${formatCurrency(-totals.net)} a mais do que entrou neste mês.`
+                  : `Até aqui sobraram ${formatCurrency(totals.net)} do que entrou neste mês.`}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <Stat label="Entradas" cents={totals.income} tone="in" />
+              <Stat label="Gastos" cents={totals.expense} tone="neutral" />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <ProgressBar
+                value={spentRatio}
+                tone={spentRatio > 1 ? 'out' : spentRatio > 0.85 ? 'pend' : 'iris'}
+                label="Quanto da renda do mês já foi gasto"
+              />
+              <p className="fc-text-sub text-fc-text-2">
+                {totals.income > 0
+                  ? `${Math.round(spentRatio * 100)}% da renda do mês já saiu.`
+                  : 'Ainda não entrou renda neste mês.'}
+                {typical > 0 && Math.abs(overTypical) >= 0.1
+                  ? ` Seu mês típico custa ${formatCurrency(typical)}: este está ${Math.round(Math.abs(overTypical) * 100)}% ${overTypical > 0 ? 'acima' : 'abaixo'}.`
+                  : ''}
+              </p>
+            </div>
+          </GlassCard>
+
+          {yearReport.insights.length > 0 ? (
+            <Section
+              title="O que precisa de atenção"
+              hint="Diagnóstico dos últimos 12 meses"
+              href="/mais/analise"
+              hrefLabel="Análise completa"
+            >
+              <div className="flex flex-col gap-3">
+                {yearReport.insights.slice(0, 3).map((insight) => (
+                  <InsightCard key={insight.id} insight={insight} />
+                ))}
+              </div>
+            </Section>
+          ) : null}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          <Section title="Últimos 12 meses" href="/mais/analise" hrefLabel="Detalhar">
+            <GlassCard>
+              <MonthBars points={yearReport.byMonth} current={month} />
+            </GlassCard>
+          </Section>
+
+          {topCategories.length > 0 ? (
+            <Section title="Para onde foi o dinheiro" hint={capitalize(monthLabel(month))}>
+              <GlassCard>
+                <BarList
+                  rows={topCategories.map((slice) => ({
+                    key: slice.key,
+                    label: slice.name,
+                    cents: slice.total,
+                    ratio: slice.total / Math.max(1, topCategories[0]!.total),
+                    detail: `${Math.round(slice.share * 100)}% do mês · ${slice.count} lançamentos`,
+                    colorKey: slice.colorKey,
+                    leading: (
+                      <CategoryIcon
+                        icon={slice.icon ?? undefined}
+                        colorKey={slice.colorKey}
+                        size="sm"
+                      />
+                    ),
+                  }))}
+                />
+              </GlassCard>
+            </Section>
+          ) : null}
+
+          {upcoming.length > 0 ? (
+            <Section
+              title="A caminho"
+              hint={`Previsto e a confirmar: ${formatCurrency(upcomingNet)} no saldo`}
+            >
+              <GlassCard padding="none" className="px-4 py-1">
+                {upcoming.map((line) => (
+                  <TxnRow key={line.id} line={line} showDate />
+                ))}
+              </GlassCard>
+            </Section>
+          ) : null}
+
+          <Section title="Últimos lançamentos" href="/lancamentos">
+            {recent.length > 0 ? (
+              <GlassCard padding="none" className="px-4 py-1">
+                {recent.map((line) => (
+                  <TxnRow key={line.id} line={line} showDate />
+                ))}
+              </GlassCard>
+            ) : (
+              <EmptyState icon={<Sparkles />} title="Nada por aqui neste período" />
+            )}
+          </Section>
+        </div>
+      </div>
     </>
   )
 }

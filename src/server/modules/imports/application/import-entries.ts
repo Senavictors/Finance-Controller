@@ -1,0 +1,282 @@
+import { isLedgerError } from '@/server/modules/ledger'
+
+import {
+  MAX_ENTRIES_PER_BATCH,
+  batchFingerprint,
+  isValidSource,
+  nameKey,
+  planEntries,
+  type EntryIssue,
+  type ImportEntryInput,
+  type PlannedEntry,
+} from '../domain/entries'
+import { ImportError } from '../domain/errors'
+import type {
+  ImportAccountRef,
+  ImportCategoryRef,
+  ImportContext,
+  ImportDeps,
+  NewImportAccount,
+  NewImportCategory,
+} from './ports'
+
+export interface ImportEntriesInput {
+  /** Rótulo estável da origem, em kebab-case (ex.: `fatura-cartao-2027-01`). */
+  source: string
+  entries: ImportEntryInput[]
+  /** Contas a criar se ainda não existirem (pelo nome). */
+  accounts?: NewImportAccount[]
+  /** Categorias a criar se ainda não existirem (pelo nome). */
+  categories?: NewImportCategory[]
+  /** Só valida e conta, sem gravar nada. */
+  dryRun?: boolean
+}
+
+export interface ImportEntriesResult {
+  dryRun: boolean
+  source: string
+  batchId: string | null
+  total: number
+  imported: number
+  duplicates: number
+  /** Lançamentos gravados sem categoria (ficam marcados para revisão). */
+  uncategorized: number
+  issues: EntryIssue[]
+  createdAccounts: string[]
+  createdCategories: string[]
+  /** Contas citadas que não existem (quando há alguma, nada é gravado). */
+  unknownAccounts: string[]
+  unknownCategories: string[]
+  period: { from: string; to: string } | null
+}
+
+function resolveCategory(
+  byKey: Map<string, ImportCategoryRef>,
+  byName: Map<string, ImportCategoryRef[]>,
+  ref: string,
+  wanted: 'INCOME' | 'EXPENSE',
+): ImportCategoryRef | null {
+  const exact = byKey.get(ref)
+  if (exact) return exact
+  const named = byName.get(ref) ?? []
+  return named.find((category) => category.type === wanted) ?? named[0] ?? null
+}
+
+function indexCategories(categories: readonly ImportCategoryRef[]) {
+  const byKey = new Map(categories.map((category) => [category.key, category]))
+  const byName = new Map<string, ImportCategoryRef[]>()
+  for (const category of categories) {
+    const key = nameKey(category.name)
+    byName.set(key, [...(byName.get(key) ?? []), category])
+  }
+  return { byKey, byName }
+}
+
+function periodOf(planned: readonly PlannedEntry[]) {
+  if (planned.length === 0) return null
+  const times = planned.map((entry) => entry.date.getTime())
+  return { from: new Date(Math.min(...times)), to: new Date(Math.max(...times)) }
+}
+
+/**
+ * Importa um lote já normalizado: cria o que falta de contas e categorias, ignora o que já
+ * entrou (mesmo `source` + `externalId`) e grava o resto pelo ledger, um lançamento por vez,
+ * de modo que o saldo em cache acompanhe. Reenviar o mesmo lote não duplica nada.
+ */
+export async function importEntries(
+  deps: ImportDeps,
+  ctx: ImportContext,
+  input: ImportEntriesInput,
+): Promise<ImportEntriesResult> {
+  const source = input.source.trim()
+  if (!isValidSource(source)) {
+    throw new ImportError(
+      'IMPORT_INVALID_SOURCE',
+      'source deve estar em kebab-case, só com letras minúsculas, números e hífen.',
+    )
+  }
+  if (input.entries.length === 0) {
+    throw new ImportError('IMPORT_EMPTY', 'O lote não tem lançamentos.')
+  }
+  if (input.entries.length > MAX_ENTRIES_PER_BATCH) {
+    throw new ImportError(
+      'IMPORT_TOO_LARGE',
+      `O lote passa de ${MAX_ENTRIES_PER_BATCH} lançamentos: divida em partes.`,
+    )
+  }
+
+  const dryRun = input.dryRun ?? false
+  const { planned, issues } = planEntries(source, input.entries)
+  const period = periodOf(planned)
+  const result: ImportEntriesResult = {
+    dryRun,
+    source,
+    batchId: null,
+    total: input.entries.length,
+    imported: 0,
+    duplicates: 0,
+    uncategorized: 0,
+    issues,
+    createdAccounts: [],
+    createdCategories: [],
+    unknownAccounts: [],
+    unknownCategories: [],
+    period: period
+      ? { from: period.from.toISOString().slice(0, 10), to: period.to.toISOString().slice(0, 10) }
+      : null,
+  }
+
+  // ---- contas -------------------------------------------------------------------------
+  const accounts = new Map<string, ImportAccountRef>()
+  for (const account of await deps.accounts.list(ctx.userId)) {
+    accounts.set(nameKey(account.name), account)
+  }
+  const accountsToCreate = new Map<string, NewImportAccount>()
+  for (const account of input.accounts ?? []) {
+    const key = nameKey(account.name)
+    if (!accounts.has(key)) accountsToCreate.set(key, account)
+  }
+  const neededAccounts = new Set(planned.map((entry) => entry.accountKey))
+  result.unknownAccounts = [...neededAccounts].filter(
+    (key) => !accounts.has(key) && !accountsToCreate.has(key),
+  )
+  if (result.unknownAccounts.length > 0) return result
+
+  // ---- categorias ---------------------------------------------------------------------
+  let categoryIndex = indexCategories(await deps.categories.list(ctx.userId))
+  const categoriesToCreate = (input.categories ?? []).filter(
+    (category) => !categoryIndex.byName.has(nameKey(category.name)),
+  )
+  const willExist = new Set(categoriesToCreate.map((category) => nameKey(category.name)))
+  result.unknownCategories = [
+    ...new Set(
+      planned
+        .map((entry) => entry.categoryRef)
+        .filter(
+          (ref): ref is string =>
+            ref !== null &&
+            !categoryIndex.byKey.has(ref) &&
+            !categoryIndex.byName.has(ref) &&
+            !willExist.has(ref),
+        ),
+    ),
+  ]
+
+  const hashes = planned.map((entry) => entry.importHash)
+  const existing = await deps.batches.existingHashes(ctx.userId, hashes)
+
+  if (dryRun) {
+    result.duplicates = planned.filter((entry) => existing.has(entry.importHash)).length
+    result.imported = planned.length - result.duplicates
+    result.createdAccounts = [...accountsToCreate.values()].map((account) => account.name)
+    result.createdCategories = categoriesToCreate.map((category) => category.name)
+    return result
+  }
+
+  for (const [key, account] of accountsToCreate) {
+    accounts.set(key, await deps.accounts.create(ctx.userId, account))
+    result.createdAccounts.push(account.name)
+  }
+  for (const category of categoriesToCreate) {
+    const parent = category.parent
+      ? resolveCategory(
+          categoryIndex.byKey,
+          categoryIndex.byName,
+          nameKey(category.parent),
+          category.type,
+        )
+      : null
+    if (category.parent && !parent) {
+      throw new ImportError(
+        'IMPORT_INVALID_CATEGORY',
+        `Categoria pai não encontrada: ${category.parent}.`,
+      )
+    }
+    const created = await deps.categories.create(ctx.userId, {
+      name: category.name,
+      type: category.type,
+      nature: category.nature ?? null,
+      icon: category.icon,
+      colorKey: category.colorKey,
+      parentId: parent?.id ?? null,
+    })
+    result.createdCategories.push(created.name)
+    categoryIndex = indexCategories([...categoryIndex.byKey.values(), created])
+  }
+
+  // ---- lote e lançamentos -------------------------------------------------------------
+  const fingerprint = batchFingerprint(source, input.entries)
+  const previous = await deps.batches.findByFingerprint(ctx.userId, fingerprint)
+  const batch =
+    previous ??
+    (await deps.batches.create(ctx.userId, {
+      fingerprint,
+      label: source,
+      totalRows: input.entries.length,
+    }))
+  result.batchId = batch.id
+
+  const failures: EntryIssue[] = []
+  for (const entry of planned) {
+    if (existing.has(entry.importHash)) {
+      result.duplicates += 1
+      continue
+    }
+    const account = accounts.get(entry.accountKey)!
+    const wanted = entry.ledgerKind === 'INCOME' ? 'INCOME' : 'EXPENSE'
+    const category = entry.categoryRef
+      ? resolveCategory(categoryIndex.byKey, categoryIndex.byName, entry.categoryRef, wanted)
+      : null
+    try {
+      await deps.ledger.createTransaction(
+        { userId: ctx.userId },
+        {
+          accountId: account.id,
+          kind: entry.ledgerKind,
+          amount: entry.ledgerAmount,
+          date: entry.date,
+          description: entry.description,
+          rawDescription: entry.description,
+          categoryId: category?.id ?? null,
+          categorySource: category ? 'IMPORT' : null,
+          status: entry.status,
+          source: 'IMPORT',
+          review: category ? 'REVIEWED' : 'NEEDS_REVIEW',
+          tags: entry.tags,
+          notes: entry.notes,
+          importBatchId: batch.id,
+          importHash: entry.importHash,
+        },
+      )
+      result.imported += 1
+      if (!category) result.uncategorized += 1
+    } catch (error) {
+      if (isLedgerError(error) && error.code === 'LEDGER_DUPLICATE_KEY') {
+        result.duplicates += 1
+        continue
+      }
+      failures.push({
+        index: -1,
+        externalId: entry.externalId,
+        message: isLedgerError(error) ? error.message : 'Falha ao gravar o lançamento.',
+      })
+    }
+  }
+
+  result.issues = [...issues, ...failures]
+  await deps.batches.finish(ctx.userId, batch.id, 'PROCESSED', {
+    totalRows: input.entries.length,
+    newCount: (previous?.newCount ?? 0) + result.imported,
+    duplicateCount: result.duplicates,
+    errorCount: result.issues.length,
+    periodStart: period?.from ?? null,
+    periodEnd: period?.to ?? null,
+    errorLog:
+      result.issues.length > 0
+        ? result.issues
+            .slice(0, 50)
+            .map((issue) => ({ index: issue.index, message: issue.message }))
+        : null,
+  })
+  return result
+}

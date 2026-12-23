@@ -9,8 +9,6 @@ vi.mock('next/navigation', () => ({
 }))
 
 import CartoesPage from '@/app/(app)/cartoes/page'
-import HojePage from '@/app/(app)/hoje/page'
-import LancamentosPage from '@/app/(app)/lancamentos/page'
 import MaisPage from '@/app/(app)/mais/page'
 import PlanejarPage from '@/app/(app)/planejar/page'
 
@@ -98,8 +96,6 @@ describe('ShellAura', () => {
 
 describe('páginas (CA-01, RN-06)', () => {
   it.each([
-    ['Hoje', HojePage],
-    ['Lançamentos', LancamentosPage],
     ['Planejar', PlanejarPage],
     ['Cartões', CartoesPage],
   ])('%s: ScreenHeader + empty state "Em breve", sem valores monetários', (title, Page) => {
@@ -110,10 +106,10 @@ describe('páginas (CA-01, RN-06)', () => {
     expect(html).not.toMatch(/R\$/)
   })
 
-  it('Mais: lista os 7 destinos; só Contas tem rota, os outros 6 seguem "Em breve"', () => {
+  it('Mais: lista os 7 destinos; Análise e Contas têm rota, os outros 5 seguem "Em breve"', () => {
     const html = render(createElement(MaisPage))
     for (const label of [
-      'Relatórios',
+      'Análise',
       'Contas',
       'Categorias',
       'Regras',
@@ -123,7 +119,10 @@ describe('páginas (CA-01, RN-06)', () => {
     ]) {
       expect(html).toContain(`>${label}<`)
     }
-    expect(html.match(/Em breve/g)).toHaveLength(6)
-    expect(html.match(/href="\/mais[^"]*"/g)).toEqual(['href="/mais/contas"'])
+    expect(html.match(/Em breve/g)).toHaveLength(5)
+    expect(html.match(/href="\/mais[^"]*"/g)).toEqual([
+      'href="/mais/analise"',
+      'href="/mais/contas"',
+    ])
   })
 })

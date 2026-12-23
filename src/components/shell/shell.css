@@ -19,7 +19,7 @@
 
 /* ---------- Coluna central ---------- */
 .fc-shell {
-  /* Nesta fase o desktop mostra a mesma coluna do celular. */
+  /* Coluna do celular; no desktop alarga (media query abaixo). */
   --fc-shell-max: 520px;
 
   position: relative;
@@ -93,4 +93,15 @@
   font-family: var(--fc-font-ui);
   letter-spacing: 0;
   white-space: nowrap;
+}
+
+/* Desktop (ADR-033): telas de análise usam colunas; a tab bar mantém a largura do celular. */
+@media (min-width: 1024px) {
+  .fc-shell {
+    --fc-shell-max: 1120px;
+  }
+
+  .fc-shell-bar {
+    max-width: 520px;
+  }
 }

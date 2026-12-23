@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     // Artefatos gerados (relatório de cobertura, cliente Prisma)
     'coverage/**',
     'src/generated/**',
+    // Arquivos reais e utilitários locais, fora do Git (Constituição)
+    'private/**',
     // Worktrees de agentes e adaptadores (cópias do repositório)
     '.claude/**',
     '.codex/**',
