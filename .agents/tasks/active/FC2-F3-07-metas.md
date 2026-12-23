@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-07
 title: Metas (Reserva, Prioridade, Desejo, Quitação)
-status: backlog
+status: active
 type: feature
 phase: F3
 wave: 1
 owner: api-servidor
 depends_on: [FC2-F1-05]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [goals, debts, ledger]
 related_use_cases: []
 related_adrs: [ADR-002, ADR-025, ADR-028]

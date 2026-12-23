@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-01
 title: Recorrências como série RRULE, PLANNED, cron diário, matching e atrasados
-status: backlog
+status: active
 type: feature
 phase: F3
 wave: 1
 owner: dominio-financeiro
 depends_on: [FC2-F1-01]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [recurring, ledger, capture]
 related_use_cases: []
 related_adrs: [ADR-002, ADR-019, ADR-020, ADR-030]
