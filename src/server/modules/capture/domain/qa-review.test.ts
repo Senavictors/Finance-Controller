@@ -120,3 +120,58 @@ describe('revisão QA: buildAccountRefs', () => {
     expect(parse('uber 10 12', { accounts: refs('10/12') }).amountCents).toBe(1000)
   })
 })
+
+describe('revisão QA, 2ª rodada', () => {
+  it.each([
+    [['Nubank', 'Cartão (Nubank)'], 'uber 18 cartao nubank', 'c1'],
+    [['Itaú/Poupança'], 'uber 18 itau poupanca', 'c0'],
+    [['C6 Bank', 'C6 Bank - Carbon'], 'uber 18 c6 bank', 'c0'],
+    [['C6 Bank', 'C6 Bank - Carbon'], 'uber 18 c6 bank carbon', 'c1'],
+    [['C6 Bank', 'C6 Bank - Carbon'], 'uber 18 carbon', 'c1'],
+    [['Roxinho 💜'], 'uber 18 roxinho', 'c0'],
+  ])('contas %j: "%s" é %s', (names, input, id) => {
+    expect(parse(input, { accounts: refs(...names) })).toMatchObject({
+      account: { id },
+      description: 'uber',
+      warnings: [],
+    })
+  })
+
+  it.each([
+    [['Ínter', 'INTER'], 'uber 18 inter'],
+    [['Nubank PJ', 'Nubank-PJ'], 'uber 18 nubank pj'],
+    [['Conta (XP)', 'Conta - XP'], 'uber 18 conta xp'],
+  ])('contas %j com nome reunido igual: "%s" é ambíguo', (names, input) => {
+    const draft = parse(input, { accounts: refs(...names) })
+    expect(draft.account).toBeNull()
+    expect(draft.warnings).toEqual([{ code: 'AMBIGUOUS_ACCOUNT', candidates: ['c0', 'c1'] }])
+  })
+
+  it('lê a linha de referência com contas derivadas do nome', () => {
+    const accounts = refs('Nubank', 'Mercado Pago')
+    expect(parse('mercado 45,90 nubank ontem', { accounts })).toMatchObject({
+      kind: 'EXPENSE',
+      amountCents: 4590,
+      account: { id: 'c0' },
+      description: 'mercado',
+      date: '2026-10-04',
+    })
+  })
+
+  it.each(['10 dólares', 'u$s 10', '10 eur', 'eur 10', '10 euros', '€ 10', '10€'])(
+    '"%s" não vira reais',
+    (value) => {
+      const draft = parse(`mouse ${value} nubank`)
+      expect(draft.amountCents).toBeNull()
+      expect(draft.warnings.map((w) => w.code)).toContain('FOREIGN_CURRENCY_UNSUPPORTED')
+    },
+  )
+
+  it.each(['europa', 'eureka', 'dolarizado'])('"%s" não é moeda estrangeira', (word) => {
+    expect(parse(`${word} 10 nubank`)).toMatchObject({
+      amountCents: 1000,
+      description: word,
+      warnings: [],
+    })
+  })
+})

@@ -1,7 +1,7 @@
 ---
 id: FC2-F2-01
 title: Parser quick-add pt-BR (domínio puro)
-status: active
+status: completed
 type: feature
 phase: F2
 wave: 1
@@ -398,6 +398,21 @@ Razoáveis: P-58 contra `10 x`, `TEXT_TRUNCATED`, conta padrão igual ao destino
 - Os três `it.fails` viraram `it`, com casos novos em `qa-review.test.ts` e `parse-quick-add.test.ts`. P-01 a P-98 sem mudança.
 
 Resultados: `vitest run src/server/modules/capture` 261/261; cobertura do domínio 100% (linhas, ramos, funções, instruções); `tsc --noEmit` exit 0; `npm run lint` sem erros.
+
+### Revisão QA, 2ª rodada (2026-12-23)
+Parecer: **APROVADO**. CA-10 fica condicionado à validação final do orquestrador (`npm test` completo e `npx next build`, não executados nesta rodada).
+
+- D-01 e D-02: corrigidos, reproduzidos com entradas novas (parênteses, hífen, barra, `C6 Bank`/`C6 Bank - Carbon`, emoji, nomes iguais a menos de acento/caixa ou pontuação, que dão `AMBIGUOUS_ACCOUNT`).
+- Ajustes menores: os cinco confirmados.
+- Regressão: tabela P-01 a P-98 conferida contra a task, sem esperado afrouxado; `mercado 45,90 nubank ontem` correto.
+- `vitest run src/server/modules/capture`: 281/281 nas 3 execuções (teste de desempenho estável). Cobertura do domínio 100% (380 linhas, 371 ramos, 65 funções, 479 instruções). `tsc --noEmit` exit 0, `npm run lint` exit 0, `guard:data` 195/195, Prettier do módulo sem diferenças.
+
+Achados não bloqueantes (menores):
+- Contas `Nubank` e `Nubank PJ` (sem hífen no nome), texto `gas 30 nubank - pj`: conta `Nubank`, descrição `gas - pj`, confiança 1, sem aviso.
+- Contas `Nubank` e `Nubank - PJ`, texto `lanche 7 nubank-pj` (hífen colado digitado): conta nula, o texto fica na descrição.
+- `iphone 15 10x de 500`: o `15` sai da descrição (com `MULTIPLE_AMOUNTS`; já declarado nas correções).
+
+Testes acrescentados em `qa-review.test.ts`: bloco "revisão QA, 2ª rodada" (nomes de conta, ambiguidade, linha de referência, moedas e falsos positivos).
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.
