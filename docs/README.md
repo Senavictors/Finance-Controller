@@ -50,7 +50,7 @@ Núcleo:
 3. [Módulos](modules/README.md)
 4. [API](api/README.md)
 5. [Dados](data/README.md)
-6. [Integrações](integrations/README.md)
+6. [Integrações](integrations/README.md), com a [importação de PDF](integrations/importacao-pdf.md)
 7. [Diagramas](diagrams/README.md)
 
 Extensões deste projeto:

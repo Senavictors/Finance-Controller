@@ -1,0 +1,15 @@
+Extrato da conta - BANCO EXEMPLO
+TITULAR EXEMPLO
+Movimentações
+02 SET 2026 Total de entradas + 1.000,00
+Total de saídas - 200,00
+Transferência recebida pelo Pix PESSOA TESTE - •••.000.000-•• - BANCO TESTE (0001) Agência: 1 Conta: 00000-0 1.000,00
+Compra no débito MERCADO EXEMPLO 42,90
+Transferência enviada pelo Pix PESSOA TESTE - •••.000.000-•• - BANCO TESTE (0001) Agência: 1 Conta: 00000-0 100,00
+Pagamento de fatura 57,10
+03 SET 2026 Total de entradas + 820,00
+Valor adicionado para Pix no Crédito 300,00
+Resgate de empréstimo 500,00
+Estorno de compra no débito LOJA EXEMPLO 20,00
+04 SET 2026 Total de saídas - 80,00
+Pagamento de boleto efetuado EMPRESA EXEMPLO 80,00
