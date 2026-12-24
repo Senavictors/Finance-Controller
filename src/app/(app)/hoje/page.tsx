@@ -17,14 +17,18 @@ import { ScreenHeader } from '@/components/shell'
 import { formatCurrency } from '@/lib/format'
 import { capitalize, monthBounds, monthLabel, shiftMonth, todayInBusinessZone } from '@/lib/period'
 import { validateSession } from '@/server/auth'
+import { calendarDayInZone, getAvailable } from '@/server/modules/budget'
+import { getAvailableDeps } from '@/server/modules/budget/infra/default-deps'
 import { toTxnLine } from '@/server/modules/reports'
 import { getFinancialReport, listReportTxns } from '@/server/modules/reports/service'
+
+import { AvailablePanel } from './_components/available-panel'
 
 export const metadata: Metadata = { title: 'Hoje' }
 
 /**
- * Hoje: como está o mês, o que o diagnóstico aponta e o que vem pela frente. Server Component
- * fino: todos os números vêm do módulo de relatórios (ADR-033).
+ * Hoje: quanto posso gastar e o que vence (engine Disponível, FC2-F3-04), seguido da análise do
+ * mês (módulo de relatórios, ADR-033). Server Component fino: nenhum número é calculado aqui.
  */
 export default async function HojePage() {
   const session = await validateSession()
@@ -33,7 +37,8 @@ export default async function HojePage() {
   const today = todayInBusinessZone()
   const month = today.slice(0, 7)
   const bounds = monthBounds(month)
-  const [monthReport, yearReport, around] = await Promise.all([
+  const [available, monthReport, yearReport, around] = await Promise.all([
+    getAvailable(session.userId, { today: calendarDayInZone(new Date()) }, getAvailableDeps()),
     getFinancialReport(session.userId, bounds),
     getFinancialReport(session.userId, { from: `${shiftMonth(month, -11)}-01`, to: bounds.to }),
     listReportTxns(session.userId, {
@@ -46,7 +51,9 @@ export default async function HojePage() {
     return (
       <>
         <ScreenHeader title="Hoje" />
+        <AvailablePanel view={available} />
         <EmptyState
+          className="mt-6"
           icon={<Sun />}
           title="Nenhum lançamento ainda"
           description="Conecte o Claude em Mais > Integrações e envie um extrato ou fatura: os ganhos e gastos aparecem aqui."
@@ -85,14 +92,16 @@ export default async function HojePage() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <AvailablePanel view={available} />
+
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <div className="flex min-w-0 flex-col gap-6">
           <GlassCard as="section" variant="strong" padding="lg" className="flex flex-col gap-5">
             <div className="flex flex-col gap-1">
               <span className="fc-text-caption text-fc-text-2 uppercase">
                 {capitalize(monthLabel(month, { year: true }))} · saldo do mês
               </span>
-              <AmountText cents={totals.net} size="hero" showSign animate />
+              <AmountText cents={totals.net} showSign />
               <p className="fc-text-sub text-fc-text-2">
                 {totals.net < 0
                   ? `Você gastou ${formatCurrency(-totals.net)} a mais do que entrou neste mês.`

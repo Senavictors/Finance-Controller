@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-04
 title: Tela Hoje (hero com aura, modos Aperto e Normal, gráficos, vence em breve, ritual)
-status: backlog
+status: completed
 type: feature
 phase: F3
 wave: 3
 owner: telas-produto
 depends_on: [FC2-F3-02, FC2-F0-05]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [app-hoje, components-fc, budget, ritual]
 related_use_cases: []
 related_adrs: [ADR-017, ADR-018, ADR-019, ADR-021]
@@ -172,13 +172,34 @@ Edge cases: ciclo sem renda pendente (Normal sem "renda prevista"); `flexCents =
 
 ## Registro de execução
 ### Alterações realizadas
+Entrega parcial, com escopo reduzido pelo orquestrador (prioridade no hero, alvo de 20 minutos): hero do Disponível (Normal, Aperto, Flex não definido), aura do shell por estado, "Vence em breve", gráfico de caixa com faixa do limite, composição do caixa no fim do ciclo, `loading.tsx` e `error.tsx`. O painel de análise foi mantido abaixo; o saldo do mês deixou o tamanho hero.
 ### Arquivos principais
+`src/app/(app)/hoje/` (`page.tsx`, `_components/`, `hoje.test.ts`), `src/components/shell/shell-aura.tsx`, `src/components/shell/shell.css`.
 ### Decisões
+- Componentes junto da rota (`_components/`), não em `src/components/fc/hoje/`.
+- Página chama `getAvailable` direto; `getToday` não foi criado.
+- Aura controlada por CSS `:has` a partir de `data-aura-state`, sem estado no cliente.
 ### Divergências
+- "Ver todos" usa `details` nativo em vez de sheet.
+- O corte de 14 dias de "Vence em breve" não passa do horizonte da engine (fim do ciclo ou renda).
 ### Pendências
+- Ritual do dia e sequência (`RitualDay`, depende de backend; relacionado à FC2-F6-02). CA-09.
+- "Confirmar recebimento" da renda (Server Action sobre `confirmPlanned`, com Desfazer). CA-06 parcial.
+- Gráfico de ritmo ideal x real (`buildPaceSeries` em `budget/domain`, fora do escopo permitido). CA-04.
+- Tooltip por toque no gráfico de caixa e agrupamento de muitos eventos. CA-05 parcial.
+- Seção "Contas" com uso do cheque especial (a engine não devolve nomes). CA-08.
+- Estado "primeiro uso sem contas".
+- Conferência em navegador/iPhone: CA-01, CA-03 (visual), CA-10, CA-11. `next build` não executado (CA-12).
+- Parecer do `qa-revisor` não emitido.
 
 ## Validação
-Comandos e resultados.
+Em 2026-12-24, neste worktree:
+- `npx tsc --noEmit -p .`: sem erros.
+- `npx eslint "src/app/(app)/hoje" src/components`: sem erros.
+- `npx vitest run src/app src/components tests/guards`: 38 arquivos, 540 testes passando.
+- `npm run guard:data`: 4 arquivos, 195 testes passando.
+- `npx prettier --write` nos arquivos de código tocados.
+- `next build` e navegador: não executados.
 
 ## Handoff
-Link para o handoff ativo, quando aplicável.
+Sem handoff.

@@ -51,6 +51,24 @@
   mask-image: linear-gradient(to bottom, var(--fc-void), transparent);
 }
 
+/* Cross-fade entre os estados; sem `data-aura-state` na tela (ex.: carregando) vale calm. */
+.fc-shell-aura .fc-aura {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--fc-dur-slow) var(--fc-ease),
+    visibility var(--fc-dur-slow);
+}
+
+.fc-shell:not(:has([data-aura-state='tense'], [data-aura-state='hot']))
+  .fc-shell-aura
+  .fc-aura[data-state='calm'],
+.fc-shell:has([data-aura-state='tense']) .fc-shell-aura .fc-aura[data-state='tense'],
+.fc-shell:has([data-aura-state='hot']) .fc-shell-aura .fc-aura[data-state='hot'] {
+  opacity: 1;
+  visibility: visible;
+}
+
 /* ---------- Tab bar ---------- */
 .fc-shell-bar {
   position: fixed;

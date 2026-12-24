@@ -27,6 +27,20 @@ Hierarquia comum: foco (hero ou resumo) → o que exige ação (vencimentos, inb
 
 Home opinativa; responde "quanto posso gastar" sem toques.
 
+### Implementado (FC2-F3-04)
+
+Estado desta subseção: implementado, sem verificação em navegador. Código em `src/app/(app)/hoje/`; todos os números vêm de `getAvailable`.
+
+- **Hero:** Normal (livre, R$/dia, dias, limite, ritmo), Aperto (falta, renda, três vencimentos e "Ver todos") ou convite "Definir Flex" quando o orçamento é virtual e o Flex é zero.
+- **Aura:** as três camadas ficam no shell; `data-aura-state` do hero escolhe a visível (`shell.css`).
+- **Vence em breve:** carrossel com atrasados primeiro e próximos 14 dias (limitado ao horizonte da engine: fim do ciclo ou renda); fatura leva a `/cartoes`.
+- **Caixa:** gráfico projetado com faixa do cheque especial e composição do fim do ciclo.
+- Abaixo continua o painel de análise do mês (FC2-EX-01). `loading.tsx` e `error.tsx` cobrem carregamento e erro.
+
+Ainda não entregue (itens da lista abaixo): ritual e sequência, contas, "Confirmar recebimento", gráfico de ritmo (só a barra), tooltip no gráfico de caixa, convite para criar a primeira conta e cache com selo de defasagem.
+
+### Alvo completo
+
 1. **Hero com aura** (`Hero`, estado calmo, tenso ou quente).
    - Modo Normal: "Livre para gastar até o fim do ciclo", valor em `NumberTicker`, R$/dia, `ProgressTrack` do ritmo (marcador do dia), "limite: flex" ou "limite: caixa".
    - Modo Aperto: "Falta até o salário", valor, lista curta do que vence antes e gráfico de saldo projetado com faixa do cheque especial.

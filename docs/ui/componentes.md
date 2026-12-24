@@ -29,6 +29,7 @@ Decoração da tela Hoje.
 - Props: `state` (`calm` | `tense` | `hot`, padrão `calm`), `className`.
 - Anatomia: contêiner `absolute inset-0` com 3 blobs de gradiente radial `--fc-{state}-1/2/3`, `--fc-aura-blur`, deriva lenta por `transform` (keyframes em `fc.css`). `aria-hidden`. Posicione dentro de um contêiner `relative overflow-hidden`.
 - Reduced motion: estática. Do: dizer o estado também em texto. Don't: usar fora de Hoje.
+- Em `/hoje` o shell monta as três camadas e o `data-aura-state` do hero escolhe a visível.
 
 ## AmountText
 
