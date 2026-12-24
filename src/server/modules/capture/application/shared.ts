@@ -101,7 +101,8 @@ export async function loadDraftAccounts(
 
   if (input.categoryId) {
     const category = await deps.categories.findById(userId, input.categoryId)
-    if (!category) {
+    // Categoria arquivada não aparece no contexto da captura: trate como inexistente.
+    if (!category || category.isArchived) {
       throw new CaptureError('CAPTURE_CATEGORY_NOT_FOUND', 'Categoria não encontrada.')
     }
     const expected = input.kind === 'EXPENSE' || input.isRefund ? 'EXPENSE' : 'INCOME'

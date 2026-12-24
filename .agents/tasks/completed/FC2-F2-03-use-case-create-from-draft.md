@@ -1,14 +1,14 @@
 ---
 id: FC2-F2-03
 title: Use-case createFromDraft (preview, criação e desfazer)
-status: active
+status: completed
 type: feature
 phase: F2
 wave: 2
 owner: api-servidor
 depends_on: [FC2-F2-01, FC2-F1-03]
 created_at: 2026-10-05
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 affected_modules: [capture, ledger, cards, budget]
 related_use_cases: []
 related_adrs: [ADR-002, ADR-004, ADR-008, ADR-019, ADR-024, ADR-025]
@@ -212,6 +212,25 @@ Executadas no worktree, sem `.env` nem banco:
 | `npm run lint` | 0 erros; 2 avisos em `routes.test.ts`, corrigidos depois (`npx eslint` na captura: limpo) |
 | `npm run guard:data` | 4 arquivos, 195 testes passaram |
 | `npx next build` (com `DATABASE_URL` fictício) | 1a execução interrompida pelo limite de tempo do terminal (exit 124, máquina carregada); 2a concluída com exit 0, com as 4 rotas `/api/capture*` |
+
+## Revisão QA
+2026-12-24 — APROVADO (commit ae5f64e no worktree de origem; ba9c5d6 neste branch).
+- `vitest run`: 2062 passaram, 104 pulados. `tsc`, `lint`, `guard:data` (195) e `next build`: ok.
+- Cobertura de `capture`: 98,94% das linhas, 98,06% dos ramos.
+- CA-01 a 04 e 06 a 10 atendidos. CA-05 fora do escopo (estorno em cartão recusado, ver Divergências).
+- Testes do QA incorporados: `application/capture.qa.test.ts` e `http/routes.qa.test.ts`.
+
+### Integração (orquestrador, 2026-12-24)
+- `infra/merchants-adapter.ts` ligado a `getMerchantsService()` (FC2-F2-02).
+- Corrigido após o QA: categoria arquivada agora é recusada (`CAPTURE_CATEGORY_NOT_FOUND`, caso de teste acrescentado); docs ajustadas (`rawText`, frontmatter de `docs/domain/captura.md`).
+- Validação nesta árvore: `npx vitest run src/server/modules/capture` 402 passaram; `tsc` e `eslint` do módulo sem erros.
+
+### Pendências herdadas do QA (não tratadas)
+- Desfazer aceita fatura com pagamento PARCIAL: `deleteCardPurchase` só bloqueia fatura quitada; o pagamento fica como crédito na fatura (saldos consistentes). Corrigir exige mexer no módulo de cartões.
+- Confirmar um previsto (mudar a situação) ou editar só `postedDate` não marca `userLocked`, então o desfazer ainda é aceito dentro dos 10 minutos.
+- FC2-F3-01 (recorrências) não pode sobrescrever a `occurrenceKey` `capture:<id>` de um lançamento capturado: perderia a idempotência e o desfazer.
+- Concorrência em conta/transferência depende do índice único `(user_id, occurrence_key)` e da tradução do erro do Prisma, não exercitados sem Postgres; leitores Prisma de `infra/` nunca rodaram contra banco.
+- Cartão: se o processo morrer entre criar a compra e gravar a chave, um reenvio duplica a compra.
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.

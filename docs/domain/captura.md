@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/server/modules/capture/domain/ (task FC2-F2-01)
-ultima-revisao: FC2-F2-01 2026-12-23
+fonte: src/server/modules/capture/ (tasks FC2-F2-01 e FC2-F2-03)
+ultima-revisao: FC2-F2-03 2026-12-24
 ---
 
 # Captura (quick-add)

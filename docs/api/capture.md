@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/app/api/capture/, src/server/modules/capture/ (task FC2-F2-03)
-ultima-revisao: FC2-F2-03 2026-12-23
+ultima-revisao: FC2-F2-03 2026-12-24
 ---
 
 # Captura
@@ -26,7 +26,7 @@ Grava um rascunho. `201` na criação; `200` quando o `clientRequestId` já exis
 | `date` | `AAAA-MM-DD` | |
 | `tags` | até 10 de 32 caracteres | gravadas em minúsculas |
 | `source` | `QUICKADD`, `BOT`, `MANUAL` | padrão `QUICKADD` |
-| `rawText` | até 500 caracteres | vai para `rawDescription` (só conta de caixa) |
+| `rawText` | até 500 caracteres | vai para `rawDescription` só em despesa, entrada e estorno em conta de caixa (transferência e cartão descartam) |
 | `userLockedFields` | `categoryId`, `accountId`, `amount`, `date` | só `categoryId` tem efeito (`categorySource: USER`) |
 
 Resposta:

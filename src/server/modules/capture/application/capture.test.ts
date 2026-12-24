@@ -279,6 +279,7 @@ describe('recusas', () => {
     ['CAPTURE_CATEGORY_TYPE_MISMATCH', { kind: 'INCOME', categoryId: 'food' }],
     ['CAPTURE_CATEGORY_TYPE_MISMATCH', { kind: 'INCOME', isRefund: true, categoryId: 'pay' }],
     ['CAPTURE_CATEGORY_NOT_FOUND', { categoryId: 'foreign' }],
+    ['CAPTURE_CATEGORY_NOT_FOUND', { categoryId: 'gone' }],
     ['CAPTURE_INVALID_INPUT', { isRefund: true }],
     ['CAPTURE_INVALID_INPUT', { kind: 'TRANSFER', toAccountId: 'chk' }],
   ] as const)('%s', async (code, overrides) => {
