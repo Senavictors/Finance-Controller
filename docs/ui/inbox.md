@@ -15,8 +15,8 @@ Entram lançamentos `NEEDS_REVIEW` não previstos e não adiados. Motivos: sem c
 - Tela: Aceitar sugestão (ou Confirmar), Escolher categoria (com "sempre usar neste estabelecimento", que cria ou atualiza uma regra do dono), Adiar até amanhã. O envio espera 6 s, com Desfazer. Teclado: `X`, `E`, `Z`.
 - Conector: `listar_para_revisao`, `resumo_da_revisao`, `revisar_lancamento`, `revisar_em_lote`, `adiar_revisao`.
 
-## Pendência no ledger
-O ledger não grava `review` nem `reviewSnoozedUntil`. Até existir `uow.setReviewState(id, { review?: 'REVIEWED', snoozedUntil?: Date })`, a categoria é gravada mas o item continua na fila (`revisado: false`) e adiar é recusado. O módulo `review` usa o método assim que ele existir.
+## Escrita no ledger
+`review` e `reviewSnoozedUntil` são gravados por `uow.setReviewState(id, { review?, snoozedUntil? })` (também `ledger.setReviewState`); marcar `REVIEWED` cancela o adiamento. Lançamento conciliado pode ser revisado. A fila e o contador consultam só `NEEDS_REVIEW`; previstos e duplicados são lidos apenas nos dias próximos aos pendentes.
 
 ## Fora por enquanto
 Swipe, setas e `R`, aceitar match ou transferência pela tela (use o conector), badge na aba, regra aprendida e prévia de regra.

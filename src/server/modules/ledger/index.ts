@@ -17,6 +17,7 @@ export type {
   LedgerDeps,
   LedgerMutationEvent,
   LedgerRepository,
+  ReviewStatePatch,
   TransactionHandle,
   TransactionOptions,
   TxnListFilter,

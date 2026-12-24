@@ -598,7 +598,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'conferir_saldo',
     title: 'Conferir saldo com o banco',
     description:
-      'Informa o saldo real do banco numa data e grava um ajuste da diferença (repetir não duplica). Rode antes com dryRun true e confirme a diferença. Em cartão, dívida é negativa.',
+      'Informa o saldo real do banco numa data e grava um ajuste da diferença (repetir não duplica). Rode antes com dryRun true e confirme a diferença. Em cartão, dívida é negativa. Gravar a conferência TRAVA os lançamentos efetivados até a data (valor, data, conta e exclusão ficam bloqueados até desfazer_conferencia); categoria e descrição continuam editáveis.',
     write: true,
     schema: z.object({
       account: accountName,

@@ -35,7 +35,7 @@ function setup() {
     })),
     markReviewed: vi.fn(),
     snoozeReviewItem: vi.fn(async () => {
-      throw new ReviewError('REVIEW_UNAVAILABLE', 'sintetico-indisponivel')
+      throw new ReviewError('REVIEW_INVALID', 'sintetico-indisponivel')
     }),
   }
   const deps: RevisaoDeps = {

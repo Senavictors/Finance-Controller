@@ -2,7 +2,7 @@
  * Casos de uso do Inbox de revisão (FC2-F4-05): fila, resumo, resolver, adiar e marcar em lote.
  * Lançamentos só são gravados pelo ledger.
  */
-import type { LedgerTxn } from '@/server/modules/ledger'
+import type { LedgerTxn, TxnListFilter } from '@/server/modules/ledger'
 import { normalizeMerchantKey } from '@/server/modules/merchants/domain/normalize-merchant'
 import { matchPlanned } from '@/server/modules/recurring'
 import { DEFAULT_AMOUNT_TOLERANCE_PCT } from '@/server/modules/recurring/domain/match-planned'
@@ -10,6 +10,7 @@ import { DEFAULT_DAY_TOLERANCE } from '@/server/modules/recurring/domain/outstan
 import { merchantKeyOf } from '@/server/modules/rules'
 
 import {
+  DUPLICATE_DAY_WINDOW,
   REVIEW_REASONS,
   categoryTypeFor,
   findDuplicates,
@@ -22,7 +23,7 @@ import {
 } from '../domain/queue'
 import type { ReviewCategory, ReviewDeps } from './ports'
 
-export type ReviewErrorCode = 'REVIEW_NOT_FOUND' | 'REVIEW_INVALID' | 'REVIEW_UNAVAILABLE'
+export type ReviewErrorCode = 'REVIEW_NOT_FOUND' | 'REVIEW_INVALID'
 
 export class ReviewError extends Error {
   constructor(
@@ -36,9 +37,6 @@ export class ReviewError extends Error {
 
 export const BATCH_LIMIT = 200
 
-export const UNAVAILABLE_MESSAGE =
-  'Ainda não é possível marcar como revisado nem adiar: falta essa escrita no ledger.'
-
 export interface ResolveInput {
   id: string
   /** Sem categoria informada, `acceptSuggestion` usa a primeira sugestão. */
@@ -51,7 +49,6 @@ export interface ResolveInput {
 export interface ResolveResult {
   id: string
   categoryId: string | null
-  /** `false` quando a categoria foi gravada mas o ledger não grava o estado de revisão. */
   reviewed: boolean
   rule: 'CREATED' | 'UPDATED' | null
 }
@@ -64,6 +61,8 @@ export interface BatchResult {
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10)
 const noon = (day: string) => new Date(`${day}T12:00:00.000Z`)
+const DAY_MS = 86_400_000
+const POSTED = ['PENDING', 'CLEARED', 'RECONCILED'] as const
 const rawOf = (txn: LedgerTxn) => txn.rawDescription ?? txn.description
 const BLOCKING: readonly ReviewReason[] = [
   'MATCH_AMBIGUO',
@@ -72,18 +71,47 @@ const BLOCKING: readonly ReviewReason[] = [
 ]
 
 export function createReviewService(deps: ReviewDeps) {
-  async function allTxns(userId: string): Promise<LedgerTxn[]> {
+  async function listAll(
+    userId: string,
+    filter: Omit<TxnListFilter, 'limit' | 'cursor'>,
+  ): Promise<LedgerTxn[]> {
     const items: LedgerTxn[] = []
     let cursor: string | undefined
     do {
       const page = await deps.ledger.listTransactions(
         { userId },
-        { limit: 100, ...(cursor ? { cursor } : {}) },
+        { ...filter, limit: 100, ...(cursor ? { cursor } : {}) },
       )
       items.push(...page.items)
       cursor = page.nextCursor ?? undefined
     } while (cursor)
     return items
+  }
+
+  /** Fila e adiados: o banco filtra `NEEDS_REVIEW`, sem ler o histórico. */
+  async function waitingTxns(userId: string) {
+    const [waiting, snoozes] = await Promise.all([
+      listAll(userId, { review: 'NEEDS_REVIEW', status: POSTED }),
+      deps.ledger.listReviewSnoozes({ userId }),
+    ])
+    const today = deps.today()
+    const pending = waiting.filter((t) => {
+      const until = snoozes.get(t.id)
+      return !until || isoDay(until) <= today
+    })
+    return { pending, snoozed: waiting.length - pending.length }
+  }
+
+  /** Lançamentos dos dias próximos aos pendentes (previstos a casar e possíveis duplicados). */
+  function neighbors(userId: string, pending: readonly LedgerTxn[]) {
+    const window = Math.max(DEFAULT_DAY_TOLERANCE, DUPLICATE_DAY_WINDOW)
+    const days = new Set<number>()
+    for (const txn of pending) {
+      for (let offset = -window; offset <= window; offset++) {
+        days.add(txn.date.getTime() + offset * DAY_MS)
+      }
+    }
+    return listAll(userId, { dates: [...days].map((time) => new Date(time)) })
   }
 
   async function suggestionsFor(
@@ -152,27 +180,20 @@ export function createReviewService(deps: ReviewDeps) {
   }
 
   async function buildQueue(userId: string): Promise<{ items: ReviewItem[]; snoozed: number }> {
-    const [txns, snoozes, categories, accounts] = await Promise.all([
-      allTxns(userId),
-      deps.state.snoozes(userId),
+    const [{ pending, snoozed }, categories, accounts] = await Promise.all([
+      waitingTxns(userId),
       deps.categories.listByUser(userId),
       deps.accounts.list(userId),
     ])
-    const waiting = txns.filter((t) => t.review === 'NEEDS_REVIEW' && t.status !== 'PLANNED')
-    const today = deps.today()
-    const pending = waiting.filter((t) => {
-      const until = snoozes.get(t.id)
-      return !until || isoDay(until) <= today
-    })
-    const snoozed = waiting.length - pending.length
     if (pending.length === 0) return { items: [], snoozed }
 
     const times = pending.map((t) => t.date.getTime())
-    const [suggestions, transfers] = await Promise.all([
+    const [txns, suggestions, transfers] = await Promise.all([
+      neighbors(userId, pending),
       suggestionsFor(userId, pending, categories),
       deps.transferCandidates(userId, {
-        from: new Date(Math.min(...times) - 2 * 86_400_000),
-        to: new Date(Math.max(...times) + 2 * 86_400_000),
+        from: new Date(Math.min(...times) - 2 * DAY_MS),
+        to: new Date(Math.max(...times) + 2 * DAY_MS),
       }),
     ])
     const planned = txns.filter((t) => t.status === 'PLANNED')
@@ -247,9 +268,8 @@ export function createReviewService(deps: ReviewDeps) {
         await uow.updateTransaction(id, { categoryId: choice.categoryId })
         await uow.setTransactionLinks(id, { categorySource: choice.source ?? 'USER' })
       }
-      const reviewed = deps.state.canWrite(uow)
-      if (reviewed) await deps.state.write(uow, id, { review: 'REVIEWED' })
-      return { txn, categoryId, reviewed, changed: categoryId !== txn.categoryId }
+      await uow.setReviewState(id, { review: 'REVIEWED' })
+      return { txn, categoryId, changed: categoryId !== txn.categoryId }
     })
   }
 
@@ -276,16 +296,7 @@ export function createReviewService(deps: ReviewDeps) {
 
     /** Contador do segmento "Inbox": sem sugestões nem detecções. */
     async pendingCount(userId: string): Promise<number> {
-      const [txns, snoozes] = await Promise.all([allTxns(userId), deps.state.snoozes(userId)])
-      const today = deps.today()
-      return txns.filter((t) => {
-        const until = snoozes.get(t.id)
-        return (
-          t.review === 'NEEDS_REVIEW' &&
-          t.status !== 'PLANNED' &&
-          (!until || isoDay(until) <= today)
-        )
-      }).length
+      return (await waitingTxns(userId)).pending.length
     },
 
     async reviewSummary(userId: string) {
@@ -326,7 +337,7 @@ export function createReviewService(deps: ReviewDeps) {
       await learn(userId, done.txn.merchantId)
       const rule =
         input.alwaysForMerchant && category ? await saveRule(userId, done.txn, category) : null
-      return { id: input.id, categoryId: done.categoryId, reviewed: done.reviewed, rule }
+      return { id: input.id, categoryId: done.categoryId, reviewed: true, rule }
     },
 
     /**
@@ -370,8 +381,7 @@ export function createReviewService(deps: ReviewDeps) {
             : {},
         )
         if (done.changed) result.categorized.push(id)
-        if (done.reviewed) result.reviewed.push(id)
-        else skip(id, UNAVAILABLE_MESSAGE)
+        result.reviewed.push(id)
         await learn(userId, done.txn.merchantId)
       }
       return result
@@ -380,7 +390,7 @@ export function createReviewService(deps: ReviewDeps) {
     /** Tira da fila até a data (padrão: amanhã). */
     async snoozeReviewItem(userId: string, input: { id: string; until?: string }) {
       const today = deps.today()
-      const until = input.until ?? isoDay(new Date(noon(today).getTime() + 86_400_000))
+      const until = input.until ?? isoDay(new Date(noon(today).getTime() + DAY_MS))
       if (until <= today) {
         throw new ReviewError('REVIEW_INVALID', 'Adie para uma data futura.')
       }
@@ -389,10 +399,7 @@ export function createReviewService(deps: ReviewDeps) {
         if (!txn || txn.review !== 'NEEDS_REVIEW') {
           throw new ReviewError('REVIEW_NOT_FOUND', 'Este lançamento não está na fila de revisão.')
         }
-        if (!deps.state.canWrite(uow)) {
-          throw new ReviewError('REVIEW_UNAVAILABLE', UNAVAILABLE_MESSAGE)
-        }
-        await deps.state.write(uow, input.id, { snoozedUntil: noon(until) })
+        await uow.setReviewState(input.id, { snoozedUntil: noon(until) })
       })
       return { id: input.id, until }
     },

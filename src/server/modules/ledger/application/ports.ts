@@ -4,6 +4,7 @@ import type {
   Buckets,
   LedgerTxn,
   NewLedgerTxn,
+  ReviewState,
   TxnKind,
   TxnLinks,
   TxnStatus,
@@ -71,6 +72,9 @@ export interface TxnListFilter {
   /** Estornos de um lançamento. */
   refundOfId?: string
   kind?: TxnKind
+  review?: ReviewState
+  /** Só os lançamentos destes dias (meio-dia UTC). Array vazio não casa com nenhum. */
+  dates?: readonly Date[]
   /** Id do último item da página anterior. */
   cursor?: string
   limit: number
@@ -103,6 +107,12 @@ export type TxnPatch = Partial<TxnLinks> &
     >
   >
 
+/** Escrita do Inbox: `snoozedUntil: null` cancela o adiamento. */
+export interface ReviewStatePatch {
+  review?: ReviewState
+  snoozedUntil?: Date | null
+}
+
 /** Leituras (dentro ou fora de transação). Todas filtram por `userId` (RN-08). */
 export interface LedgerReader {
   findAccount(userId: string, accountId: string): Promise<LedgerAccount | null>
@@ -118,6 +128,8 @@ export interface LedgerReader {
     refs: { categoryId?: string | null; merchantId?: string | null },
   ): Promise<{ category: boolean; merchant: boolean }>
   listTransactions(userId: string, filter: TxnListFilter): Promise<TxnPage>
+  /** Adiamentos dos lançamentos `NEEDS_REVIEW`: id -> data até a qual ficam fora da fila. */
+  listReviewSnoozes(userId: string): Promise<Map<string, Date>>
   /** Lançamento pela chave de idempotência (`occurrenceKey`, única por usuário). */
   findTxnByOccurrenceKey(userId: string, occurrenceKey: string): Promise<LedgerTxn | null>
   /**
@@ -154,6 +166,8 @@ export interface LedgerTx extends LedgerReader {
   lockTxns(userId: string, ids: string[]): Promise<LedgerTxn[]>
   insertTxns(rows: NewLedgerTxn[]): Promise<LedgerTxn[]>
   updateTxn(userId: string, id: string, patch: TxnPatch): Promise<LedgerTxn>
+  /** Grava o estado de revisão e o adiamento de um lançamento já travado por `lockTxns`. */
+  updateReviewState(userId: string, id: string, patch: ReviewStatePatch): Promise<LedgerTxn>
   /**
    * Travar/destravar em lote (`CLEARED` <-> `RECONCILED`): os dois status são o mesmo balde, o
    * saldo não muda. Só altera linhas que estão em `from`; devolve quantas mudaram.

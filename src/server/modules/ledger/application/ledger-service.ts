@@ -10,9 +10,10 @@ import {
   type ListTransactionsInput,
 } from './get-position'
 import { openAccountBalance } from './open-account-balance'
-import type { LedgerContext, LedgerDeps, TransactionOptions } from './ports'
+import type { LedgerContext, LedgerDeps, ReviewStatePatch, TransactionOptions } from './ports'
 import { rebuildAccountBalance } from './rebuild-balance'
 import { setTransactionLinks, type SetTransactionLinksOptions } from './set-links'
+import { setReviewState } from './set-review-state'
 import { runInTransaction, type LedgerUnitOfWork } from './unit-of-work'
 import type { UpsertPlannedInput } from './upsert-planned'
 import {
@@ -57,6 +58,10 @@ export function createLedgerService(deps: LedgerDeps) {
       links: TxnLinksInput,
       opts?: SetTransactionLinksOptions,
     ) => setTransactionLinks(deps, ctx, id, links, opts),
+    setReviewState: (ctx: LedgerContext, id: string, patch: ReviewStatePatch) =>
+      setReviewState(deps, ctx, id, patch),
+    /** Adiamentos da fila de revisão: id -> data. */
+    listReviewSnoozes: (ctx: LedgerContext) => deps.repo.listReviewSnoozes(ctx.userId),
     /** Cria a linha zerada de `AccountBalance` (idempotente). */
     openAccountBalance: (ctx: LedgerContext, accountId: string) =>
       openAccountBalance(deps, ctx, accountId),

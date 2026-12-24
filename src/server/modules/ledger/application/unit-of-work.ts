@@ -20,6 +20,7 @@ import type {
   LedgerMutationEvent,
   LedgerRepository,
   LedgerTx,
+  ReviewStatePatch,
   TransactionHandle,
   TransactionOptions,
   TxnPage,
@@ -29,6 +30,7 @@ import {
   type SetTransactionLinksOptions,
   type SetTransactionLinksResult,
 } from './set-links'
+import { setReviewState } from './set-review-state'
 import type { MutationResult } from './shared'
 import {
   updateTransaction,
@@ -79,6 +81,8 @@ export interface LedgerUnitOfWork {
     links: TxnLinksInput,
     opts?: SetTransactionLinksOptions,
   ): Promise<SetTransactionLinksResult>
+  /** Estado de revisão e adiamento do Inbox; ver `setReviewState`. */
+  setReviewState(id: string, patch: ReviewStatePatch): Promise<LedgerTxn>
   /**
    * Trava antecipadamente as chaves (advisory lock por `(userId, chave)`, até o fim da transação).
    * Chame ANTES de qualquer outra escrita do ledger quando a mesma `fn` mistura escritas e
@@ -121,6 +125,7 @@ export function bindToTransaction(
     findTransferLegs: (...args) => tx.findTransferLegs(...args),
     refsExist: (...args) => tx.refsExist(...args),
     listTransactions: (...args) => tx.listTransactions(...args),
+    listReviewSnoozes: (...args) => tx.listReviewSnoozes(...args),
     findTxnByOccurrenceKey: (...args) => tx.findTxnByOccurrenceKey(...args),
     sumByBucketUntil: (...args) => tx.sumByBucketUntil(...args),
     linkRefsExist: (...args) => tx.linkRefsExist(...args),
@@ -168,6 +173,7 @@ export function createUnitOfWork(
     changeTransactionStatus: (id, to) => live(() => changeTransactionStatus(bound, ctx, id, to)),
     setTransactionLinks: (id, links, opts) =>
       live(() => setTransactionLinks(bound, ctx, id, links, opts)),
+    setReviewState: (id, patch) => live(() => setReviewState(bound, ctx, id, patch)),
     lockOccurrenceKeys: (keys) =>
       live(async () => tx.lockOccurrenceKeys(ctx.userId, keys.map(normalizeOccurrenceKey))),
     upsertPlannedByOccurrenceKey: (input) =>

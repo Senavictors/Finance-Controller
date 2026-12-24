@@ -12,6 +12,7 @@ import type {
   LedgerAccount,
   LedgerRepository,
   LedgerTx,
+  ReviewStatePatch,
   TransactionHandle,
   TxnListFilter,
   TxnPage,
@@ -27,6 +28,9 @@ export type InMemoryOp =
   | 'incrementBalance'
   | 'setBalance'
   | 'ensureBalance'
+
+/** A coluna do adiamento não faz parte de `LedgerTxn`; fica só na linha guardada. */
+type StoredTxn = LedgerTxn & { reviewSnoozedUntil?: Date | null }
 
 function matchesStatus(status: TxnStatus, filter: TxnListFilter['status']): boolean {
   if (filter === undefined) return true
@@ -281,6 +285,16 @@ export class InMemoryLedgerRepository implements LedgerRepository {
     }
   }
 
+  async listReviewSnoozes(userId: string): Promise<Map<string, Date>> {
+    return new Map(
+      [...this.txns.values()].flatMap((t: StoredTxn) =>
+        t.userId === userId && t.review === 'NEEDS_REVIEW' && t.reviewSnoozedUntil
+          ? [[t.id, t.reviewSnoozedUntil] as const]
+          : [],
+      ),
+    )
+  }
+
   async listTransactions(userId: string, filter: TxnListFilter): Promise<TxnPage> {
     const q = filter.q?.trim().toLowerCase()
     const sorted = [...this.txns.values()]
@@ -295,6 +309,8 @@ export class InMemoryLedgerRepository implements LedgerRepository {
       )
       .filter((t) => !filter.importHash || t.importHash === filter.importHash)
       .filter((t) => !filter.kind || t.kind === filter.kind)
+      .filter((t) => !filter.review || t.review === filter.review)
+      .filter((t) => !filter.dates || filter.dates.some((d) => d.getTime() === t.date.getTime()))
       .filter((t) => !filter.statementId || t.statementId === filter.statementId)
       .filter((t) => !filter.seriesId || t.seriesId === filter.seriesId)
       .filter((t) => !filter.refundOfId || t.refundOfId === filter.refundOfId)
@@ -398,6 +414,9 @@ class InMemoryTx implements LedgerTx {
   sumByBucketUntil(userId: string, accountId: string, untilDate: Date) {
     return this.repo.sumByBucketUntil(userId, accountId, untilDate)
   }
+  listReviewSnoozes(userId: string) {
+    return this.repo.listReviewSnoozes(userId)
+  }
   linkRefsExist(
     userId: string,
     refs: { statementId: string | null; seriesId: string | null; importBatchId: string | null },
@@ -473,6 +492,13 @@ class InMemoryTx implements LedgerTx {
     this.rememberTxn(id)
     this.repo.txns.set(id, next)
     return clone(next)
+  }
+
+  async updateReviewState(userId: string, id: string, patch: ReviewStatePatch) {
+    const extra: Partial<StoredTxn> = {}
+    if (patch.review !== undefined) extra.review = patch.review
+    if (patch.snoozedUntil !== undefined) extra.reviewSnoozedUntil = patch.snoozedUntil
+    return this.updateTxn(userId, id, extra as TxnPatch)
   }
 
   async switchReconciled(userId: string, ids: string[], from: 'CLEARED' | 'RECONCILED') {
