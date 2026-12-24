@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-02
 title: Engine Disponível (ciclo de renda, caixa, flex, ritmo, modo Aperto, série de caixa)
-status: backlog
+status: active
 type: feature
 phase: F3
 wave: 2
 owner: dominio-financeiro
 depends_on: [FC2-F3-01, FC2-F1-05, FC2-F1-06]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [budget, ledger, cards, debts, income, recurring]
 related_use_cases: []
 related_adrs: [ADR-002, ADR-019, ADR-021, ADR-022, ADR-028, ADR-029]
