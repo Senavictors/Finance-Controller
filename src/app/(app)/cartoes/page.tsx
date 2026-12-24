@@ -8,6 +8,7 @@ import { isCardConfigured, isCardsError, type CardOverview } from '@/server/modu
 import { getCardsService } from '@/server/modules/cards/service'
 
 import { CardNotConfigured, CardOverviewView, CardStrip, NoCards } from './_components/cards-view'
+import { buildActionsData, type ActionsData } from './actions-ui'
 import { activeCards, firstParam, selectCard } from './cartoes-ui'
 
 export const metadata: Metadata = { title: 'Cartões' }
@@ -49,13 +50,21 @@ export default async function CartoesPage({
     }
   }
 
+  let actions: ActionsData | undefined
+  if (overview) {
+    // O serviço de cartões não lista compras; a composição das tools já faz essa leitura.
+    const { getCartoesDeps } = await import('@/server/modules/tools/domains/cartoes-deps')
+    const purchases = await getCartoesDeps().listPurchases(session.userId, card.id)
+    actions = buildActionsData(overview, accounts, purchases)
+  }
+
   return (
     <>
       <ScreenHeader title="Cartões" />
       <div className="flex min-w-0 flex-col gap-6">
         <CardStrip cards={cards} selectedId={card.id} />
         {overview ? (
-          <CardOverviewView overview={overview} />
+          <CardOverviewView overview={overview} actions={actions} />
         ) : (
           <CardNotConfigured name={card.name} />
         )}
