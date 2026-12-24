@@ -8,7 +8,11 @@ import { z } from 'zod'
 import type { ImportEntriesInput, ImportEntriesResult } from '@/server/modules/imports'
 import type { FinancialReport, ReportTxn } from '@/server/modules/reports'
 
-import { ToolError, type ToolContext } from './kit'
+import { CARTOES_TOOLS, type CartoesDeps } from './domains/cartoes'
+import { CONTAS_TOOLS, type ContasDeps } from './domains/contas'
+import { DIVIDAS_RENDA_TOOLS, type DividasRendaDeps } from './domains/dividas-renda'
+import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './domains/planejamento'
+import { ToolError, type DomainTool, type ToolContext } from './kit'
 
 export { ToolError, type ToolContext }
 
@@ -134,6 +138,16 @@ export interface ToolDeps {
     },
   ): Promise<void>
   deleteTxn(userId: string, id: string): Promise<void>
+  /** Dependências das tools por domínio (`./domains`); a borda entrega todas. */
+  dominios?: Partial<DomainDeps>
+}
+
+/** Dependências de cada domínio exposto no conector. */
+export interface DomainDeps {
+  contas: ContasDeps
+  cartoes: CartoesDeps
+  planejamento: PlanejamentoDeps
+  dividasRenda: DividasRendaDeps
 }
 
 export interface ToolDefinition {
@@ -162,7 +176,7 @@ function define<S extends z.ZodType>(tool: {
 const reais = (cents: number) => Math.round(cents) / 100
 const norm = (value: string) => value.trim().toLocaleLowerCase('pt-BR')
 
-export const TOOLS: readonly ToolDefinition[] = [
+const BASE_TOOLS: readonly ToolDefinition[] = [
   define({
     name: 'resumo_financeiro',
     title: 'Resumo financeiro do período',
@@ -338,6 +352,29 @@ export const TOOLS: readonly ToolDefinition[] = [
       return { ok: true, id: args.id }
     },
   }),
+]
+
+/** Liga as tools de um domínio às dependências dele dentro de `ToolDeps.dominios`. */
+function fromDomain<K extends keyof DomainDeps>(
+  key: K,
+  tools: readonly DomainTool<DomainDeps[K]>[],
+): ToolDefinition[] {
+  return tools.map((tool) => ({
+    ...tool,
+    run(deps, ctx, args) {
+      const domainDeps = deps.dominios?.[key]
+      if (!domainDeps) throw new ToolError('Esta função não está disponível neste servidor.')
+      return tool.run(domainDeps as DomainDeps[K], ctx, args)
+    },
+  }))
+}
+
+export const TOOLS: readonly ToolDefinition[] = [
+  ...BASE_TOOLS,
+  ...fromDomain('contas', CONTAS_TOOLS),
+  ...fromDomain('cartoes', CARTOES_TOOLS),
+  ...fromDomain('planejamento', PLANEJAMENTO_TOOLS),
+  ...fromDomain('dividasRenda', DIVIDAS_RENDA_TOOLS),
 ]
 
 export function listTools(opts: { writeEnabled: boolean }): ToolDefinition[] {

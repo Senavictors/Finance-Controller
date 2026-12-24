@@ -6,9 +6,32 @@ import { runImportEntries } from '@/server/modules/imports/service'
 import { getLedgerService } from '@/server/modules/ledger/service'
 import { getFinancialReport, listReportTxns } from '@/server/modules/reports/service'
 
-import type { ToolDeps } from './registry'
+import { getCartoesDeps } from './domains/cartoes-deps'
+import { getContasDeps } from './domains/contas-deps'
+import { getDividasRendaDeps } from './domains/dividas-renda-deps'
+import { getPlanejamentoDeps } from './domains/planejamento-deps'
+import type { DomainDeps, ToolDeps } from './registry'
 
 let deps: ToolDeps | undefined
+
+/** Monta as dependências de cada domínio só no primeiro uso. */
+function lazyDomains(): DomainDeps {
+  const cache: Partial<DomainDeps> = {}
+  return {
+    get contas() {
+      return (cache.contas ??= getContasDeps())
+    },
+    get cartoes() {
+      return (cache.cartoes ??= getCartoesDeps())
+    },
+    get planejamento() {
+      return (cache.planejamento ??= getPlanejamentoDeps())
+    },
+    get dividasRenda() {
+      return (cache.dividasRenda ??= getDividasRendaDeps())
+    },
+  }
+}
 
 export function getToolDeps(): ToolDeps {
   if (deps) return deps
@@ -42,6 +65,7 @@ export function getToolDeps(): ToolDeps {
     async deleteTxn(userId, id) {
       await getLedgerService().deleteTransaction({ userId }, id)
     },
+    dominios: lazyDomains(),
   }
   return deps
 }

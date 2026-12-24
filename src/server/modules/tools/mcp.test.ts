@@ -54,7 +54,20 @@ describe('handleMcpMessage', () => {
   it('só publica tools de escrita com a escrita habilitada', async () => {
     const readOnly = (await call(setup(), 'tools/list', {}, false)) as unknown as Ok
     const names = readOnly.result.tools.map((tool) => tool.name)
-    expect(names).toEqual(['resumo_financeiro', 'listar_lancamentos', 'listar_contas_e_categorias'])
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'resumo_financeiro',
+        'listar_lancamentos',
+        'listar_contas_e_categorias',
+      ]),
+    )
+    for (const write of [
+      'importar_lancamentos',
+      'excluir_lancamento',
+      'criar_conta',
+      'pagar_fatura',
+    ])
+      expect(names).not.toContain(write)
 
     const full = (await call(setup(), 'tools/list')) as unknown as Ok
     expect(full.result.tools.map((tool) => tool.name)).toContain('importar_lancamentos')
