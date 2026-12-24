@@ -48,7 +48,7 @@ Tudo em dia de calendário ao meio-dia UTC (ADR-002); nenhuma função do domín
 
 O "usado" do cartão (`cardUsage`, FC2-EX-08 e FC2-EX-09) é a dívida em aberto, calculada dos lançamentos do cartão: o que falta pagar em cada fatura (com as parcelas futuras de compras já feitas), menos faturas com crédito, mais lançamentos ainda sem fatura. Regras:
 
-- `ADJUSTMENT` sem fatura é acerto de saldo (saldo inicial antigo, importação, conferência) e não conta, positivo ou negativo. Exceções: o estorno (tag `estorno`), que abate, e a dívida inicial marcada (tag `saldo-inicial`), que conta.
+- `ADJUSTMENT` sem fatura é acerto de saldo (saldo inicial antigo, importação, conferência) e não conta, positivo ou negativo. Exceções: o estorno (tag `estorno`), que abate (pagamento de fatura gravado como crédito no cartão, reconhecido por `isCardPaymentCredit`, não é estorno e não abate, mesmo com a tag), e a dívida inicial marcada (tag `saldo-inicial`), que conta.
 - Assinatura prevista (`PLANNED` com `seriesId`) de data futura não ocupa limite; quando a data chega, conta.
 - `CARD_PAYMENT` e `TRANSFER` sem fatura não contam: pagamento importado sem vínculo com fatura não abate. O mesmo vale para pagamento sem a compra correspondente.
 
