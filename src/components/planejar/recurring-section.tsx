@@ -5,22 +5,32 @@ import { Section } from '@/components/insights'
 import { formatCurrency } from '@/lib/format'
 import { shortDay } from '@/lib/period'
 import type { PlanSeries, PlanView } from '@/server/modules/budget'
+import type { SeriesView } from '@/server/modules/recurring'
 
 import { SERIES_KIND_LABEL } from './ui'
 
 export function RecurringSection({
   plan,
   busyId,
+  allSeries,
   onCreate,
+  onEdit,
   onDeactivate,
+  onReactivate,
 }: {
   plan: PlanView
   busyId: string | null
   onCreate: () => void
   onDeactivate: (series: PlanSeries) => void
+  /** Todas as séries, inclusive desativadas: base da edição e da reativação. */
+  allSeries: SeriesView[]
+  onEdit: (series: SeriesView) => void
+  onReactivate: (series: SeriesView) => void
 }) {
   const { series, outstanding, fixedCents, unavailable } = plan
   const failed = unavailable.includes('RECURRING')
+  const byId = new Map(allSeries.map((item) => [item.id, item]))
+  const inactive = allSeries.filter((item) => !item.isActive)
 
   return (
     <Section
@@ -68,6 +78,7 @@ export function RecurringSection({
                     divider={false}
                     className="min-w-0 flex-1"
                     title={item.name}
+                    onPress={byId.has(item.id) ? () => onEdit(byId.get(item.id)!) : undefined}
                     subtitle={[
                       SERIES_KIND_LABEL[item.kind],
                       item.nextDate ? `próxima ${shortDay(item.nextDate)}` : 'sem próxima data',
@@ -98,6 +109,32 @@ export function RecurringSection({
           </Button>
         </>
       )}
+
+      {inactive.length > 0 ? (
+        <GlassCard aria-label="Recorrências desativadas" className="flex flex-col gap-1">
+          <h3 className="fc-text-caption text-fc-text-2 uppercase">Desativadas</h3>
+          <ul>
+            {inactive.map((item) => (
+              <li key={item.id} className="flex items-center gap-2">
+                <ListRow
+                  divider={false}
+                  className="min-w-0 flex-1"
+                  title={item.name}
+                  subtitle={SERIES_KIND_LABEL[item.kind]}
+                />
+                <Button
+                  variant="ghost"
+                  aria-label={`Reativar ${item.name}`}
+                  disabled={busyId === item.id}
+                  onClick={() => onReactivate(item)}
+                >
+                  Reativar
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </GlassCard>
+      ) : null}
     </Section>
   )
 }

@@ -1,0 +1,143 @@
+'use client'
+
+import { useState } from 'react'
+
+import { Button, Chip, Field, MoneyField, Sheet } from '@/components/fc'
+import type { BudgetBucket, BudgetLineView, PlanView } from '@/server/modules/budget'
+
+import { ErrorBanner, useSubmit } from './form-kit'
+import { BUCKET_LABEL, INPUT_CLASS } from './ui'
+
+const BUCKETS: BudgetBucket[] = ['FIXED', 'NON_MONTHLY', 'FLEX']
+
+const BUCKET_HINT: Record<BudgetBucket, string> = {
+  FIXED: 'O gasto desta categoria sai do Flex. Use para parcela de empréstimo e DAS.',
+  NON_MONTHLY: 'Informe o valor do ano; o ciclo reserva a parte dele e a categoria sai do Flex.',
+  FLEX: 'Vigia a categoria dentro do Flex, com limite próprio.',
+}
+
+export interface LineBody {
+  bucket: BudgetBucket
+  categoryId: string | null
+  label: string
+  plannedCents: number
+}
+
+export type SaveLine = (line: BudgetLineView | null, body: LineBody) => Promise<string | null>
+
+interface LineProps {
+  /** `null`: cria. */
+  line: BudgetLineView | null
+  /** Linhas do ciclo: uma categoria só entra em uma. */
+  lines: BudgetLineView[]
+  categories: PlanView['categories']
+  onSave: SaveLine
+}
+
+export function LineSheet({
+  open,
+  onOpenChange,
+  ...props
+}: LineProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={props.line ? 'Editar linha' : 'Nova linha'}
+      snap="tall"
+    >
+      <LineForm
+        {...props}
+        key={props.line?.id ?? 'new'}
+        onSave={async (line, body) => {
+          const error = await props.onSave(line, body)
+          if (error === null) onOpenChange(false)
+          return error
+        }}
+      />
+    </Sheet>
+  )
+}
+
+export function LineForm({ line, lines, categories, onSave }: LineProps) {
+  const [bucket, setBucket] = useState<BudgetBucket>(line?.bucket ?? 'FIXED')
+  const [categoryId, setCategoryId] = useState(line?.categoryId ?? '')
+  const [label, setLabel] = useState(line?.label ?? '')
+  const [plannedCents, setPlannedCents] = useState(line?.plannedCents ?? 0)
+  const { saving, message, setMessage, submit } = useSubmit()
+
+  const used = new Set(lines.filter((item) => item.id !== line?.id).map((item) => item.categoryId))
+  const options = categories.filter(
+    (category) => category.type === 'EXPENSE' && !used.has(category.id),
+  )
+  const categoryName = categories.find((category) => category.id === categoryId)?.name
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const name = label.trim() || categoryName
+        if (bucket === 'FLEX' && !categoryId) return setMessage('Escolha a categoria.')
+        if (!name) return setMessage('Informe o nome ou escolha uma categoria.')
+        if (plannedCents <= 0) return setMessage('Informe o valor.')
+        void submit(() =>
+          onSave(line, { bucket, categoryId: categoryId || null, label: name, plannedCents }),
+        )
+      }}
+    >
+      <ErrorBanner message={message} />
+      <div role="group" aria-label="Tipo de linha" className="flex flex-wrap gap-2">
+        {BUCKETS.map((option) => (
+          <Chip key={option} selected={bucket === option} onPress={() => setBucket(option)}>
+            {BUCKET_LABEL[option]}
+          </Chip>
+        ))}
+      </div>
+      <p className="fc-text-sub text-fc-text-2">{BUCKET_HINT[bucket]}</p>
+      <Field label="Categoria">
+        {(control) => (
+          <select
+            {...control}
+            value={categoryId}
+            onChange={(event) => setCategoryId(event.currentTarget.value)}
+            className={INPUT_CLASS}
+          >
+            <option value="">Sem categoria</option>
+            {categoryId && !options.some((category) => category.id === categoryId) ? (
+              <option value={categoryId}>{categoryName ?? 'Categoria atual'}</option>
+            ) : null}
+            {options.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Nome" hint="Vazio usa o nome da categoria.">
+        {(control) => (
+          <input
+            {...control}
+            type="text"
+            autoComplete="off"
+            maxLength={80}
+            value={label}
+            onChange={(event) => setLabel(event.currentTarget.value)}
+            placeholder={categoryName ?? 'Ex.: IPVA'}
+            className={INPUT_CLASS}
+          />
+        )}
+      </Field>
+      <MoneyField
+        label={bucket === 'NON_MONTHLY' ? 'Valor por ano' : 'Valor no ciclo'}
+        valueCents={plannedCents}
+        onChangeCents={setPlannedCents}
+      />
+      <Button type="submit" size="lg" loading={saving}>
+        Salvar
+      </Button>
+    </form>
+  )
+}

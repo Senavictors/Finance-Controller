@@ -2,12 +2,17 @@
 
 import { useState } from 'react'
 
-import { Banner, Button, Chip, Field, MoneyField, Sheet } from '@/components/fc'
+import { Button, Chip, Field, MoneyField, Sheet } from '@/components/fc'
 import type { PlanView } from '@/server/modules/budget'
+import type { SeriesView } from '@/server/modules/recurring'
+
+import { ErrorBanner, useSubmit } from './form-kit'
 
 import {
   buildRecurringBody,
+  buildSeriesPatch,
   emptyRecurringForm,
+  formFromSeries,
   shortMonthHint,
   WEEKDAY_OPTIONS,
   type RecurringFormState,
@@ -25,40 +30,68 @@ const FREQUENCIES: { value: RecurringFrequency; label: string }[] = [
 ]
 
 type Save = (body: Record<string, unknown>) => Promise<string | null>
+/** Edição: recebe só o que mudou e os valores anteriores (Desfazer). */
+export type SaveSeries = (
+  series: SeriesView,
+  patch: Record<string, unknown>,
+  previous: Record<string, unknown>,
+) => Promise<string | null>
 
 export function RecurringSheet({
   open,
   onOpenChange,
   plan,
+  series = null,
   onSave,
+  onUpdate,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   plan: PlanView
+  /** Presente: edita a série; ausente: cria. */
+  series?: SeriesView | null
   /** Devolve a mensagem de erro, ou `null` quando salvou. */
   onSave: Save
+  onUpdate: SaveSeries
 }) {
+  const close = (error: string | null) => {
+    if (error === null) onOpenChange(false)
+    return error
+  }
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Nova recorrência" snap="tall">
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={series ? 'Editar recorrência' : 'Nova recorrência'}
+      snap="tall"
+    >
       <RecurringForm
+        key={series?.id ?? 'new'}
         plan={plan}
-        onSave={async (body) => {
-          const error = await onSave(body)
-          if (error === null) onOpenChange(false)
-          return error
-        }}
+        series={series}
+        onSave={async (body) => close(await onSave(body))}
+        onUpdate={async (...args) => close(await onUpdate(...args))}
       />
     </Sheet>
   )
 }
 
-function RecurringForm({ plan, onSave }: { plan: PlanView; onSave: Save }) {
+export function RecurringForm({
+  plan,
+  series = null,
+  onSave,
+  onUpdate,
+}: {
+  plan: PlanView
+  series?: SeriesView | null
+  onSave: Save
+  onUpdate: SaveSeries
+}) {
   const [form, setForm] = useState<RecurringFormState>(() =>
-    emptyRecurringForm(plan.today, plan.accounts[0]?.id ?? ''),
+    series ? formFromSeries(series) : emptyRecurringForm(plan.today, plan.accounts[0]?.id ?? ''),
   )
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
-  const [message, setMessage] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const { saving, message, setMessage, submit: send } = useSubmit()
 
   const set = <K extends keyof RecurringFormState>(key: K, value: RecurringFormState[K]) =>
     setForm((current) => ({ ...current, [key]: value }))
@@ -66,30 +99,45 @@ function RecurringForm({ plan, onSave }: { plan: PlanView; onSave: Save }) {
   const categories = plan.categories.filter(
     (category) => category.type === (form.kind === 'INCOME' ? 'INCOME' : 'EXPENSE'),
   )
-  const accountOptions = plan.accounts.map((account) => (
-    <option key={account.id} value={account.id}>
-      {account.name}
-    </option>
-  ))
+  // Conta ou categoria arquivada continua selecionada, mesmo fora das listas.
+  const missing = (id: string | null | undefined, list: { id: string }[]) =>
+    id && !list.some((item) => item.id === id) ? id : null
+  const accountOptions = (current: string | null | undefined) => (
+    <>
+      {missing(current, plan.accounts) ? (
+        <option value={current!}>Conta atual (arquivada)</option>
+      ) : null}
+      {plan.accounts.map((account) => (
+        <option key={account.id} value={account.id}>
+          {account.name}
+        </option>
+      ))}
+    </>
+  )
+  const frequencies =
+    series && formFromSeries(series).frequency === 'CUSTOM'
+      ? [{ value: 'CUSTOM' as const, label: 'Regra atual' }, ...FREQUENCIES]
+      : FREQUENCIES
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const result = buildRecurringBody(form)
     setMessage(null)
+    if (series) {
+      const result = buildSeriesPatch(series, form)
+      setErrors(result.ok ? {} : result.errors)
+      if (!result.ok) return
+      void send(() => onUpdate(series, result.patch, result.previous))
+      return
+    }
+    const result = buildRecurringBody(form)
     setErrors(result.ok ? {} : result.errors)
     if (!result.ok) return
-    setSaving(true)
-    setMessage(await onSave(result.body))
-    setSaving(false)
+    void send(() => onSave(result.body))
   }
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-      {message ? (
-        <Banner tone="out" title="Não foi possível salvar">
-          {message}
-        </Banner>
-      ) : null}
+      <ErrorBanner message={message} />
 
       <Field label="Nome" error={errors.name}>
         {(control) => (
@@ -113,19 +161,21 @@ function RecurringForm({ plan, onSave }: { plan: PlanView; onSave: Save }) {
         onChangeCents={(cents) => set('amountCents', cents)}
       />
 
-      <Field label="Tipo" htmlFor="recurring-kind">
-        <div id="recurring-kind" role="group" aria-label="Tipo" className="flex flex-wrap gap-2">
-          {KINDS.map((kind) => (
-            <Chip
-              key={kind}
-              selected={form.kind === kind}
-              onPress={() => setForm((f) => ({ ...f, kind, categoryId: '' }))}
-            >
-              {SERIES_KIND_LABEL[kind]}
-            </Chip>
-          ))}
-        </div>
-      </Field>
+      {series ? null : (
+        <Field label="Tipo" htmlFor="recurring-kind">
+          <div id="recurring-kind" role="group" aria-label="Tipo" className="flex flex-wrap gap-2">
+            {KINDS.map((kind) => (
+              <Chip
+                key={kind}
+                selected={form.kind === kind}
+                onPress={() => setForm((f) => ({ ...f, kind, categoryId: '' }))}
+              >
+                {SERIES_KIND_LABEL[kind]}
+              </Chip>
+            ))}
+          </div>
+        </Field>
+      )}
 
       <Field label="Conta" error={errors.accountId}>
         {(control) => (
@@ -136,7 +186,7 @@ function RecurringForm({ plan, onSave }: { plan: PlanView; onSave: Save }) {
             className={INPUT_CLASS}
           >
             <option value="">Escolha</option>
-            {accountOptions}
+            {accountOptions(series?.accountId)}
           </select>
         )}
       </Field>
@@ -151,7 +201,7 @@ function RecurringForm({ plan, onSave }: { plan: PlanView; onSave: Save }) {
               className={INPUT_CLASS}
             >
               <option value="">Escolha</option>
-              {accountOptions}
+              {accountOptions(series?.toAccountId)}
             </select>
           )}
         </Field>
@@ -165,6 +215,9 @@ function RecurringForm({ plan, onSave }: { plan: PlanView; onSave: Save }) {
               className={INPUT_CLASS}
             >
               <option value="">Sem categoria</option>
+              {missing(series?.categoryId, categories) ? (
+                <option value={series!.categoryId!}>Categoria atual</option>
+              ) : null}
               {categories.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.name}
@@ -182,7 +235,7 @@ function RecurringForm({ plan, onSave }: { plan: PlanView; onSave: Save }) {
           aria-label="Frequência"
           className="flex flex-wrap gap-2"
         >
-          {FREQUENCIES.map((option) => (
+          {frequencies.map((option) => (
             <Chip
               key={option.value}
               selected={form.frequency === option.value}
