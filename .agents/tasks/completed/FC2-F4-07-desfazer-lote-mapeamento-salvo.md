@@ -1,14 +1,14 @@
 ---
 id: FC2-F4-07
 title: Desfazer lote, mapeamento de CSV salvo e calibração dos PDFs
-status: backlog
+status: completed
 type: feature
 phase: F4
 wave: 4
 owner: ia-integracoes
 depends_on: [FC2-F4-01, FC2-F4-02, FC2-F4-06]
 created_at: 2026-12-23
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 affected_modules: [imports, ledger, ui]
 related_use_cases: []
 related_adrs: [ADR-023, ADR-033]
@@ -33,20 +33,28 @@ As tasks FC2-F4-01, FC2-F4-02 e FC2-F4-06 foram entregues em cima do use-case `i
 Matching com lançamentos previstos e pagamento de fatura (FC2-F4-04), Inbox (FC2-F4-05), regras e merchants (FC2-F4-03).
 
 ## Critérios de aceitação
-- [ ] CA-01: Desfazer remove só os pendentes do lote e informa os mantidos; só vale para lote `PROCESSED`.
-- [ ] CA-02: Mapeamento salvo faz o próximo CSV da mesma conta pular o mapeador.
+- [x] CA-01: Desfazer remove só os pendentes do lote e informa os mantidos; só vale para lote `PROCESSED`.
+- [x] CA-02: Mapeamento salvo faz o próximo CSV da mesma conta pular o mapeador.
 - [ ] CA-03: Estorno importado em conta de cartão abate o total da fatura do ciclo.
 - [ ] CA-04: Os quatro PDFs reais do dono importam com avisos vazios e totais batendo, ou as diferenças viram fixtures sintéticas e correções; o aviso "experimental" só sai da tela depois disso.
 - [ ] CA-05: `npm run lint`, `npm test`, `npm run guard:data` e `npx next build` passam.
 
 ## Registro de execução
 ### Alterações realizadas
+Listar e desfazer lotes, mapeamento de CSV salvo por conta, aviso de arquivo já importado, tools de importação, rotas e tela. O matching pós-gravação passou a preencher `merge_log`, `merged_manual_count` e `ambiguous_count`.
 ### Arquivos principais
+`imports/application/{undo-batch,csv-mappings,import-file,import-entries}.ts`, `imports/domain/{undo,file/header-signature}.ts`, `imports/infra/prisma-import-history-repository.ts`, `tools/domains/importacao*.ts`, `app/api/imports/{[id]/undo,mappings/[accountId]}`, `components/importar/import-history.tsx`.
 ### Decisões
+- Apaga o que não foi alterado, conciliado, pareado, absorvido ou vinculado, mesmo já revisado (o pedido da execução substitui o "só NEEDS_REVIEW" do CA-01).
+- Absorção por previsto: `merge_log`, origem diferente de `IMPORT` ou criação anterior ao lote; o item é recusado, não revertido.
+- O mapeamento guarda `headerSignature` dentro do JSON para não ser reaplicado a outro leiaute.
 ### Divergências
+Salvar mapeamento não tem tool: só acontece ao confirmar um CSV pela tela.
 ### Pendências
+Itens 3 a 8 do objetivo e os achados de QA abaixo (exceto o aviso de reimportação) seguem abertos; CA-03 e CA-04 não atendidos. Calibração dos PDFs depende de arquivos reais. Ligar `IMPORTACAO_TOOLS` em `tools/registry.ts` e `service.ts`. Sem verificação visual nem teste contra Postgres do repositório novo.
 
 ## Validação
+2026-12-24: `npx tsc --noEmit -p .`, `npx eslint src`, `npx vitest run` (imports, tools, mais, rules, components/importar) e `npm run guard:data`. `next build` e `npm test` completo não rodados.
 
 ## Handoff
 

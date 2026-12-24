@@ -3,6 +3,8 @@ export const IMPORT_ERROR_CODES = [
   'IMPORT_EMPTY',
   'IMPORT_TOO_LARGE',
   'IMPORT_INVALID_CATEGORY',
+  'IMPORT_BATCH_NOT_FOUND',
+  'IMPORT_NOT_UNDOABLE',
 ] as const
 export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number]
 

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { requireAuth } from '@/server/auth'
 
 import type { ImportFileInput } from '../application/import-file'
-import { isImportError } from '../domain/errors'
+import { isImportError, type ImportErrorCode } from '../domain/errors'
 import {
   FileImportError,
   IMPORT_FILE_KINDS,
@@ -21,6 +21,12 @@ const STATUS_BY_CODE: Partial<Record<FileImportErrorCode, number>> = {
   ACCOUNT_NOT_FOUND: 404,
   FILE_EMPTY: 400,
   MAPPING_INVALID: 400,
+}
+
+const IMPORT_STATUS: Partial<Record<ImportErrorCode, number>> = {
+  IMPORT_TOO_LARGE: 413,
+  IMPORT_BATCH_NOT_FOUND: 404,
+  IMPORT_NOT_UNDOABLE: 409,
 }
 
 const fieldsSchema = z.object({
@@ -93,7 +99,7 @@ export function mapImportErrorToHttp(error: unknown): { status: number; body: ob
   }
   if (isImportError(error)) {
     return {
-      status: error.code === 'IMPORT_TOO_LARGE' ? 413 : 422,
+      status: IMPORT_STATUS[error.code] ?? 422,
       body: { error: error.message, code: error.code },
     }
   }

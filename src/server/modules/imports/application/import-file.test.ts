@@ -521,3 +521,68 @@ describe('importFile: CSV com preâmbulo do banco', () => {
     },
   )
 })
+
+describe('mapeamento salvo e reimportação', () => {
+  const mapping = {
+    delimiter: ';',
+    encoding: 'utf-8',
+    skipRows: 0,
+    hasHeader: true,
+    dateColumn: 0,
+    dateFormat: 'dd/MM/yyyy',
+    descriptionColumn: 1,
+    amountMode: 'SIGNED',
+    amountColumn: 2,
+    invertSign: false,
+    decimalSeparator: ',',
+  }
+  const sheet = (header: string) => bytesOf(`${header}\n15/01/2030;LOJA SINTETICA;-12,50\n`)
+
+  function withMappings() {
+    const base = setup()
+    const saved = new Map<string, object>()
+    base.deps.mappings = {
+      find: async (_userId, accountId) => {
+        const found = saved.get(accountId)
+        return found
+          ? { accountId, accountName: 'Conta Teste', mapping: found, updatedAt: '' }
+          : null
+      },
+      list: async () => [],
+      save: async (_userId, accountId, value) => void saved.set(accountId, value),
+      remove: async (_userId, accountId) => saved.delete(accountId),
+    }
+    return { ...base, saved }
+  }
+
+  it('salva só na confirmação e reaplica no mesmo cabeçalho', async () => {
+    const { deps, saved } = withMappings()
+    const input = { bytes: sheet('Quando;Onde;Quanto'), accountId: 'acc1' }
+    await importFile(deps, { userId: 'u1' }, { ...input, mapping, dryRun: true })
+    expect(saved.size).toBe(0)
+    await importFile(deps, { userId: 'u1' }, { ...input, mapping })
+    expect(saved.size).toBe(1)
+
+    const next = await importFile(deps, { userId: 'u1' }, { ...input, dryRun: true })
+    expect(next.savedMapping).toBe(true)
+    expect(next.warnings.map((warning) => warning.code)).toContain('SAVED_MAPPING')
+
+    await expect(
+      importFile(deps, { userId: 'u1' }, { bytes: sheet('A;B;C'), accountId: 'acc1' }),
+    ).rejects.toMatchObject({ code: 'MAPPING_REQUIRED' })
+  })
+
+  it('avisa na prévia que o arquivo já foi importado', async () => {
+    const { deps } = setup()
+    deps.findPreviousImport = async () => ({ createdAt: day('2030-02-01'), sameContent: true })
+    const result = await importFile(
+      deps,
+      { userId: 'u1' },
+      { bytes: OFX(), accountId: 'acc1', dryRun: true },
+    )
+    expect(result.warnings[0]).toEqual({
+      code: 'ALREADY_IMPORTED',
+      message: 'Este arquivo já foi importado em 01/02/2030.',
+    })
+  })
+})

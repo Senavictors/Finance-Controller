@@ -60,6 +60,9 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
           periodStart: counts.periodStart,
           periodEnd: counts.periodEnd,
           errorLog: (counts.errorLog ?? undefined) as Prisma.InputJsonValue | undefined,
+          mergedManualCount: counts.mergedManualCount,
+          ambiguousCount: counts.ambiguousCount,
+          mergeLog: counts.mergeLog as unknown as Prisma.InputJsonValue | undefined,
         },
       })
     },

@@ -7,9 +7,19 @@ import { getRulesService } from '@/server/modules/rules/service'
 import { matchIncomingTransaction } from '@/server/modules/recurring'
 import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
 
-import type { FileImportDeps, ImportCategoryRef, ImportDeps } from '../application/ports'
+import type {
+  FileImportDeps,
+  ImportCategoryRef,
+  ImportDeps,
+  UndoImportDeps,
+} from '../application/ports'
 import { pdfReader } from './pdf-reader'
 import { createPrismaImportBatchRepository } from './prisma-import-batch-repository'
+import {
+  createPrismaImportHistoryRepository,
+  createPrismaImportMappingRepository,
+  createPrismaPreviousImport,
+} from './prisma-import-history-repository'
 
 let deps: ImportDeps | undefined
 
@@ -92,5 +102,21 @@ export function getImportDeps(): ImportDeps {
 
 /** Dependências da importação de arquivo (tela Importar): as do lote mais a leitura de PDF. */
 export function getFileImportDeps(): FileImportDeps {
-  return { ...getImportDeps(), pdf: pdfReader }
+  return {
+    ...getImportDeps(),
+    pdf: pdfReader,
+    mappings: getImportMappings(),
+    findPreviousImport: createPrismaPreviousImport(prisma),
+  }
+}
+
+export function getImportMappings() {
+  return createPrismaImportMappingRepository(prisma)
+}
+
+export function getUndoImportDeps(): UndoImportDeps {
+  return {
+    ledger: getLedgerService(),
+    history: createPrismaImportHistoryRepository(prisma, createPrismaImportBatchRepository(prisma)),
+  }
 }

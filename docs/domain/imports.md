@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/imports/, scripts/import-batch.ts (tasks FC2-EX-01, FC2-F4-01); decisão em ADR-033
-ultima-revisao: FC2-F4-01 2026-12-23
+ultima-revisao: FC2-F4-07 2026-12-24
 ---
 
 # Importação por lote normalizado
@@ -57,7 +57,7 @@ bytes (até 4 MB, nunca em disco)
 - **Descrição**: CPF e CNPJ (mascarados ou não), agência, conta, final de cartão, chave Pix e e-mail são removidos antes de gravar e de montar a chave, em todos os formatos.
 - **Parcela**: vem do parser ou do rótulo "Parcela N/M" na descrição. Em fatura com ciclo conhecido (PDF), a parcela N listada com a data da compra é gravada N-1 meses depois, sempre dentro do ciclo do documento (do dia seguinte ao fechamento anterior até o fechamento). Fatura Nubank sem a linha de período fica sem ciclo, e a data não muda. Com fechamento nos dias 29 a 31 o começo calculado do ciclo pode errar em até 3 dias; a chave guarda a data do arquivo. Em OFX e CSV a data fica como veio.
 - **Planilha de cartão com compra positiva**: quando a maioria das linhas é positiva e o dono não enviou mapeamento, o sinal do arquivo é invertido (aviso `SIGN_INVERTED`), e a compra entra como despesa. Empate entre positivas e negativas não inverte.
-- **CSV**: colunas reconhecidas pelo cabeçalho; sem isso a rota devolve `422 MAPPING_REQUIRED` com cabeçalhos, até 5 linhas de amostra, o separador detectado, se a primeira linha é cabeçalho e quantas linhas de preâmbulo pular (a tabela começa na primeira linha com o número de colunas mais comum), e a tela reenvia com `mapping`. O mapeamento não é salvo.
+- **CSV**: colunas reconhecidas pelo cabeçalho; sem isso a rota devolve `422 MAPPING_REQUIRED` com cabeçalhos, até 5 linhas de amostra, o separador detectado, se a primeira linha é cabeçalho e quantas linhas de preâmbulo pular (a tabela começa na primeira linha com o número de colunas mais comum), e a tela reenvia com `mapping`. O mapeamento indicado pelo dono é salvo por conta (ver abaixo).
 - **Conta**: fatura em PDF exige conta de cartão e extrato em PDF exige conta comum (`ACCOUNT_KIND_MISMATCH`).
 - **Privacidade**: o arquivo não é gravado em disco nem em log; o lote guarda um rótulo genérico ("Extrato OFX"), nunca o nome do arquivo.
 - `dryRun` devolve a prévia: novos, já existentes, sem categoria, ignorados, com erro, período e avisos.
@@ -66,10 +66,24 @@ bytes (até 4 MB, nunca em disco)
 `FILE_EMPTY`, `FILE_TOO_LARGE` (413), `FORMAT_NOT_RECOGNIZED`, `MAPPING_REQUIRED`, `MAPPING_INVALID`, `ACCOUNT_NOT_FOUND` (404), `ACCOUNT_KIND_MISMATCH`, `NO_ROWS`, `IMPORT_TOO_LARGE` (mais de 2000 lançamentos) e os de PDF em [importacao-pdf.md](../integrations/importacao-pdf.md). Corpo: `{ error, code, details? }`, com `error` em português.
 
 ### Limitações conhecidas
-- O mesmo período importado em dois formatos (PDF e CSV, por exemplo) duplica: a chave usa a descrição, que muda de um formato para o outro.
+- O mesmo período importado em dois formatos (PDF e CSV, por exemplo) duplica: a chave usa a descrição, que muda de um formato para o outro. A prévia avisa (`ALREADY_IMPORTED`), sem bloquear.
 - Estorno em conta de cartão vira ajuste e não é vinculado a nenhuma fatura (comportamento do `importEntries`): o total da fatura no app fica maior que o do banco.
 - OFX de cartão enviado para conta corrente é aceito (o OFX não chega ao use-case com o tipo da conta de origem).
 - A conta de destino é resolvida pelo nome dentro do `importEntries`; duas contas que só diferem por maiúsculas se confundem.
 
+## Desfazer um lote (FC2-F4-07)
+`undoImportBatch` apaga pelo ledger, um por transação, os lançamentos do lote; `dryRun` mostra a prévia. Só lote `PROCESSED`; depois fica `UNDONE`, e repetir não apaga nada. Se alguma exclusão falhar, o lote segue `PROCESSED`.
+
+São mantidos, com o motivo: previsto que absorveu a linha importada (registro em `merge_log`, origem diferente de `IMPORT` ou criação anterior ao lote), conciliado, alterado à mão (`userLocked`), convertido em transferência ou pagamento de fatura, de série, e o que tem estorno, parcela ou aporte vinculado. Lançamento apenas revisado, sem alteração de campo, é apagado. Contas e categorias criadas pelo lote permanecem. Reimportar o mesmo arquivo depois recria o que foi apagado.
+
+## Mapeamento de CSV salvo
+Ao confirmar uma importação com mapeamento indicado pelo dono, ele é guardado por conta (`import_mappings`) com a assinatura do cabeçalho. A próxima planilha da conta com as mesmas colunas usa o salvo (aviso `SAVED_MAPPING`); colunas diferentes voltam ao reconhecimento automático. Sem cabeçalho, a assinatura é só a quantidade de colunas.
+
+## Aviso de reimportação
+A importação de arquivo avisa quando o mesmo conteúdo, ou a mesma conta com o mesmo período, já foi importado e não desfeito.
+
+## Tools
+`listar_importacoes`, `desfazer_importacao`, `listar_mapeamentos_de_csv` e `remover_mapeamento_de_csv` estão em `tools/domains/importacao.ts`; a ligação no registro é feita à parte.
+
 ### Ainda não existe
-Desfazer um lote, mapeamento de CSV salvo por conta, casamento de transferências e de pagamento de fatura com o lançamento do outro lado (FC2-F4-04) e Inbox de revisão (FC2-F4-05).
+Casamento de transferências e de pagamento de fatura com o lançamento do outro lado (FC2-F4-04) e Inbox de revisão (FC2-F4-05).

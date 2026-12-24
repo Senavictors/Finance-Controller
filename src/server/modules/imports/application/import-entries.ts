@@ -17,6 +17,7 @@ import type {
   ImportContext,
   ImportBatchOrigin,
   ImportDeps,
+  MergeLogEntry,
   NewImportAccount,
   NewImportCategory,
 } from './ports'
@@ -127,13 +128,20 @@ async function matchCreated(
   userId: string,
   ids: readonly string[],
   result: ImportEntriesResult,
-): Promise<void> {
-  if (!deps.matchPlanned) return
+): Promise<MergeLogEntry[]> {
+  const merged: MergeLogEntry[] = []
+  if (!deps.matchPlanned) return merged
   for (const id of ids) {
     try {
       const outcome = await deps.matchPlanned(userId, id)
-      if (outcome.applied) result.matchedPlanned += 1
-      else if (outcome.status === 'AMBIGUOUS') {
+      if (outcome.applied) {
+        result.matchedPlanned += 1
+        merged.push({
+          type: 'PLANNED_ABSORBED',
+          transactionId: outcome.transactionId,
+          removedId: outcome.originalTransactionId,
+        })
+      } else if (outcome.status === 'AMBIGUOUS') {
         result.pendingMatches.push({
           transactionId: outcome.transactionId,
           candidates: outcome.candidates.map(({ id, name, date, amount }) => ({
@@ -148,6 +156,7 @@ async function matchCreated(
       console.error('[imports] matching de previsto falhou', (error as Error).name)
     }
   }
+  return merged
 }
 
 /**
@@ -383,12 +392,13 @@ export async function importEntries(
     }
   }
 
-  await matchCreated(deps, ctx.userId, createdIds, result)
+  const merged = await matchCreated(deps, ctx.userId, createdIds, result)
 
   result.issues = [...issues, ...failures]
   await deps.batches.finish(ctx.userId, batch.id, 'PROCESSED', {
     totalRows: input.entries.length,
-    newCount: (previous?.newCount ?? 0) + result.imported,
+    // Lote desfeito e reimportado recomeça a contagem.
+    newCount: (previous && previous.status !== 'UNDONE' ? previous.newCount : 0) + result.imported,
     duplicateCount: result.duplicates,
     errorCount: result.issues.length,
     periodStart: period?.from ?? null,
@@ -399,6 +409,8 @@ export async function importEntries(
             .slice(0, 50)
             .map((issue) => ({ index: issue.index, message: issue.message }))
         : null,
+    ...(merged.length > 0 ? { mergedManualCount: merged.length, mergeLog: merged } : {}),
+    ...(result.pendingMatches.length > 0 ? { ambiguousCount: result.pendingMatches.length } : {}),
   })
   return result
 }
