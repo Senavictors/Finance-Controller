@@ -119,16 +119,12 @@ describe('rotas de conferência de saldo', () => {
     expect((await post('{nope')).status).toBe(400)
   })
 
-  it('ajuste movido: 409 com a mensagem', async () => {
+  it('ajuste da conferência fica travado: mover para outra conta é recusado (FC2-F1-12)', async () => {
     const done = await (await post({ ...body, createAdjustment: true })).json()
-    await env.svc.updateTransaction(env.ctx, done.adjustmentTransactionId, { accountId: 'acc-b' })
-    const response = await post(body)
-    expect(response.status).toBe(409)
-    expect(await response.json()).toEqual({
-      error:
-        'O ajuste desta conferência foi movido. Devolva-o para a conta e a data originais ou apague-o antes de conferir de novo.',
-      code: 'RECON_ADJUSTMENT_MOVED',
-    })
+    await expect(
+      env.svc.updateTransaction(env.ctx, done.adjustmentTransactionId, { accountId: 'acc-b' }),
+    ).rejects.toMatchObject({ code: 'LEDGER_RECONCILED_LOCKED' })
+    expect((await post(body)).status).toBe(200)
   })
 
   it('conta de outro usuário: 404; arquivada: 409', async () => {

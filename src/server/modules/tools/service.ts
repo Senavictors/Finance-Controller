@@ -8,6 +8,9 @@ import { getFinancialReport, listReportTxns } from '@/server/modules/reports/ser
 
 import { getCartoesDeps } from './domains/cartoes-deps'
 import { getConciliacaoDeps } from './domains/conciliacao-deps'
+import { getConferenciaDeps } from './domains/conferencia-deps'
+import { getImportacaoDeps } from './domains/importacao-deps'
+import { getRevisaoDeps } from './domains/revisao-deps'
 import { getContasDeps } from './domains/contas-deps'
 import { getDividasRendaDeps } from './domains/dividas-renda-deps'
 import { getPlanejamentoDeps } from './domains/planejamento-deps'
@@ -41,6 +44,15 @@ function lazyDomains(): DomainDeps {
     },
     get relatorios() {
       return (cache.relatorios ??= getRelatoriosDeps())
+    },
+    get conferencia() {
+      return (cache.conferencia ??= getConferenciaDeps())
+    },
+    get importacao() {
+      return (cache.importacao ??= getImportacaoDeps())
+    },
+    get revisao() {
+      return (cache.revisao ??= getRevisaoDeps())
     },
   }
 }
