@@ -18,6 +18,7 @@ export function toReconciliationDto(row: ReconciliationRecord) {
     difference: row.difference,
     adjustmentTransactionId: row.adjustmentTransactionId,
     note: row.note,
+    reconciledCount: row.reconciledCount,
     createdAt: row.createdAt.toISOString(),
   }
 }

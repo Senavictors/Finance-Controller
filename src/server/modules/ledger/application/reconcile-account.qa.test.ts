@@ -72,6 +72,8 @@ describe('conferência: bordas', () => {
     await add(100000, '2026-09-10')
     const first = await commit(98500, '2026-10-01')
     const id = (first as { adjustmentTransactionId: string }).adjustmentTransactionId
+    // Conferência anterior à trava (a atual recusa a edição).
+    await env.repo.withTransaction((tx) => tx.switchReconciled('user-1', [id], 'RECONCILED'))
     await env.svc.updateTransaction(env.ctx, id, patch)
     const snapshot = () =>
       JSON.stringify([[...env.repo.txns], [...env.repo.balances], [...reconciliations.rows]])

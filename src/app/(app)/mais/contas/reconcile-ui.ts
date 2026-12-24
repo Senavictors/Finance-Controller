@@ -98,6 +98,18 @@ const STATUS_LABEL: Record<ReconciliationStatus, string> = {
   UNDONE: 'Desfeita',
 }
 
+/** Suspeito como a rota `suspects` devolve (datas em ISO). */
+export interface SuspectDto {
+  kind: string
+  reason: string
+  items: Array<{ id: string; date: string; amount: number; description: string }>
+}
+
+export function describeSuspect(txn: { date: string; description: string }): string {
+  const [, month, day] = txn.date.slice(0, 10).split('-')
+  return `${day}/${month} · ${txn.description}`
+}
+
 /** Linha do histórico: data, resultado, antes, informado e diferença. */
 export function describeHistory(row: {
   asOfDate: string

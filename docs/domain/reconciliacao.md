@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/ledger/ (reconcile-account, get-balance-as-of, list-reconciliations, domain/reconciliation) e src/app/(app)/mais/contas/reconcile-sheet.tsx (task FC2-F1-04); ADR-019, ADR-025
-ultima-revisao: 2026-12-23
+ultima-revisao: 2026-12-24
 ---
 
 # Conferência de saldo
@@ -52,16 +52,43 @@ Não há índice único em `reconciliations`; a unicidade por conta e data é ga
 
 ## Concorrência
 
-Ordem de locks (compatível com a global de [`ledger.md`](ledger.md)): advisory lock da `occurrenceKey`, linha do ajuste existente, linha de `account_balances` da conta. Em deadlock o repositório refaz a transação uma vez.
+Ordem de locks (compatível com a global de [`ledger.md`](ledger.md)): advisory lock da `occurrenceKey`, linhas de lançamentos, linha de `account_balances` da conta. Em deadlock o repositório refaz a transação uma vez. A gravação e o desfazer têm limite de 60 s.
 
 Limite conhecido: uma edição que mude **só a data** de um lançamento não altera saldo e por isso não espera o lock da conta. Se cair no meio de uma conferência, a próxima conferência da data corrige o ajuste.
 
 ## Persistência e código
 
-Porta `ReconciliationRepository` no módulo `ledger` (Prisma em `infra/`, escrevendo pelo handle da mesma transação; versão em memória para testes). Fachada: `getReconciliationService()` em `@/server/modules/ledger/service`. Rotas em [`../api/accounts.md`](../api/accounts.md). Não há tool MCP para conciliar (ADR-025: escrita destrutiva exige a UI).
+Porta `ReconciliationRepository` no módulo `ledger` (Prisma em `infra/`, escrevendo pelo handle da mesma transação; versão em memória para testes). Fachada: `getReconciliationService()` em `@/server/modules/ledger/service`. Rotas em [`../api/accounts.md`](../api/accounts.md). Tools: `conferir_saldo`, `listar_conferencias`, `desfazer_conferencia`, `listar_suspeitos_da_conferencia`, `listar_lancamentos_travados` (as três últimas em `tools/domains/conferencia.ts`; dependem de ligação no registro).
 
-## O que não é feito
+## Trava
 
-Os lançamentos **não** são marcados como `RECONCILED` (sem travamento), não há desfazer nem lista de suspeitos: o histórico ainda está incompleto e travar lançamentos atrapalharia a correção. Para desfazer um ajuste, apague o lançamento "Ajuste de conciliação"; a linha do histórico permanece, sem vínculo com o lançamento e continua bloqueando datas anteriores.
+Gravar a conferência (`MATCHED` ou `ADJUSTED`) marca `RECONCILED` os `CLEARED` da conta com `date <= asOfDate`, incluindo o ajuste; a linha guarda `reconciledIds` e `reconciledCount`. A prévia não trava. `PENDING` e `PLANNED` ficam como estão (no cartão, a compra promovida depois não é travada retroativamente). O saldo não muda.
 
-O ajuste de cartão não entra em nenhuma fatura (`statementId` nulo): a soma das faturas pode divergir da dívida da conta.
+| em lançamento travado | |
+| --- | --- |
+| recusado (`LEDGER_RECONCILED_LOCKED`) | valor, data, conta, tipo, status, exclusão (também pela perna de uma transferência) |
+| permitido | categoria, descrição, tags, notas, estabelecimento, data de postagem, `excludeFromBudget`, vínculos |
+
+Repetir a conferência da mesma data destrava só o ajuste quando precisa regravá-lo. Criar lançamento novo com data dentro do período conferido continua permitido.
+
+## Desfazer
+
+`undoReconciliation({ accountId, reconciliationId | asOfDate })`, numa única transação: só a última ativa da conta (`RECON_NOT_LATEST`); destrava o que ela travou, apaga o ajuste que ela criou, marca `UNDONE`. Repetir devolve `alreadyUndone: true` sem gravar. Conferência anterior a esta trava não tem ids: só o ajuste é apagado.
+
+## Suspeitos
+
+`findSuspects({ accountId, asOfDate, bankBalance })` (domínio puro `domain/suspects.ts`), só leitura. O período anterior à conferência ativa anterior não é reexaminado (pendentes e previstos entram sempre). Ordem:
+
+1. `EXACT_MATCH_PENDING`: pendente ou previsto de valor igual à diferença.
+2. `SAME_SIGN_PENDING_SUM`: 2 ou 3 pendentes que somam a diferença (até 40 candidatos).
+3. `POSSIBLE_DUPLICATE`: mesmo valor e descrição, até 1 dia de distância.
+4. `EXACT_AMOUNT`: efetivado de valor igual à diferença.
+5. `FUTURE_DATED`: efetivado até 5 dias depois da data.
+6. `OVERDUE_PENDING`: pendente ou previsto com data anterior à conferida.
+7. `MISSING_ENTRY_HINT`: quando nada de 1 a 5 explica.
+
+Até 10 itens por tipo.
+
+## Limites
+
+O ajuste de cartão não entra em nenhuma fatura (`statementId` nulo): a soma das faturas pode divergir da dívida da conta. Lançamento marcado `RECONCILED` à mão (rota de status), sem conferência, não é destravado pelo desfazer.

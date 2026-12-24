@@ -29,6 +29,12 @@ export {
   type ReconciliationService,
 } from './application/reconciliation-service'
 export type { BalanceAsOf } from './application/get-balance-as-of'
+export type { FindSuspectsInput, SuspectsResult } from './application/find-suspects'
+export type {
+  UndoReconciliationInput,
+  UndoReconciliationResult,
+} from './application/undo-reconciliation'
+export type { ReconciliationSuspect, SuspectKind } from './domain/suspects'
 export type {
   ReconcileAccountInput,
   ReconciliationPreview,

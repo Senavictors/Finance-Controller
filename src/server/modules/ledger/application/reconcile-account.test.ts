@@ -136,7 +136,7 @@ describe('registrar', () => {
         kind: 'ADJUSTMENT',
         amount: difference,
         date: AS_OF,
-        status: 'CLEARED',
+        status: 'RECONCILED',
         source: 'MANUAL',
         review: 'NEEDS_REVIEW',
         description: 'Ajuste de conciliação',
@@ -223,6 +223,10 @@ describe('registrar', () => {
     const env = makeEnv()
     await env.add(100000)
     const first = await env.commit(98500)
+    // Só acontece com conferência anterior à trava: a atual recusa a exclusão.
+    await env.repo.withTransaction((tx) =>
+      tx.switchReconciled(USER, [first.adjustmentTransactionId!], 'RECONCILED'),
+    )
     await env.svc.deleteTransaction(env.ctx, first.adjustmentTransactionId!)
     const second = await env.commit(98500)
     expect(second.reconciliationId).toBe(first.reconciliationId)
