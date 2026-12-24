@@ -61,6 +61,21 @@ describe('tools de revisão', () => {
     })
   })
 
+  it('devolve descrição original e tipo, e pagina por offset', async () => {
+    const { review, run } = setup()
+    review.listReviewQueue.mockResolvedValue({
+      items: [item, { ...item, id: 'sintetico-txn-2', rawDescription: 'SINTETICO ORIGINAL' }],
+      snoozed: 0,
+    })
+    expect(await run('listar_para_revisao', { limit: 1 })).toMatchObject({ proximoOffset: 1 })
+    expect(await run('listar_para_revisao', { limit: 1, offset: 1 })).toMatchObject({
+      total: 2,
+      proximoOffset: null,
+      itens: [{ id: 'sintetico-txn-2', tipo: 'EXPENSE', descricaoOriginal: 'SINTETICO ORIGINAL' }],
+    })
+    expect(() => run('listar_para_revisao', { offset: -1 })).toThrow()
+  })
+
   it('informa por que a regra não foi criada', async () => {
     const { run } = setup()
     expect(await run('revisar_lancamento', { id: item.id, category: 'mercado' })).toMatchObject({

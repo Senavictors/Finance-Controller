@@ -71,6 +71,8 @@ const summaryOf = (item: ReviewItem) => ({
   data: item.date,
   valor: reais(item.amount),
   descricao: item.description,
+  descricaoOriginal: item.rawDescription,
+  tipo: item.kind,
   conta: item.accountName,
   categoria: item.categoryName,
   motivos: item.reasons,
@@ -95,15 +97,21 @@ export const REVISAO_TOOLS: DomainTool<RevisaoDeps>[] = [
     name: 'listar_para_revisao',
     title: 'Lançamentos para revisar',
     description:
-      'Fila de revisão com motivo e sugestão de categoria explicada. Para match com previsto use casar_lancamento_com_previsto; para transferência, sugerir_transferencias_e_pagamentos.',
+      'Fila de revisão com motivo, sugestão de categoria explicada, tipo e a descrição original do banco. Pagine com limit e offset até proximoOffset vir null. Para match com previsto use casar_lancamento_com_previsto; para transferência, sugerir_transferencias_e_pagamentos.',
     write: false,
-    schema: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+    schema: z.object({
+      limit: z.number().int().min(1).max(100).optional().describe('Padrão 30.'),
+      offset: z.number().int().min(0).optional().describe('Quantos itens pular. Padrão 0.'),
+    }),
     async run(deps, ctx, args) {
       const { items, snoozed } = await deps.review.listReviewQueue(ctx.userId)
+      const offset = args.offset ?? 0
+      const end = offset + (args.limit ?? 30)
       return {
         total: items.length,
         adiados: snoozed,
-        itens: items.slice(0, args.limit ?? 30).map(summaryOf),
+        proximoOffset: end < items.length ? end : null,
+        itens: items.slice(offset, end).map(summaryOf),
       }
     },
   }),
