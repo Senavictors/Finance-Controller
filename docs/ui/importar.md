@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/app/(app)/mais/importar/, src/components/importar/ (task FC2-F4-06)
-ultima-revisao: FC2-F4-06 2026-12-23
+ultima-revisao: FC2-F4-07 2026-12-24
 ---
 
 # Tela Importar (Mais > Importar)
@@ -18,6 +18,8 @@ Rota `/mais/importar`. Envia um extrato ou uma fatura (PDF, OFX ou CSV) para `PO
 4. **Concluído**: quantidade importada, quantos ficaram sem categoria, "Ver lançamentos" e "Importar outro arquivo". O histórico é recarregado.
 
 Abaixo do assistente fica o histórico dos últimos 10 lotes (tipo, conta, período, novos, já existentes e data).
+
+Cada lote concluído tem "Desfazer" em dois passos: o primeiro toque pede a prévia (`POST /api/imports/<id>/undo`), o segundo ("Confirmar") apaga (`?dryRun=false`). Abaixo, "Colunas de CSV salvas" lista as contas com mapeamento, com "Remover" também em dois passos (`DELETE /api/imports/mappings/<accountId>`).
 
 ## Estados
 
@@ -46,4 +48,4 @@ Arquivo e senha existem só em memória (estado React): nada de `localStorage`, 
 
 ## Fora desta versão
 
-Desfazer importação, mapeamento de CSV salvo por conta, envio para o Inbox de revisão e troca manual do tipo fora dos dois erros acima.
+Envio para o Inbox de revisão e troca manual do tipo fora dos dois erros acima.

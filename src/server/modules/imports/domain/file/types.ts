@@ -76,6 +76,8 @@ export const IMPORT_WARNING_CODES = [
   'NON_SPENDING_IGNORED',
   'UNCATEGORIZED',
   'SIGN_INVERTED',
+  'SAVED_MAPPING',
+  'ALREADY_IMPORTED',
 ] as const
 export type ImportWarningCode = (typeof IMPORT_WARNING_CODES)[number]
 

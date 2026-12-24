@@ -4,6 +4,7 @@ import { csvMappingSchema } from '../domain/file/csv-mapping'
 import { detectFormat } from '../domain/file/detect-format'
 import { parseOfx } from '../domain/file/ofx'
 import { rowsToEntries } from '../domain/file/rows-to-entries'
+import { batchFingerprint } from '../domain/entries'
 import {
   FileImportError,
   MAX_IMPORT_FILE_BYTES,
@@ -12,6 +13,7 @@ import {
   type ParseResult,
   type PdfImportKind,
 } from '../domain/file/types'
+import { findSavedMapping, saveCsvMapping } from './csv-mappings'
 import { importEntries, type PendingMatch } from './import-entries'
 import type { FileImportDeps, ImportContext } from './ports'
 
@@ -75,6 +77,8 @@ export interface ImportFileResult {
     closingDate: string | null
     totalCents: number | null
   } | null
+  /** `true` quando o CSV foi lido com o mapeamento salvo desta conta. */
+  savedMapping: boolean
 }
 
 const isoDay = (date: Date | undefined) => (date ? date.toISOString().slice(0, 10) : null)
@@ -83,7 +87,11 @@ function isPdfKind(kind: ImportFileKind): kind is PdfImportKind {
   return kind.startsWith('PDF_')
 }
 
-async function parseFile(deps: FileImportDeps, input: ImportFileInput): Promise<ParseResult> {
+async function parseFile(
+  deps: FileImportDeps,
+  input: ImportFileInput,
+  userId: string,
+): Promise<ParseResult & { savedMapping?: boolean }> {
   const { bytes, kind } = input
   const format = kind ? (isPdfKind(kind) ? 'PDF' : kind) : detectFormat(bytes)
   if (format === 'OFX') return parseOfx(bytes)
@@ -104,6 +112,8 @@ async function parseFile(deps: FileImportDeps, input: ImportFileInput): Promise<
       }
       return parseCsv(bytes, mapping.data)
     }
+    const saved = await findSavedMapping(deps.mappings, userId, input.accountId, bytes)
+    if (saved) return { ...parseCsv(bytes, saved), savedMapping: true }
     const text = decodeText(bytes)
     const suggestion = suggestCsvMapping(text)
     if (!suggestion.mapping) {
@@ -126,6 +136,33 @@ async function parseFile(deps: FileImportDeps, input: ImportFileInput): Promise<
     'FORMAT_NOT_RECOGNIZED',
     'Não reconhecemos este arquivo. Envie um extrato em OFX, CSV ou PDF.',
   )
+}
+
+const brDay = (date: Date) => date.toISOString().slice(0, 10).split('-').reverse().join('/')
+
+/** Aviso de "arquivo já importado". Só avisa: a deduplicação linha a linha continua valendo. */
+async function previousImportWarning(
+  deps: FileImportDeps,
+  userId: string,
+  accountId: string,
+  converted: { source: string; entries: Parameters<typeof batchFingerprint>[1] },
+): Promise<ImportWarning | null> {
+  if (!deps.findPreviousImport) return null
+  const days = converted.entries.map((entry) => entry.date).sort()
+  const previous = await deps.findPreviousImport(userId, {
+    fingerprint: batchFingerprint(converted.source, converted.entries),
+    accountId,
+    from: new Date(`${days[0]}T12:00:00.000Z`),
+    to: new Date(`${days[days.length - 1]}T12:00:00.000Z`),
+  })
+  if (!previous) return null
+  return {
+    code: 'ALREADY_IMPORTED',
+    message: previous.sameContent
+      ? `Este arquivo já foi importado em ${brDay(previous.createdAt)}.`
+      : `Já há uma importação desta conta com o mesmo período, de ${brDay(previous.createdAt)}. ` +
+        'Se for o mesmo extrato em outro formato, ele pode duplicar.',
+  }
 }
 
 /**
@@ -155,7 +192,7 @@ export async function importFile(
   }
   const isCard = account.type === 'CREDIT_CARD'
 
-  const parsed = await parseFile(deps, input)
+  const parsed = await parseFile(deps, input, ctx.userId)
   if (parsed.kind.endsWith('_FATURA') && !isCard) {
     throw new FileImportError(
       'ACCOUNT_KIND_MISMATCH',
@@ -173,8 +210,10 @@ export async function importFile(
   }
 
   // Planilha de cartão lida sem mapeamento do dono: a compra pode vir positiva.
+  const chosenByOwner =
+    (input.mapping !== undefined && input.mapping !== null) || parsed.savedMapping === true
   const aligned =
-    parsed.kind === 'CSV' && isCard && (input.mapping === undefined || input.mapping === null)
+    parsed.kind === 'CSV' && isCard && !chosenByOwner
       ? alignCardSigns(parsed.rows)
       : { rows: parsed.rows, inverted: false }
   const signWarnings: ImportWarning[] = aligned.inverted
@@ -198,7 +237,11 @@ export async function importFile(
     (parsed.unparsedLines ?? 0) +
     parsed.warnings.filter((warning) => warning.code === 'ROW_ERROR').length
 
+  const savedWarnings: ImportWarning[] = parsed.savedMapping
+    ? [{ code: 'SAVED_MAPPING', message: 'Usamos as colunas salvas para esta conta.' }]
+    : []
   const result: ImportFileResult = {
+    savedMapping: parsed.savedMapping === true,
     dryRun,
     kind: parsed.kind,
     batchId: null,
@@ -213,7 +256,12 @@ export async function importFile(
     period: null,
     matchedPlanned: 0,
     pendingMatches: [],
-    warnings: capWarnings([...parsed.warnings, ...signWarnings, ...converted.warnings]),
+    warnings: capWarnings([
+      ...savedWarnings,
+      ...parsed.warnings,
+      ...signWarnings,
+      ...converted.warnings,
+    ]),
     statement: parsed.statement
       ? {
           dueDate: isoDay(parsed.statement.dueDate),
@@ -224,6 +272,10 @@ export async function importFile(
   }
   // Só movimentos ignorados (ex.: fatura com apenas o pagamento): nada a gravar.
   if (converted.entries.length === 0) return result
+
+  // Antes de gravar, para o lote atual não se reconhecer.
+  const repeated = await previousImportWarning(deps, ctx.userId, account.id, converted)
+  if (repeated) result.warnings.unshift(repeated)
 
   const imported = await importEntries(deps, ctx, {
     source: converted.source,
@@ -239,5 +291,14 @@ export async function importFile(
   result.period = imported.period
   result.matchedPlanned = imported.matchedPlanned
   result.pendingMatches = imported.pendingMatches
+
+  // Confirmado: guarda as colunas que o dono indicou. Falha aqui não desfaz a importação.
+  if (!dryRun && parsed.kind === 'CSV' && input.mapping && deps.mappings) {
+    try {
+      await saveCsvMapping(deps.mappings, ctx.userId, account.id, input.mapping, input.bytes)
+    } catch (error) {
+      console.error('[imports] mapeamento não salvo:', (error as Error).name)
+    }
+  }
   return result
 }

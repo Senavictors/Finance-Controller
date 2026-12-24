@@ -77,6 +77,19 @@ export interface ImportBatchCounts {
   periodStart: Date | null
   periodEnd: Date | null
   errorLog: unknown[] | null
+  /** Previstos que absorveram lançamentos do lote (ausente: não altera a coluna). */
+  mergedManualCount?: number
+  ambiguousCount?: number
+  mergeLog?: MergeLogEntry[]
+}
+
+/** Registro do que o matching fez com um lançamento do lote; só ids, sem descrição. */
+export interface MergeLogEntry {
+  type: 'PLANNED_ABSORBED'
+  /** Lançamento que ficou (o previsto confirmado). */
+  transactionId: string
+  /** Lançamento importado que foi removido. */
+  removedId: string
 }
 
 /** Origem do lote quando ele veio de um arquivo (sem isso, é o lote normalizado da ADR-033). */
@@ -149,9 +162,79 @@ export interface ImportDeps {
   rules?: Pick<RulesService, 'classify'>
 }
 
+/** Lote como o desfazer precisa dele. */
+export interface UndoableBatch {
+  id: string
+  status: ImportBatchRecord['status']
+  createdAt: Date
+  mergeLog: MergeLogEntry[]
+}
+
+/** Lançamento ligado a um lote, com o que decide se o desfazer pode apagá-lo. */
+export interface BatchTransaction {
+  id: string
+  date: Date
+  /** Centavos, assinado. */
+  amount: number
+  description: string
+  status: 'PLANNED' | 'PENDING' | 'CLEARED' | 'RECONCILED'
+  source: string
+  createdAt: Date
+  userLocked: Record<string, boolean>
+  transferId: string | null
+  seriesId: string | null
+  occurrenceKey: string | null
+  /** Estornos, parcelas ou aportes de meta apontando para ele. */
+  hasDependents: boolean
+}
+
+/** Histórico e desfazer. Só lê lançamentos: quem apaga é o ledger. */
+export interface ImportHistoryRepository {
+  listRecent(userId: string, limit: number): Promise<ImportBatchSummary[]>
+  findBatch(userId: string, id: string): Promise<UndoableBatch | null>
+  listTransactions(userId: string, batchId: string): Promise<BatchTransaction[]>
+  markUndone(userId: string, id: string): Promise<void>
+}
+
+export interface UndoImportDeps {
+  ledger: Pick<LedgerService, 'runInTransaction'>
+  history: ImportHistoryRepository
+}
+
+export interface SavedCsvMapping {
+  accountId: string
+  accountName: string
+  /** JSON salvo: `csvMappingSchema` mais `headerSignature`. */
+  mapping: unknown
+  updatedAt: string
+}
+
+export interface ImportMappingRepository {
+  find(userId: string, accountId: string): Promise<SavedCsvMapping | null>
+  list(userId: string): Promise<SavedCsvMapping[]>
+  save(userId: string, accountId: string, mapping: object): Promise<void>
+  /** `false` quando a conta não tinha mapeamento. */
+  remove(userId: string, accountId: string): Promise<boolean>
+}
+
+/** Importação anterior que se parece com a atual (aviso na prévia). */
+export interface PreviousImport {
+  createdAt: Date
+  /** `true`: mesmo conteúdo; `false`: mesma conta e mesmo período. */
+  sameContent: boolean
+}
+
+export type FindPreviousImport = (
+  userId: string,
+  input: { fingerprint: string; accountId: string; from: Date; to: Date },
+) => Promise<PreviousImport | null>
+
 /** Dependências da importação de arquivo: as do lote normalizado mais a leitura de PDF. */
 export interface FileImportDeps extends ImportDeps {
   pdf: PdfReaderPort
+  /** Mapeamento de CSV por conta; ausente desliga. */
+  mappings?: ImportMappingRepository
+  findPreviousImport?: FindPreviousImport
 }
 
 export interface ImportContext {
