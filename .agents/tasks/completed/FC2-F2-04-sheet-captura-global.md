@@ -1,7 +1,7 @@
 ---
 id: FC2-F2-04
 title: Sheet de captura global (FAB, atalhos, chips, desfazer)
-status: active
+status: completed
 type: feature
 phase: F2
 wave: 3
@@ -173,7 +173,7 @@ Em relação ao texto original da task (valem as decisões da orquestração):
 - CA-01: conferir no iPhone se o teclado abre com o toque no `+` (foco programático).
 - CA-08 e CA-09: medir abertura (< 100 ms) e gesto (mediana < 5 s).
 - CA-10 e CA-11: tokens cobertos pelo guard; alvos de 44 px e reduced-motion não foram medidos em aparelho. O "x" e os chips vêm do primitivo.
-- Transferência sem palavra de descrição (`transf 500 pj para itau`) não pode ser salva: a API exige descrição. Decidir se vale uma descrição padrão.
+- Transferência sem palavra de descrição é salva com a descrição "Transferência".
 - Teclado do iOS pode cobrir o rodapé da sheet (fixa no fundo): conferir no aparelho.
 - Modo de ocultar valores não se aplica aos textos dos chips e do toast (ainda não há modo global).
 - Rascunho não é limpo no logout (expira em 5 minutos).
@@ -187,6 +187,49 @@ Executado em 2026-12-24, sem `.env` nem banco:
 - `npm run guard:data`: 195 testes passaram.
 - `npx next build`: compilado, 35 páginas.
 - Chrome headless a 390x844, com página temporária (removida) e API simulada: foco no campo ao abrir, Esc, `/`, Ctrl+K, devolução do foco, retry com o mesmo id, Desfazer (inclusive com a sheet aberta), Salvar e outro, preset 10x, seletor, Enter; sem erros de console. Não substitui o teste no iPhone nem com o backend real.
+
+## Revisão QA
+2026-12-24. Parecer: **APROVADO**, com CA-01, CA-08 e CA-09 pendentes (dependem de aparelho; fora do escopo desta entrega por decisão da orquestração). Eles não contam como atendidos.
+
+Validação (sem `.env` nem banco): `npx vitest run` 132 arquivos e 2272 testes passaram (11 arquivos e 104 testes pulados, sem timeout de guard); `npx tsc --noEmit`, `npm run lint`, `npm run guard:data` (195 testes) e `npx next build` passaram.
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| CA-01 | pendente | teclado do iOS não conferido |
+| CA-02 | atendido | `shortcuts.ts:147-154`, `capture-provider.tsx:28-36`, `shortcuts.test.ts` |
+| CA-03 | atendido | `capture-state.ts` (`deriveView`), `capture-state.test.ts`, `qa-review.test.ts` |
+| CA-04 | atendido | `statement-hint.tsx`, `capture-ssr.test.ts` |
+| CA-05 | atendido | `qa-review.test.ts` (presets preservam valor, conta, data e tags) |
+| CA-06 | atendido no código | `capture-sheet.tsx:104-117`; teclado do iOS não conferido |
+| CA-07 | atendido | `capture-sheet.tsx:74-114`; listas são renderizadas no servidor e seguem `router.refresh()` |
+| CA-08 | pendente | não medido |
+| CA-09 | pendente | não medido |
+| CA-10 | atendido no código | grep de cor literal vazio; alvos vêm de `Chip`, `Button` e `ListRow` (`min-h-fc-touch`); não medido em aparelho |
+| CA-11 | atendido no código | `fc.css` usa `--fc-dur-base`, que vira 1 ms em `tokens.css` |
+| CA-12 | atendido | comandos acima |
+
+Correções na revisão: espaço em `capture-state.ts` (quebraria o `format:check`), frase sobre transferência em `docs/ui/captura.md` e testes em `qa-review.test.ts`.
+
+Achados não bloqueantes (nenhum grava valor diferente do chip):
+1. Última conta usada sendo cartão é sugerida para entrada e transferência; Salvar fica habilitado e a API recusa.
+2. Mais de 10 tags: os chips mostram todas, o corpo leva 10.
+3. Valor acima de R$ 20.000.000,00: Salvar habilitado e a API recusa com mensagem em inglês.
+4. Valor travado não avisa quando o texto passa a citar outro (conta e data avisam).
+5. Contexto em cache de um dia anterior mostra "Hoje" para a véspera até a revalidação terminar (ou se ela falhar).
+
+Conferir em navegador/iPhone ou com banco: teclado ao abrir; `readOnly` durante o salvamento pode recolher o teclado no "Salvar e outro"; teclado sobre o rodapé; Desfazer com VoiceOver com a sheet aberta; duplo toque real (coberto só por leitura de `savingRef`); saldo após Desfazer com backend real.
+
+### Integração (orquestrador, 2026-12-24)
+Corrigido depois do QA (testes em `src/components/capture/qa-fixes.test.ts`):
+- Transferência sem descrição no texto é salva como "Transferência".
+- Cartão deixa de ser sugerido (por estabelecimento ou "última conta usada") para entrada, estorno e transferência; cartão citado no texto continua respeitado.
+- Valor travado diferente do valor do texto gera aviso, como já acontecia com conta e data.
+- Valor acima do teto da API (R$ 20 milhões) bloqueia o Salvar com aviso em português.
+- "Hoje" com contexto em cache da véspera: o dia de negócio é recalculado no cliente a cada interpretação.
+
+Validação final nesta árvore (2026-12-24): `npx vitest run` 2281 passaram, 104 pulados (133 arquivos; 11 pulados por dependerem de Postgres); `npm run lint` exit 0; `npx tsc --noEmit` exit 0; `npm run guard:data` 195 passaram; `npx next build` exit 0 (DATABASE_URL fictício).
+
+Pendências herdadas do QA (não tratadas): mais de 10 tags ou tag com mais de 32 caracteres são cortadas no envio sem aviso; duplo toque no Salvar protegido por `savingRef`, sem teste automatizado (não há jsdom); CA-01, CA-08 e CA-09 dependem de aparelho. Nada foi exercitado contra banco real nem em iPhone.
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.

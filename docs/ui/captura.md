@@ -16,7 +16,7 @@ Cada campo vale nesta ordem: travado pelo dono, escrito no texto, sugerido (cate
 ## Chips
 Tipo, Valor, Categoria (fora de transferência), Conta, Para (transferência), Data, Parcelas (despesa em cartão) e as tags. Tocar abre um seletor dentro da própria sheet; a escolha trava o campo (chip selecionado, "x" destrava). Parcelas se escolhem nos presets.
 
-Salvar fica desabilitado sem valor, conta, destino (transferência) ou descrição, com cartão não configurado e com parcelas fora de cartão. Isso vale também para transferência: `transf 500 pj para itau` precisa de ao menos uma palavra de descrição.
+Salvar fica desabilitado sem valor, conta, destino (transferência) ou descrição, com cartão não configurado e com parcelas fora de cartão. Transferência sem palavra de descrição (`transf 500 pj para itau`) é gravada como "Transferência".
 
 ## Cartão
 Presets À vista, 2×, 3×, 6×, 10× e 12× reescrevem o texto. O bloco da fatura (valor da parcela, vencimento e se pesa no caixa do ciclo) vem de `POST /api/capture/preview`; a tela não calcula fatura.
@@ -34,3 +34,11 @@ Fechar com texto guarda `{ text, savedAt }` em `sessionStorage` por 5 minutos. O
 - Tempo de abertura e do gesto completo não foram medidos.
 - A lista não é atualizada de forma otimista (`router.refresh()`).
 - Não cria conta nem categoria.
+
+## Proteções contra gravar errado
+
+- A conta, o valor e a data que vão no envio são sempre os dos chips. Quando uma trava vence o que o texto diz (conta, data ou valor), a sheet avisa.
+- Cartão só é sugerido para despesa. Para entrada, estorno e transferência, a sugestão por estabelecimento e a "última conta usada" ignoram cartões; cartão citado no texto é respeitado e a API responde com a recusa.
+- Valor acima do teto da API bloqueia o Salvar.
+- "Hoje" vem do relógio do aparelho no fuso de negócio a cada interpretação, não do contexto em cache: o app aberto de um dia para o outro não grava a véspera.
+- Transferência sem descrição no texto é salva como "Transferência".

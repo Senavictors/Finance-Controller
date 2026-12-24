@@ -273,6 +273,19 @@ describe('corpo do POST', () => {
     expect(label(result, 'category')).toBeUndefined()
   })
 
+  it('transferência sem descrição no texto é salva como "Transferência"', () => {
+    const result = view('transf 500 empresa para nubank')
+    expect(result.missing).toEqual([])
+    expect(result.canSave).toBe(true)
+    expect(result.body).toMatchObject({
+      kind: 'TRANSFER',
+      description: 'Transferência',
+      amountCents: 50000,
+      accountId: 'pj',
+      toAccountId: 'nu',
+    })
+  })
+
   it('transferência sem destino pede "Para?"', () => {
     const result = view('reserva 500 empresa', { type: 'TRANSFER' })
     expect(label(result, 'toAccount')).toBe('Para?')

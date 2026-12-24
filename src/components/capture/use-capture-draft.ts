@@ -2,6 +2,8 @@
 
 import * as React from 'react'
 
+import { todayInBusinessZone } from '@/lib/period'
+
 import type { CapturePreview } from '@/server/modules/capture/domain/preview'
 import type { MerchantMemoryList } from '@/server/modules/merchants/application/list-merchant-memory'
 
@@ -57,14 +59,30 @@ function subscribe(listener: () => void) {
   }
 }
 
+/** Mesmo contexto com o dia de negócio atual (mantém a identidade quando já está certo). */
+export function withToday(context: CaptureContext, today: string): CaptureContext {
+  return context.today === today ? context : { ...context, today }
+}
+
 /* ---------- Rascunho ---------- */
 
 export function useCaptureDraft() {
   const [state, dispatch] = React.useReducer(captureReducer, initialState)
-  const { context, memory, error } = React.useSyncExternalStore(
+  const {
+    context: cached,
+    memory,
+    error,
+  } = React.useSyncExternalStore(
     subscribe,
     () => data,
     () => EMPTY,
+  )
+  // O contexto fica em cache entre aberturas: se o app virou o dia aberto, o "hoje" do cache
+  // é a véspera. A data de negócio é recalculada a cada interpretação (state muda a cada tecla).
+  const context = React.useMemo(
+    () => (cached ? withToday(cached, todayInBusinessZone()) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `state` força o recálculo do dia
+    [cached, state],
   )
   const view = React.useMemo(
     () => (context ? deriveView(state, context, memory?.merchants ?? []) : null),

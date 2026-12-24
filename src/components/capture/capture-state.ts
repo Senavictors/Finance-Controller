@@ -196,6 +196,9 @@ export type CaptureView = {
   preview: PreviewBody | null
 }
 
+/** Teto de `amountCents` aceito pela API (mesmo limite do ledger). */
+export const MAX_AMOUNT_CENTS = 2_000_000_000
+
 export const TYPE_LABELS: Record<TypeChoice, string> = {
   EXPENSE: 'Despesa',
   INCOME: 'Entrada',
@@ -307,8 +310,13 @@ export function deriveView(
   let accountId = lockedAccount ?? textAccount
   let accountReason: string | null = null
   if (!accountId && !namedButUnresolved) {
-    const suggested = known(enriched.accountSuggestion?.id)
-    const fallback = known(context.defaultAccountId)
+    // Cartão só recebe despesa: não é sugerido para entrada, estorno ou transferência.
+    const fits = (id: string | null): string | null =>
+      id && (kind === 'EXPENSE' && !isRefund ? true : accountById.get(id)!.type !== 'CREDIT_CARD')
+        ? id
+        : null
+    const suggested = fits(known(enriched.accountSuggestion?.id))
+    const fallback = fits(known(context.defaultAccountId))
     if (suggested) {
       accountId = suggested
       accountReason = enriched.accountSuggestion!.reason
@@ -341,7 +349,8 @@ export function deriveView(
 
   const amountCents = locks.amountCents ?? parsed.amountCents
   const date = locks.date ?? parsed.date
-  const description = parsed.description.trim()
+  // `transf 500 pj para itau` não tem descrição no texto, e a API exige uma.
+  const description = parsed.description.trim() || (isTransfer ? 'Transferência' : '')
   const account = accountId ? accountById.get(accountId)! : null
   const isCard = account?.type === 'CREDIT_CARD'
   const installments = kind === 'EXPENSE' ? (parsed.installments?.count ?? 1) : 1
@@ -372,6 +381,18 @@ export function deriveView(
     const locked = dateLabel(locks.date, context.today)
     warnings.push(`O texto cita ${shortDate(parsed.date)}, mas a data está travada: ${locked}`)
   }
+  // O valor é o campo de maior risco: a trava vence o texto, e o dono precisa saber.
+  if (
+    locks.amountCents !== undefined &&
+    parsed.amountCents !== null &&
+    parsed.amountCents !== locks.amountCents
+  ) {
+    warnings.push(
+      `O texto cita ${formatAmountText(parsed.amountCents)}, mas o valor está travado em ${formatAmountText(locks.amountCents)}`,
+    )
+  }
+  const amountTooBig = amountCents !== null && amountCents > MAX_AMOUNT_CENTS
+  if (amountTooBig) warnings.push('Valor acima do limite aceito: confira o número')
   if (date > context.today) warnings.push('Data futura: entra como previsto')
   if (installmentsWithoutCard) {
     warnings.push('Parcelamento só em cartão: escolha um cartão ou tire as parcelas do texto')
@@ -380,7 +401,8 @@ export function deriveView(
     warnings.push('Falta a descrição: escreva o que foi')
   }
 
-  const canSave = missing.length === 0 && !cardNotConfigured && !installmentsWithoutCard
+  const canSave =
+    missing.length === 0 && !cardNotConfigured && !installmentsWithoutCard && !amountTooBig
 
   const userLockedFields: CaptureBody['userLockedFields'] = []
   if (categoryLocked) userLockedFields.push('categoryId')
