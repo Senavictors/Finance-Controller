@@ -1,6 +1,6 @@
 import { buildInsights, median } from './insights'
 import { merchantKey, merchantName } from './merchant'
-import { isRefund, REFUND_TAG } from './shared'
+import { isCardPaymentCredit, isRefund, REFUND_TAG } from './shared'
 import type {
   CategorySlice,
   FinancialReport,
@@ -67,7 +67,8 @@ export function expenseOf(txn: ReportTxn): number {
 }
 
 export function incomeOf(txn: ReportTxn): number {
-  if (txn.excludeFromBudget || txn.kind !== 'INCOME' || isRefund(txn)) return 0
+  if (txn.excludeFromBudget || txn.kind !== 'INCOME') return 0
+  if (isRefund(txn) || isCardPaymentCredit(txn)) return 0
   return txn.amount
 }
 

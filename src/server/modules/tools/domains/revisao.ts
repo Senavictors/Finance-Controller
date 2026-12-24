@@ -122,7 +122,7 @@ export const REVISAO_TOOLS: DomainTool<RevisaoDeps>[] = [
     name: 'revisar_lancamento',
     title: 'Revisar um lançamento',
     description:
-      'Define a categoria (category) ou aceita a primeira sugestão (acceptSuggestion) e marca como revisado. alwaysForMerchant cria ou atualiza a regra do estabelecimento.',
+      'Define a categoria (category) ou aceita a primeira sugestão (acceptSuggestion) e marca como revisado. alwaysForMerchant cria ou atualiza a regra do estabelecimento (ou da contraparte, em Pix, TED e boleto); descrição genérica demais não vira regra e volta em aviso.',
     write: true,
     schema: z.object({
       id,
@@ -137,7 +137,13 @@ export const REVISAO_TOOLS: DomainTool<RevisaoDeps>[] = [
         acceptSuggestion: args.acceptSuggestion,
         alwaysForMerchant: args.alwaysForMerchant,
       })
-      return { id: result.id, revisado: result.reviewed, regra: result.rule }
+      return {
+        id: result.id,
+        revisado: result.reviewed,
+        regra: result.rule,
+        ...(result.ruleCondition ? { condicaoDaRegra: result.ruleCondition } : {}),
+        ...(result.warning ? { aviso: result.warning } : {}),
+      }
     },
   }),
   tool({

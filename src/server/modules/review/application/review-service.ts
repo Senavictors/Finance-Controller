@@ -8,12 +8,14 @@ import { matchPlanned } from '@/server/modules/recurring'
 import { DEFAULT_AMOUNT_TOLERANCE_PCT } from '@/server/modules/recurring/domain/match-planned'
 import { DEFAULT_DAY_TOLERANCE } from '@/server/modules/recurring/domain/outstanding'
 import { merchantKeyOf } from '@/server/modules/rules'
+import { isGenericMerchantKey, specificPartOf } from '@/server/modules/rules/domain/generic-key'
 
 import {
   DUPLICATE_DAY_WINDOW,
   REVIEW_REASONS,
   categoryTypeFor,
   findDuplicates,
+  isBalanceAdjustment,
   needsCategory,
   pickSuggestions,
   sortQueue,
@@ -51,7 +53,14 @@ export interface ResolveResult {
   categoryId: string | null
   reviewed: boolean
   rule: 'CREATED' | 'UPDATED' | null
+  /** Condição da regra criada ou atualizada, legível. */
+  ruleCondition: string | null
+  /** Por que a regra pedida não foi criada. */
+  warning: string | null
 }
+
+export const GENERIC_RULE_WARNING =
+  'Não criei regra: descrição genérica demais. A categoria ficou só neste lançamento.'
 
 export interface BatchResult {
   reviewed: string[]
@@ -90,11 +99,12 @@ export function createReviewService(deps: ReviewDeps) {
 
   /** Fila e adiados: o banco filtra `NEEDS_REVIEW`, sem ler o histórico. */
   async function waitingTxns(userId: string) {
-    const [waiting, snoozes] = await Promise.all([
+    const [queued, snoozes] = await Promise.all([
       listAll(userId, { review: 'NEEDS_REVIEW', status: POSTED }),
       deps.ledger.listReviewSnoozes({ userId }),
     ])
     const today = deps.today()
+    const waiting = queued.filter((t) => !isBalanceAdjustment(t))
     const pending = waiting.filter((t) => {
       const until = snoozes.get(t.id)
       return !until || isoDay(until) <= today
@@ -230,11 +240,28 @@ export function createReviewService(deps: ReviewDeps) {
     return { items: sortQueue(items), snoozed }
   }
 
-  async function saveRule(userId: string, txn: LedgerTxn, category: ReviewCategory) {
-    const key = merchantKeyOf(rawOf(txn))
-    if (!key)
-      throw new ReviewError('REVIEW_INVALID', 'A descrição não identifica um estabelecimento.')
-    const conditions = { field: 'merchantKey', op: 'equals', value: key } as const
+  /** Chave ampla demais vira `rawDescription contains <contraparte>`, ou nenhuma regra. */
+  function ruleConditionFor(raw: string) {
+    const key = merchantKeyOf(raw)
+    if (key && !isGenericMerchantKey(key)) {
+      return { field: 'merchantKey', op: 'equals', value: key } as const
+    }
+    const part = specificPartOf(raw)
+    return part ? ({ field: 'rawDescription', op: 'contains', value: part } as const) : null
+  }
+
+  async function saveRule(
+    userId: string,
+    description: string,
+    raw: string,
+    category: ReviewCategory,
+  ) {
+    const conditions = ruleConditionFor(raw)
+    if (!conditions) return { rule: null, ruleCondition: null, warning: GENERIC_RULE_WARNING }
+    const ruleCondition =
+      conditions.field === 'merchantKey'
+        ? `estabelecimento igual a "${conditions.value}"`
+        : `descrição contém "${conditions.value}"`
     const actions = [{ type: 'setCategory', categoryId: category.id }]
     const existing = (await deps.rules.listRules(userId)).find(
       (rule) =>
@@ -242,14 +269,14 @@ export function createReviewService(deps: ReviewDeps) {
     )
     if (existing) {
       await deps.rules.updateRule(userId, existing.id, { actions, isActive: true })
-      return 'UPDATED' as const
+      return { rule: 'UPDATED' as const, ruleCondition, warning: null }
     }
     await deps.rules.createRule(userId, {
-      name: `${txn.description} -> ${category.name}`.slice(0, 80),
+      name: `${description} -> ${category.name}`.slice(0, 80),
       conditions,
       actions,
     })
-    return 'CREATED' as const
+    return { rule: 'CREATED' as const, ruleCondition, warning: null }
   }
 
   /** Grava categoria (se houver) e marca revisado, numa transação só. */
@@ -333,11 +360,19 @@ export function createReviewService(deps: ReviewDeps) {
       if (choice.categoryId && category && category.type !== categoryTypeFor(item.kind)) {
         throw new ReviewError('REVIEW_INVALID', 'A categoria é de outro tipo (receita x despesa).')
       }
+      // A regra vem antes: se falhar, o item continua na fila e o erro chega ao chamador.
+      const saved =
+        input.alwaysForMerchant && category
+          ? await saveRule(
+              userId,
+              item.description,
+              item.rawDescription ?? item.description,
+              category,
+            )
+          : { rule: null, ruleCondition: null, warning: null }
       const done = await apply(userId, input.id, choice)
       await learn(userId, done.txn.merchantId)
-      const rule =
-        input.alwaysForMerchant && category ? await saveRule(userId, done.txn, category) : null
-      return { id: input.id, categoryId: done.categoryId, reviewed: true, rule }
+      return { id: input.id, categoryId: done.categoryId, reviewed: true, ...saved }
     },
 
     /**

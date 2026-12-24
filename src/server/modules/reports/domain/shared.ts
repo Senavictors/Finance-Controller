@@ -1,4 +1,6 @@
 /** Regras comuns aos relatórios de caixa, consumo e juros. */
+import { inferNonSpendingKind } from '@/server/modules/imports/domain/file/classify'
+
 import type { ReportTxn } from './types'
 
 /** Tag que marca estornos importados (ver `imports`): abatem o gasto da categoria. */
@@ -14,12 +16,23 @@ export const isWithin = (date: Date, range: { from: string; to: string }) => {
 export const isSettled = (txn: ReportTxn) => txn.status === 'CLEARED' || txn.status === 'RECONCILED'
 
 /**
+ * Crédito no cartão que é pagamento de fatura gravado fora do par `CARD_PAYMENT` (lote importado
+ * como entrada ou estorno): não é renda nem abate gasto.
+ */
+export const isCardPaymentCredit = (txn: ReportTxn) =>
+  (txn.kind === 'INCOME' || txn.kind === 'ADJUSTMENT') &&
+  txn.account.type === 'CREDIT_CARD' &&
+  txn.amount > 0 &&
+  inferNonSpendingKind(txn.description, true) === 'CARD_PAYMENT'
+
+/**
  * Estorno: ajuste importado com a tag, ou crédito `INCOME` no cartão (estorno de compra feito pelo
- * módulo de cartões). Pagamento de fatura e transferência têm `kind` próprio e não entram.
+ * módulo de cartões). Pagamento de fatura e transferência não entram.
  */
 export const isRefund = (txn: ReportTxn) =>
-  (txn.kind === 'ADJUSTMENT' && txn.tags.includes(REFUND_TAG)) ||
-  (txn.kind === 'INCOME' && txn.account.type === 'CREDIT_CARD' && txn.amount > 0)
+  !isCardPaymentCredit(txn) &&
+  ((txn.kind === 'ADJUSTMENT' && txn.tags.includes(REFUND_TAG)) ||
+    (txn.kind === 'INCOME' && txn.account.type === 'CREDIT_CARD' && txn.amount > 0))
 
 /** Variação percentual com uma casa; null quando não há base de comparação. */
 export function deltaPct(current: number, previous: number): number | null {

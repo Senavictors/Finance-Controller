@@ -32,6 +32,8 @@ function setup() {
       categoryId: 'c1',
       reviewed: true,
       rule: null,
+      ruleCondition: null,
+      warning: 'sintetico-sem-regra',
     })),
     markReviewed: vi.fn(),
     snoozeReviewItem: vi.fn(async () => {
@@ -56,6 +58,14 @@ describe('tools de revisão', () => {
       total: 1,
       adiados: 1,
       itens: [{ id: 'sintetico-txn', valor: -15, motivos: ['SEM_CATEGORIA'] }],
+    })
+  })
+
+  it('informa por que a regra não foi criada', async () => {
+    const { run } = setup()
+    expect(await run('revisar_lancamento', { id: item.id, category: 'mercado' })).toMatchObject({
+      regra: null,
+      aviso: 'sintetico-sem-regra',
     })
   })
 

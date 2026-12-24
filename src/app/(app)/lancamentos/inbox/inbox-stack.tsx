@@ -46,7 +46,9 @@ function useDeferredReview() {
     const controller = createDeferredDelete({
       async send(id) {
         const result = await actions.get(id)!()
-        return result.ok ? { ok: true } : { ok: false, error: result.error }
+        if (!result.ok) return { ok: false, error: result.error }
+        if (result.warning) toast({ tone: 'warning', message: result.warning })
+        return { ok: true }
       },
       onCommit: (id) => {
         const toastId = toasts.get(id)

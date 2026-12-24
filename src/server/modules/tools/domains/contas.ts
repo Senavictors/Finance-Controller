@@ -417,6 +417,8 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
           categoryId,
           status: args.status,
           notes: args.notes,
+          // Sem categoria espera na fila de revisão, como os importados.
+          review: categoryId ? 'REVIEWED' : 'NEEDS_REVIEW',
         },
         args.clientRequestId,
       )

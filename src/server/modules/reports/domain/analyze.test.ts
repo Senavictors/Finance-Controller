@@ -49,6 +49,28 @@ describe('monthsBetween', () => {
 })
 
 describe('analyze', () => {
+  it('pagamento de fatura não abate gasto nem vira renda; o estorno abate', () => {
+    const card = { id: 'acc-2', name: 'Cartão Teste', type: 'CREDIT_CARD' }
+    const report = analyze(
+      [
+        txn({ date: '2030-01-10', amount: -30000, account: card }),
+        txn({ date: '2030-01-11', amount: 5000, account: card }),
+        txn({ date: '2030-01-20', amount: 30000, account: card, kind: 'CARD_PAYMENT' }),
+        txn({ date: '2030-01-21', amount: 7000, account: card, description: 'Pagamento recebido' }),
+        txn({
+          date: '2030-01-22',
+          amount: 8000,
+          account: card,
+          kind: 'ADJUSTMENT',
+          tags: ['estorno'],
+          description: 'Pagamento efetuado',
+        }),
+      ],
+      period,
+    )
+    expect(report.totals).toMatchObject({ income: 0, expense: 25000, refunds: 5000 })
+  })
+
   it('soma entradas e gastos, abate estornos e ignora o que não é orçamento', () => {
     const report = analyze(
       [

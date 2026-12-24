@@ -48,6 +48,9 @@ export async function addContribution(
     await deps.goals.lock(userId, goalId, uow.tx)
     const goal = await requireGoal(deps, userId, goalId, uow.tx)
     const next = applyContribution(goal, input.amountCents)
+    // Montada antes de qualquer escrita: se falhar, nada foi gravado e repetir é seguro. Depois do
+    // commit, uma falha liberaria a chave de idempotência e duplicaria o aporte.
+    const view = await toGoalView(deps, { ...goal, ...next })
 
     let transfer: AddContributionResult['transfer'] = null
     let warnings: LedgerWarning[] = []
@@ -83,13 +86,9 @@ export async function addContribution(
       warnings = created.warnings
     }
 
-    const record = await deps.goals.update(userId, goalId, next, uow.tx)
-    return { record: record!, transfer, warnings }
+    await deps.goals.update(userId, goalId, next, uow.tx)
+    return { goal: view, transfer, warnings }
   })
 
-  return {
-    goal: await toGoalView(deps, result.record),
-    transfer: result.transfer,
-    warnings: result.warnings,
-  }
+  return result
 }

@@ -164,6 +164,26 @@ describe('aportes', () => {
     expectCacheMatchesLedger(env.ledger.repo)
   })
 
+  it('falha ao montar a resposta não deixa aporte gravado (repetir não duplica)', async () => {
+    const { deps, goals } = makeGoalsEnv()
+    const goal = await createGoal(
+      USER,
+      { kind: 'PRIORITY', name: 'sintetico-meta', targetCents: 10_000 },
+      deps,
+    )
+    let calls = 0
+    const clock = () => {
+      if (++calls > 1) throw new Error('sintetico-visao')
+      return deps.clock()
+    }
+    await expect(
+      addContribution(USER, goal.id, { amountCents: 500 }, { ...deps, clock }),
+    ).rejects.toThrow('sintetico-visao')
+    const retried = await addContribution(USER, goal.id, { amountCents: 500 }, deps)
+    expect(retried.goal.savedCents).toBe(500)
+    expect(goals).toBeDefined()
+  })
+
   it('falha na transferência não altera a meta', async () => {
     const env = setup()
     const goal = await env.create({ accountId: 'acc-sav' })

@@ -47,6 +47,10 @@ export const needsCategory = (txn: Pick<LedgerTxn, 'kind' | 'categoryId'>) =>
 /** Categorias de receita para entradas, de despesa para o resto. */
 export const categoryTypeFor = (kind: string) => (kind === 'INCOME' ? 'INCOME' : 'EXPENSE')
 
+/** Ajuste criado pela conferência de saldo: não é gasto nem renda, não há o que revisar. */
+export const isBalanceAdjustment = (txn: { kind: string; occurrenceKey: string | null }) =>
+  txn.kind === 'ADJUSTMENT' && (txn.occurrenceKey?.startsWith('reconciliation:') ?? false)
+
 export const DUPLICATE_DAY_WINDOW = 1
 const DAY_MS = 86_400_000
 

@@ -122,6 +122,14 @@ describe('CONTAS_TOOLS', () => {
     )
   })
 
+  it('sem categoria entra na fila de revisão; com categoria não', async () => {
+    const deps = setup()
+    await call(deps, 'criar_lancamento', { ...expense, category: undefined })
+    await call(deps, 'criar_lancamento', expense)
+    const inputs = (deps.createTransaction.mock.calls as unknown[][]).map((c) => c[1])
+    expect(inputs).toMatchObject([{ review: 'NEEDS_REVIEW' }, { review: 'REVIEWED' }])
+  })
+
   it('recusa lançamento avulso em cartão', async () => {
     const deps = setup()
     await expect(

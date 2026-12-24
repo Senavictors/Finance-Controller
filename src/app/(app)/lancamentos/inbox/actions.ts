@@ -9,7 +9,7 @@ import { ReviewError } from '@/server/modules/review'
 import { getReviewService } from '@/server/modules/review/service'
 import { RuleError } from '@/server/modules/rules'
 
-export type ReviewActionResult = { ok: true } | { ok: false; error: string }
+export type ReviewActionResult = { ok: true; warning?: string } | { ok: false; error: string }
 
 const id = z.string().min(1).max(64)
 const resolveSchema = z.object({
@@ -23,9 +23,9 @@ async function run(fn: (userId: string) => Promise<unknown>): Promise<ReviewActi
   const session = await validateSession()
   if (!session) return { ok: false, error: 'Sua sessão expirou. Entre de novo.' }
   try {
-    await fn(session.userId)
+    const value = (await fn(session.userId)) as { warning?: string | null }
     revalidatePath('/lancamentos', 'layout')
-    return { ok: true }
+    return value.warning ? { ok: true, warning: value.warning } : { ok: true }
   } catch (error) {
     if (
       error instanceof ReviewError ||

@@ -88,6 +88,66 @@ describe('fila de revisão', () => {
     expect(env.repo.txns.get(second.id)!.categorySource).toBe('RULE')
   })
 
+  it('Pix genérico vira regra pela contraparte, não por "transferencia enviada"', async () => {
+    const { service, add, rules } = await setup()
+    const pix = await add('Transferência enviada pelo Pix - PESSOA SINTETICA - BANCO FICTICIO')
+    const result = await service.resolveReviewItem(USER, {
+      id: pix.id,
+      categoryId: 'c-food',
+      alwaysForMerchant: true,
+    })
+    expect(result).toMatchObject({
+      rule: 'CREATED',
+      ruleCondition: 'descrição contém "PESSOA SINTETICA"',
+    })
+    expect((await rules.listRules(USER))[0]!.conditions).toEqual({
+      field: 'rawDescription',
+      op: 'contains',
+      value: 'PESSOA SINTETICA',
+    })
+    await add('Transferência enviada pelo Pix - OUTRA CONTRAPARTE - BANCO FICTICIO')
+    expect((await service.listReviewQueue(USER)).items[0]!.suggestions).toEqual([])
+  })
+
+  it('sem parte específica não cria regra e avisa', async () => {
+    const { service, add, rules, env } = await setup()
+    const pix = await add('Transferência enviada pelo Pix')
+    const result = await service.resolveReviewItem(USER, {
+      id: pix.id,
+      categoryId: 'c-food',
+      alwaysForMerchant: true,
+    })
+    expect(result.rule).toBeNull()
+    expect(result.warning).toContain('genérica demais')
+    expect(await rules.listRules(USER)).toEqual([])
+    expect(env.repo.txns.get(pix.id)!.categoryId).toBe('c-food')
+  })
+
+  it('falha ao salvar a regra mantém o item na fila', async () => {
+    const { service, add, rules, env } = await setup()
+    const txn = await add('sintetico feira')
+    vi.spyOn(rules, 'createRule').mockRejectedValueOnce(new Error('sintetico-falha'))
+    await expect(
+      service.resolveReviewItem(USER, {
+        id: txn.id,
+        categoryId: 'c-food',
+        alwaysForMerchant: true,
+      }),
+    ).rejects.toThrow('sintetico-falha')
+    expect(env.repo.txns.get(txn.id)).toMatchObject({ review: 'NEEDS_REVIEW', categoryId: null })
+  })
+
+  it('ajuste de conferência de saldo fica fora da fila', async () => {
+    const { service, add } = await setup()
+    await add('Ajuste de conciliação', {
+      kind: 'ADJUSTMENT',
+      amount: -100,
+      occurrenceKey: 'reconciliation:acc-a:2026-10-01',
+    })
+    expect(await service.pendingCount(USER)).toBe(0)
+    expect((await service.listReviewQueue(USER)).items).toEqual([])
+  })
+
   it('recusa sem categoria, de outro tipo ou de outro usuário', async () => {
     const { service, add } = await setup()
     const txn = await add('sintetico loja')

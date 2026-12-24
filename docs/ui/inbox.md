@@ -9,10 +9,10 @@ ultima-revisao: FC2-F4-05 2026-12-24
 `/lancamentos/inbox` (segmentos "Todos | Inbox N"). O caminho principal é o conector; a tela complementa.
 
 ## Fila
-Entram lançamentos `NEEDS_REVIEW` não previstos e não adiados. Motivos: sem categoria, pode ser um previsto, pode ser transferência ou pagamento de fatura, possível duplicado (mesma conta, valor e estabelecimento, até 1 dia), a confirmar. Ordem: match pendente, data, valor. Até 2 sugestões explicadas: regra, depois memória do estabelecimento.
+Entram lançamentos `NEEDS_REVIEW` não previstos e não adiados. O ajuste da conferência de saldo não entra. Lançamento criado por `criar_lancamento` sem categoria entra. Motivos: sem categoria, pode ser um previsto, pode ser transferência ou pagamento de fatura, possível duplicado (mesma conta, valor e estabelecimento, até 1 dia), a confirmar. Ordem: match pendente, data, valor. Até 2 sugestões explicadas: regra, depois memória do estabelecimento.
 
 ## Ações
-- Tela: Aceitar sugestão (ou Confirmar), Escolher categoria (com "sempre usar neste estabelecimento", que cria ou atualiza uma regra do dono), Adiar até amanhã. O envio espera 6 s, com Desfazer. Teclado: `X`, `E`, `Z`.
+- Tela: Aceitar sugestão (ou Confirmar), Escolher categoria (com "sempre usar neste estabelecimento", que cria ou atualiza uma regra do dono; em Pix, TED e boleto a regra usa a contraparte na descrição, e sem parte específica nenhuma regra é criada e a tela avisa), Adiar até amanhã. O envio espera 6 s, com Desfazer. Teclado: `X`, `E`, `Z`.
 - Conector: `listar_para_revisao`, `resumo_da_revisao`, `revisar_lancamento`, `revisar_em_lote`, `adiar_revisao`.
 
 ## Escrita no ledger
