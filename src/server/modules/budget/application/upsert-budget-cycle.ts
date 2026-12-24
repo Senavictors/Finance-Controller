@@ -1,5 +1,6 @@
 import { BudgetError } from '../domain/errors'
 import { MAX_BUDGET_CENTS } from '../domain/types'
+import { ensureCycle } from './cycle-inheritance'
 import { getBudgetCycle, type BudgetCycleView } from './get-budget-cycle'
 import type { BudgetDeps } from './ports'
 import { resolveCurrentCycle } from './shared'
@@ -32,6 +33,8 @@ export async function upsertBudgetCycle(
     if (value !== undefined && value !== null) assertBudgetCents(value, field)
   }
   const { cycle, settings } = await resolveCurrentCycle(userId, today, deps)
+  // Ciclo novo nasce copiado do anterior; o que veio na entrada prevalece.
+  await ensureCycle(userId, cycle, settings, deps)
   await deps.repo.upsertCycle(
     userId,
     { startDate: cycle.start, endDate: cycle.end, ...values },

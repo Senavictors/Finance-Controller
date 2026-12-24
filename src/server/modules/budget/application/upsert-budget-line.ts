@@ -1,5 +1,11 @@
 import { BudgetError } from '../domain/errors'
 import type { BudgetBucket } from '../domain/types'
+import {
+  ensureCycle,
+  inheritedSource,
+  isInheritedLineId,
+  materializeTwin,
+} from './cycle-inheritance'
 import { toLineView, type BudgetLineView } from './get-budget-cycle'
 import type { BudgetDeps, BudgetLineData, BudgetLineRecord } from './ports'
 import { resolveCurrentCycle } from './shared'
@@ -62,6 +68,21 @@ export async function upsertBudgetLine(
   input: UpsertBudgetLineInput,
   deps: BudgetDeps,
 ): Promise<BudgetLineView> {
+  if (input.id !== undefined && isInheritedLineId(input.id)) {
+    // Linha herdada: grava o ciclo corrente (cópia) e edita a cópia, nunca o histórico.
+    const { cycle, settings } = await resolveCurrentCycle(userId, input.today, deps)
+    const source = await inheritedSource(userId, cycle.start, input.id, deps)
+    if (!source) throw lineNotFound()
+    const data = mergeLine(input, source)
+    if (data.categoryId !== null && data.categoryId !== source.categoryId) {
+      await assertCategory(deps, userId, data.categoryId, source.cycleId, source.id)
+    }
+    const twin = await materializeTwin(userId, cycle, settings, source, deps)
+    const updated = twin && (await deps.repo.updateLine(userId, twin.id, data))
+    if (!updated) throw lineNotFound()
+    return toLineView(updated)
+  }
+
   if (input.id !== undefined) {
     const current = await deps.repo.findLine(userId, input.id)
     if (!current) throw lineNotFound()
@@ -78,17 +99,11 @@ export async function upsertBudgetLine(
   const data = mergeLine(input, null)
   const { cycle, settings } = await resolveCurrentCycle(userId, input.today, deps)
   const stored = await deps.repo.findCycle(userId, cycle.start)
+  // Ciclo virtual: a unicidade de categoria vale contra as linhas que serão herdadas.
+  const source = stored ?? (await deps.repo.findLatestCycleBefore(userId, cycle.start))
   if (data.categoryId !== null) {
-    await assertCategory(deps, userId, data.categoryId, stored?.cycle.id ?? null, undefined)
+    await assertCategory(deps, userId, data.categoryId, source?.cycle.id ?? null, undefined)
   }
-  const cycleId =
-    stored?.cycle.id ??
-    (
-      await deps.repo.upsertCycle(
-        userId,
-        { startDate: cycle.start, endDate: cycle.end },
-        { flexCents: 0, cushionCents: settings.cushionCents },
-      )
-    ).id
+  const cycleId = stored?.cycle.id ?? (await ensureCycle(userId, cycle, settings, deps)).cycle.id
   return toLineView(await deps.repo.insertLine(userId, cycleId, data))
 }

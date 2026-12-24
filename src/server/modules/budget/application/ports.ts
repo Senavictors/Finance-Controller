@@ -63,6 +63,20 @@ export interface BudgetRepository {
     data: CycleWrite,
     defaults: { flexCents: number; cushionCents: number },
   ): Promise<BudgetCycleRecord>
+  /** Ciclo mais recente do usuário com início ANTES de `startDate` (herança do orçamento). */
+  findLatestCycleBefore(
+    userId: string,
+    startDate: string,
+  ): Promise<{ cycle: BudgetCycleRecord; lines: BudgetLineRecord[] } | null>
+  /**
+   * Cria o ciclo já com as linhas, de forma atômica. Se o ciclo `(userId, startDate)` já existe
+   * (criação concorrente), não grava nada e devolve o existente.
+   */
+  createCycleWithLines(
+    userId: string,
+    data: Required<CycleWrite>,
+    lines: readonly BudgetLineData[],
+  ): Promise<{ cycle: BudgetCycleRecord; lines: BudgetLineRecord[] }>
   findLine(userId: string, lineId: string): Promise<BudgetLineRecord | null>
   listLines(userId: string, cycleId: string): Promise<BudgetLineRecord[]>
   insertLine(userId: string, cycleId: string, data: BudgetLineData): Promise<BudgetLineRecord>

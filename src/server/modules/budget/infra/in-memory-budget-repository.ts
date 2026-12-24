@@ -12,8 +12,17 @@ export interface InMemoryBudgetStore {
   cycles: BudgetCycleRecord[]
   lines: BudgetLineRecord[]
   categories: Array<BudgetCategory & { userId: string }>
-  /** `isCardInstallment`: parcela de compra em conta CREDIT_CARD. */
-  transactions: Array<BudgetLedgerRow & { userId: string; isCardInstallment?: boolean }>
+  transactions: Array<BudgetLedgerRow & { userId: string } & ReadFilterFlags>
+}
+
+/** Colunas que o Prisma só usa para filtrar e não fazem parte da linha lida. */
+interface ReadFilterFlags {
+  /** Parcela de compra em conta CREDIT_CARD. */
+  isCardInstallment?: boolean
+  /** Ocorrência de série recorrente. */
+  seriesId?: string | null
+  /** Estorno: `seriesId` do lançamento original. */
+  refundOfSeriesId?: string | null
 }
 
 function withoutOwner<T extends { userId: string }>(item: T): Omit<T, 'userId'> {
@@ -73,6 +82,24 @@ export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore
       }
       return { ...cycle }
     },
+    async findLatestCycleBefore(userId, startDate) {
+      const cycle = store.cycles
+        .filter((c) => c.userId === userId && c.startDate < startDate)
+        .sort((a, b) => b.startDate.localeCompare(a.startDate))[0]
+      return cycle ? { cycle: { ...cycle }, lines: linesOf(userId, cycle.id) } : null
+    },
+    async createCycleWithLines(userId, data, lines) {
+      let cycle = store.cycles.find((c) => c.userId === userId && c.startDate === data.startDate)
+      if (!cycle) {
+        const created = { id: nextId('cycle'), userId, ...data }
+        store.cycles.push(created)
+        store.lines.push(
+          ...lines.map((line) => ({ id: nextId('line'), cycleId: created.id, ...line })),
+        )
+        cycle = created
+      }
+      return { cycle: { ...cycle }, lines: linesOf(userId, cycle.id) }
+    },
     async findLine(userId, lineId) {
       const line = ownedLine(userId, lineId)
       return line ? { ...line } : null
@@ -111,11 +138,15 @@ export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore
             (row.status !== 'PLANNED' || isDueInstallment(row)) &&
             row.date >= window.start &&
             row.date <= window.end &&
+            !row.seriesId &&
+            !row.refundOfSeriesId &&
             (row.kind === 'EXPENSE' || (row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE')),
         )
         .map((row) => {
-          const copy: BudgetLedgerRow & { isCardInstallment?: boolean } = withoutOwner(row)
+          const copy: BudgetLedgerRow & ReadFilterFlags = withoutOwner(row)
           delete copy.isCardInstallment
+          delete copy.seriesId
+          delete copy.refundOfSeriesId
           return isDueInstallment(row) ? { ...copy, status: 'PENDING' as const } : copy
         })
     },

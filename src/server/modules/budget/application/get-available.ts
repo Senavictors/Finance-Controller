@@ -23,7 +23,10 @@ export interface AvailableView extends AvailableResult {
   today: string
   nextIncomeDate: string | null
   budget: {
-    /** `true` enquanto o ciclo não foi definido: a engine recebe flex e gasto zerados. */
+    /**
+     * `true` enquanto o ciclo não foi gravado. Sem ciclo anterior para herdar, a engine recebe
+     * flex e gasto zerados.
+     */
     isVirtual: boolean
     mode: CycleMode
     flexCents: number
@@ -82,7 +85,9 @@ export async function getAvailable(
     })),
   })
 
-  const flexCents = flex.isVirtual ? 0 : flex.flexCents
+  // Ciclo virtual com herança vale como definido; só sem ciclo anterior o flex é zero.
+  const undefinedBudget = flex.isVirtual && flex.inheritedFrom === null
+  const flexCents = undefinedBudget ? 0 : flex.flexCents
   const result = computeAvailable({
     today,
     cycle: { start: flex.cycle.start, end: flex.cycle.end },
@@ -94,7 +99,7 @@ export async function getAvailable(
     })),
     items,
     flexCents,
-    spentFlexCents: flex.isVirtual ? 0 : flex.spentCents,
+    spentFlexCents: undefinedBudget ? 0 : flex.spentCents,
     cushionCents: flex.cushionCents,
   })
 

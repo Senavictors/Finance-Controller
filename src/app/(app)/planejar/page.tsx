@@ -1,20 +1,22 @@
 import type { Metadata } from 'next'
-import { Target } from 'lucide-react'
+import { redirect } from 'next/navigation'
 
-import { EmptyState } from '@/components/fc'
-import { ScreenHeader } from '@/components/shell'
+import { PlanningView } from '@/components/planejar/planning-view'
+import { calendarDayInZone, getPlan } from '@/server/modules/budget'
+import { getPlanDeps } from '@/server/modules/budget/infra/default-deps'
+import { validateSession } from '@/server/auth'
 
 export const metadata: Metadata = { title: 'Planejar' }
 
-export default function PlanejarPage() {
-  return (
-    <>
-      <ScreenHeader title="Planejar" />
-      <EmptyState
-        icon={<Target />}
-        title="Em breve"
-        description="Aqui você vai planejar a renda do ciclo, o orçamento, as dívidas e as metas."
-      />
-    </>
+/** Planejar (FC2-F3-05): Server Component fino sobre o use-case `getPlan`. */
+export default async function PlanejarPage() {
+  const session = await validateSession()
+  if (!session) redirect('/login')
+
+  const plan = await getPlan(
+    session.userId,
+    { today: calendarDayInZone(new Date()) },
+    getPlanDeps(),
   )
+  return <PlanningView plan={plan} />
 }

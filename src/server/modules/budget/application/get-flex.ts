@@ -15,6 +15,7 @@ export interface FlexView extends FlexResult {
   cycle: ResolvedCycle
   mode: CycleMode
   isVirtual: boolean
+  inheritedFrom: string | null
   cushionCents: number
   fixedPlannedCents: number
   nonMonthlyProvisionCents: number
@@ -64,6 +65,7 @@ export async function getFlex(
     cycle: budget.cycle,
     mode: budget.mode,
     isVirtual: budget.isVirtual,
+    inheritedFrom: budget.inheritedFrom,
     cushionCents: budget.cushionCents,
     fixedPlannedCents: budget.totals.fixedCents,
     nonMonthlyProvisionCents: budget.totals.nonMonthlyProvisionCents,

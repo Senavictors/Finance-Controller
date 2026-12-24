@@ -1,7 +1,7 @@
 ---
 id: FC2-F3-05
 title: Tela Planejar (renda do ciclo, alocação, dívidas, Flex, custo de vida, metas)
-status: active
+status: completed
 type: feature
 phase: F3
 wave: 2
@@ -104,16 +104,16 @@ Cards por tipo (Reserva, Prioridade em ordem, Desejo, Quitação) com barra de p
 
 ## Critérios de aceitação
 - [ ] CA-01: `/planejar` renderiza em 390x844 sem rolagem horizontal, com controle segmentado de 4 seções e TabBar fixa com "Planejar" ativa.
-- [ ] CA-02: "Renda do ciclo" mostra base, dias presenciais × adicional e total conforme a regra de F1-06; "DAS" e teto anual aparecem.
-- [ ] CA-03: a barra de alocação soma 100% da renda sem excesso e mostra "falta R$ X" com o trecho em `--fc-out` quando há excesso (casos de teste abaixo).
-- [ ] CA-04: dívidas ordenadas por taxa decrescente com custo mensal e data de quitação.
-- [ ] CA-05: o Flex mostra a barra geral e as barras por categoria com o marcador do dia na posição correta.
-- [ ] CA-06: "Quanto custa a sua vida" mostra custo mensal, por dia e meses cobertos pela reserva.
+- [x] CA-02: "Renda do ciclo" mostra base, dias presenciais × adicional e total conforme a regra de F1-06; "DAS" e teto anual aparecem.
+- [x] CA-03: a barra de alocação soma 100% da renda sem excesso e mostra "falta R$ X" com o trecho em `--fc-out` quando há excesso (casos de teste abaixo).
+- [x] CA-04: dívidas ordenadas por taxa decrescente com custo mensal e data de quitação.
+- [x] CA-05: o Flex mostra a barra geral e as barras por categoria com o marcador do dia na posição correta.
+- [x] CA-06: "Quanto custa a sua vida" mostra custo mensal, por dia e meses cobertos pela reserva.
 - [ ] CA-07: criar/editar uma recorrência pela sheet gera a série (RRULE correto, inclusive "último dia") e as PLANNED aparecem após `materializeSeries`.
 - [ ] CA-08: criar meta, aportar e ver o progresso; converter um desejo em compra.
 - [ ] CA-09: editar o valor do Flex persiste e atualiza barras e a tela Hoje.
 - [ ] CA-10: nenhuma cor literal nos arquivos novos; contraste de texto verificado (4,5:1).
-- [ ] CA-11: `npm run lint`, `npm test`, `npx next build` passam.
+- [x] CA-11: `npm run lint`, `npm test`, `npx next build` passam.
 
 ## Impacto técnico
 ### Backend
@@ -161,13 +161,51 @@ Edge cases: renda ainda não configurada (CTA para configurar em Mais); nenhuma 
 
 ## Registro de execução
 ### Alterações realizadas
+- Funções puras `computeAllocation`, `computeLivingCost` e posição do marcador, com os casos numéricos da task.
+- `getPlan` + `getPlanDeps()`: DTO `PlanView` composto das APIs públicas; fonte que falha vira estado vazio e entra em `unavailable`.
+- Herança do orçamento: ciclo virtual mostra flex, colchão e linhas do anterior; a primeira escrita copia tudo de forma atômica; editar/remover linha herdada não altera o histórico.
+- Tela `/planejar` com as seis seções, `loading.tsx`, editar flex, nova recorrência, desativar série, criar meta e aportar (toast com Desfazer).
+
 ### Arquivos principais
+- `src/server/modules/budget/application/{get-plan,cycle-inheritance}.ts`, `domain/{allocation,living-cost}.ts`, `infra/default-deps.ts`
+- `src/app/(app)/planejar/` e `src/components/planejar/`
+- `docs/ui/planejar.md`, `docs/domain/flex.md`, `docs/domain/disponivel.md`, `docs/ui/README.md`
+
 ### Decisões
+- Parcelas na sugestão e na alocação: só empréstimos (parcela de cartão já consome o flex). Atrasadas de ciclos anteriores entram na alocação, não no custo de vida.
+- Fixas = séries `BILL`/`SUBSCRIPTION` sem `loanId`; linhas `FIXED` do orçamento não são somadas.
+- Custo de vida: com menos de 3 ciclos de histórico usa o ciclo atual projetado; sem gasto no ciclo, a média disponível.
+- Percentuais por maiores restos, para somar 100,0.
+- `getAvailable` passa a usar o flex herdado (Hoje e Planejar mostram o mesmo número); só zera sem nada a herdar.
+- Linhas herdadas têm id `inherited:<id>`; `removeBudgetLine` ganhou `today?` e a rota `DELETE /api/budget/lines/[id]` passa o dia.
+
 ### Divergências
+- Orientação do orquestrador no lugar da task: uma coluna em ordem fixa, sem controle segmentado; componentes em `src/components/planejar/` (`components/fc` intocado).
+- `Columns` de `components/insights` é um gráfico de colunas, não um layout: as duas colunas usam grid `lg:grid-cols-2`, como em `mais/analise`.
+- `shell-ssr.test.ts`: além de remover as duas linhas, foi preciso um `// prettier-ignore` para o `format:check` passar sem reformatar o bloco.
+- Mutações chamam as rotas existentes (`fetch`), não Server Actions.
+
 ### Pendências
+- **Possível contagem em dobro (engine):** pagamento de série `BILL`/`SUBSCRIPTION` cuja categoria não tem linha `FIXED` conta no gasto flex e também é subtraído como fixa (alocação, sugestão e custo de vida). Decidir se a série define o balde da categoria.
+- Séries `TAX` (fora o DAS do perfil MEI) não entram na alocação.
+- Dívida quitada no próprio ciclo some de `listDebts` e sua parcela paga não entra na alocação.
+- Editar/arquivar meta, reordenar, converter desejo, retirada/transferência; editar linhas e watchlists; editar série e faixa de valor; detalhe de dívida; busca em séries; modo privacidade; rota `/api/plan`.
+- Sem conferência visual (390x844, desktop, contraste) nem teste de interação das sheets; métodos novos do repositório Prisma sem teste contra banco.
 
 ## Validação
-Comandos e resultados.
+- `npx vitest run`: 137 arquivos passaram, 11 pulados; 2009 testes passaram, 104 pulados (depois, só `shell-ssr.test.ts` mudou; componentes e guards reexecutados: 266 passaram).
+- `npx tsc --noEmit`, `npm run lint`, `npm run guard:data`, `npx next build`: sem erros (`/planejar` dinâmica).
+- `prettier --check --end-of-line auto` nos arquivos alterados: ok.
+- CA parciais: CA-01 (sem segmentado; viewport não conferida), CA-07 (cria; não edita), CA-08 (sem conversão de desejo), CA-09 (persiste; Hoje não conferida), CA-10 (guard de cor ok; contraste não medido). CA-02 a CA-06 conferidos por teste SSR/unitário, não em aparelho.
+
+### Parecer do qa-revisor (2026-12-24): APROVADO
+
+- Sem achado bloqueante. CA-02 a CA-06 e CA-11 atendidos. CA-01, CA-07, CA-08, CA-09 e CA-10 parciais, aceitos por decisão do orquestrador (layout sem segmentado; mutações secundárias como pendência; viewport, desktop e contraste ainda sem conferência em aparelho; a tela Hoje ainda não mostra o flex).
+- Corrigido na revisão: ocorrência de série recorrente (e o estorno dela) sai do gasto flex, nos repositórios Prisma e em memória (`docs/domain/flex.md`). Isso encerra a primeira pendência do registro de execução para `BILL`/`SUBSCRIPTION`.
+- Testes novos: filtro por série, métodos Prisma de herança, mesmo flex herdado em Disponível e Flex, corpo da recorrência contra o schema da rota.
+- Importante, para uma próxima task: pagamento de parcela de empréstimo e de DAS não tem `seriesId`; sem linha `FIXED` na categoria, conta no flex e também é subtraído como parcela ou DAS.
+- Menor: série `TAX` não entra no flex nem na alocação; duas primeiras escritas simultâneas do ciclo podem falhar no `upsert` com linhas aninhadas; `aria-label` em `GlassCard` sem `role`; com `GOALS` indisponível o custo de vida mostra reserva de 0,0 meses (há aviso no topo).
+- Após a correção: `npx vitest run` 137 arquivos e 2013 testes (11 arquivos e 104 testes pulados); `tsc`, `lint`, `guard:data` (195), `next build` e `prettier --check` dos arquivos da entrega sem erros.
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.

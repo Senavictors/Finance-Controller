@@ -88,6 +88,35 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
 
     findLine,
 
+    async findLatestCycleBefore(userId, startDate) {
+      const row = await db.budgetCycle.findFirst({
+        where: { userId, startDate: { lt: toDate(startDate) } },
+        orderBy: { startDate: 'desc' },
+        include: { lines: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+      })
+      return row ? { cycle: toCycle(row), lines: row.lines.map(toLine) } : null
+    },
+
+    async createCycleWithLines(userId, data, lines) {
+      const startDate = toDate(data.startDate)
+      // `upsert` com `update` vazio: cria com as linhas ou devolve o que outra requisição criou.
+      const row = await db.budgetCycle.upsert({
+        where: { userId_startDate: { userId, startDate } },
+        create: {
+          userId,
+          startDate,
+          endDate: toDate(data.endDate),
+          flexAmount: data.flexCents,
+          cushion: data.cushionCents,
+          expectedIncome: data.expectedIncomeCents,
+          lines: { create: lines.map((line) => ({ ...line })) },
+        },
+        update: {},
+        include: { lines: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+      })
+      return { cycle: toCycle(row), lines: row.lines.map(toLine) }
+    },
+
     async listLines(userId, cycleId) {
       const rows = await db.budgetLine.findMany({
         where: { cycleId, cycle: { userId } },
@@ -154,8 +183,13 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
                 },
               ],
             },
+            // Ocorrência de série recorrente (e o estorno dela) já é compromisso fixo: se também
+            // contasse no flex, seria descontada duas vezes.
             {
-              OR: [{ kind: 'EXPENSE' }, { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE' } } }],
+              OR: [
+                { kind: 'EXPENSE', seriesId: null },
+                { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
+              ],
             },
           ],
         },

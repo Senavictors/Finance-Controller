@@ -1,7 +1,15 @@
 import { prisma } from '@/server/db'
-import { listPendingDebtObligations } from '@/server/modules/debts'
+import { getAccountsService } from '@/server/modules/accounts/service'
+import { listCategoryTree } from '@/server/modules/categories'
+import { prismaCategoryRepository } from '@/server/modules/categories/infra/default-repository'
+import { getDebtDetail, listDebts, listPendingDebtObligations } from '@/server/modules/debts'
 import { getDebtsDeps } from '@/server/modules/debts/infra/default-deps'
+import { listGoals } from '@/server/modules/goals'
+import { getGoalsDeps } from '@/server/modules/goals/infra/default-deps'
 import { getIncomeService } from '@/server/modules/income/infra/income-service'
+import { listOutstanding, listSeries } from '@/server/modules/recurring'
+import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
+import type { PlanDeps } from '../application/get-plan'
 import type { AvailableDeps, BudgetDeps } from '../application/ports'
 import { createPrismaAvailableReader } from './available-repository'
 import { createPrismaBudgetRepository } from './budget-repository'
@@ -28,4 +36,28 @@ export function getAvailableDeps(): AvailableDeps {
       listPendingDebtObligations(userId, options, getDebtsDeps()),
   }
   return availableDeps
+}
+
+let planDeps: PlanDeps | undefined
+
+/** Dependências da tela Planejar (`getPlan`): leituras pela API pública de cada módulo. */
+export function getPlanDeps(): PlanDeps {
+  planDeps ??= {
+    budget: getBudgetDeps(),
+    income: getIncomeService(),
+    listSeries: (userId, today) =>
+      listSeries(userId, { today, activeOnly: true }, getRecurringDeps()),
+    listOutstanding: (userId, today) => listOutstanding(userId, today, getRecurringDeps()),
+    listDebts: (userId, now) => listDebts(userId, { now }, getDebtsDeps()),
+    listDebtInstallments: async (userId, loanId, now) =>
+      (await getDebtDetail(userId, loanId, { now }, getDebtsDeps())).installments,
+    listGoals: async (userId, now) => (await listGoals(userId, { now }, getGoalsDeps())).goals,
+    listAccounts: async (userId) =>
+      (await getAccountsService().listAccounts(userId, { includeArchived: true })).accounts,
+    listCategories: async (userId) =>
+      (await listCategoryTree(userId, {}, { categories: prismaCategoryRepository })).flatMap(
+        (node) => [node, ...node.children],
+      ),
+  }
+  return planDeps
 }

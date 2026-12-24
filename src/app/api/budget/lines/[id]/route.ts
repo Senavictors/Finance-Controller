@@ -17,9 +17,9 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 }
 
 export async function DELETE(_request: NextRequest, { params }: RouteContext) {
-  return budgetRoute(async ({ userId }) => {
+  return budgetRoute(async ({ userId, today }) => {
     const { id } = await params
-    await removeBudgetLine(userId, id, getBudgetDeps())
+    await removeBudgetLine(userId, id, getBudgetDeps(), today)
     return NextResponse.json({ deleted: true })
   })
 }

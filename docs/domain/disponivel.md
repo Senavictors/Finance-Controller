@@ -65,7 +65,7 @@ O ciclo é o do orçamento (`docs/domain/flex.md`): começa no `payDay` nominal.
 
 ## Orçamento flex
 
-Vem de `getFlex`. Sem ciclo gravado (`budget.isVirtual`), a engine recebe `flex = 0` e gasto `0`: `pace = null`, `livre = min(0, caixa − colchão)`. O gasto real segue em `budget.spentFlexCents`. O colchão das configurações continua valendo. Parcela de cartão `PLANNED` com data já alcançada conta como gasto mesmo antes do sync de status.
+Vem de `getFlex`. Sem ciclo gravado e sem ciclo anterior para herdar, a engine recebe `flex = 0` e gasto `0` (com herança, usa o flex herdado, ainda com `budget.isVirtual`): `pace = null`, `livre = min(0, caixa − colchão)`. O gasto real segue em `budget.spentFlexCents`. O colchão das configurações continua valendo. Parcela de cartão `PLANNED` com data já alcançada conta como gasto mesmo antes do sync de status.
 
 ## Cenários
 

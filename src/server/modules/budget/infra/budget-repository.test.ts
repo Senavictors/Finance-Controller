@@ -139,15 +139,53 @@ describe('repositório Prisma do orçamento', () => {
         cardInstallment: { isNot: null },
       },
     ])
+    // Ocorrência de série (e o estorno dela) é compromisso fixo, não gasto flex.
     expect(byKind.OR).toEqual([
-      { kind: 'EXPENSE' },
-      { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE' } } },
+      { kind: 'EXPENSE', seriesId: null },
+      { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
     ])
     await repo.listExpenseCategories(USER)
     expect(db.category.findMany.mock.calls[0]![0].where).toEqual({
       userId: USER,
       type: 'EXPENSE',
     })
+  })
+
+  it('herança: busca o ciclo anterior do usuário e cria com as linhas sem sobrescrever', async () => {
+    const { db, repo } = setup()
+    const findFirst = vi.fn().mockResolvedValue({ ...cycleRow, lines: [lineRow] })
+    Object.assign(db.budgetCycle, { findFirst })
+    db.budgetCycle.upsert.mockResolvedValue({ ...cycleRow, lines: [lineRow] })
+
+    expect((await repo.findLatestCycleBefore(USER, '2026-11-05'))?.lines).toEqual([line])
+    expect(findFirst.mock.calls[0]![0]).toMatchObject({
+      where: { userId: USER, startDate: { lt: noon('2026-11-05') } },
+      orderBy: { startDate: 'desc' },
+    })
+
+    const data = { bucket: 'FLEX' as const, categoryId: null, label: 'Linha', plannedCents: 1_000 }
+    await repo.createCycleWithLines(
+      USER,
+      {
+        startDate: '2026-11-05',
+        endDate: '2026-12-04',
+        flexCents: 90_000,
+        cushionCents: 100,
+        expectedIncomeCents: null,
+      },
+      [data],
+    )
+    const call = db.budgetCycle.upsert.mock.calls[0]![0]
+    expect(call.where).toEqual({
+      userId_startDate: { userId: USER, startDate: noon('2026-11-05') },
+    })
+    expect(call.create).toMatchObject({
+      userId: USER,
+      flexAmount: 90_000,
+      cushion: 100,
+      lines: { create: [data] },
+    })
+    expect(call.update).toEqual({})
   })
 
   it('cria a linha no ciclo conferido como do usuário', async () => {

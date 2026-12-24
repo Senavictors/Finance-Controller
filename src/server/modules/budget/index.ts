@@ -15,6 +15,22 @@ export {
 export { upsertBudgetCycle, type UpsertBudgetCycleInput } from './application/upsert-budget-cycle'
 export { upsertBudgetLine, type UpsertBudgetLineInput } from './application/upsert-budget-line'
 export { removeBudgetLine } from './application/remove-budget-line'
+export { INHERITED_LINE_PREFIX } from './application/cycle-inheritance'
+export {
+  getPlan,
+  type PlanAccount,
+  type PlanCategory,
+  type PlanDebt,
+  type PlanDeps,
+  type PlanFlex,
+  type PlanFlexCategory,
+  type PlanIncomeEvent,
+  type PlanIncomeReader,
+  type PlanSeries,
+  type PlanSource,
+  type PlanView,
+  type PlanWatch,
+} from './application/get-plan'
 export type { BudgetAssumption, BudgetAssumptionCode } from './application/shared'
 
 export {
@@ -50,6 +66,17 @@ export {
   type SqueezeResult,
 } from './domain/available'
 export { computeSqueeze } from './domain/squeeze'
+export {
+  computeAllocation,
+  type AllocationInput,
+  type AllocationKey,
+  type AllocationResult,
+} from './domain/allocation'
+export {
+  computeLivingCost,
+  type LivingCostInput,
+  type LivingCostResult,
+} from './domain/living-cost'
 export { buildCashSeries } from './domain/cash-series'
 export {
   buildDueItems,

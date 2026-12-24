@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/budget/ (domain, application, infra, http); task FC2-F3-03; ADR-021; ADR-022
-ultima-revisao: 2026-12-23
+ultima-revisao: 2026-12-24
 ---
 
 # Orçamento Flex: 3 baldes, ciclo e watchlists
@@ -35,6 +35,14 @@ Convenções das linhas (`BudgetLine`):
 
 Exemplo com `payDay = 5`: em 05/10/2026 o ciclo é 05/10 a 04/11 (`dayIndex = 1`); em 04/10/2026 é 05/09 a 04/10 (`daysRemaining = 1`).
 
+## Herança entre ciclos (FC2-F3-05)
+
+Enquanto o ciclo corrente não é gravado, `getBudgetCycle` e `getFlex` devolvem `isVirtual: true` com flex, colchão e linhas do ciclo anterior mais recente do usuário, `inheritedFrom` (início dele) e a premissa `CYCLE_INHERITED`. Sem ciclo anterior: flex 0, colchão das configurações, sem linhas e `CYCLE_NOT_CONFIGURED`.
+
+- A primeira escrita do ciclo (`upsertBudgetCycle` ou `upsertBudgetLine`) cria o ciclo copiando flex, colchão e linhas, de forma atômica; o valor informado prevalece. `expectedIncomeCents` não é copiado.
+- Linhas herdadas aparecem com id `inherited:<id>`. Editar ou remover uma delas grava o ciclo corrente e altera só a cópia; o ciclo anterior não muda.
+- A engine Disponível usa o flex herdado; só zera flex e gasto quando não há nada a herdar.
+
 ## Gasto flex
 
 Entra: lançamento `EXPENSE` não `PLANNED`, com `excludeFromBudget = false`, data dentro do ciclo, em categoria FLEX ou sem categoria (categoria apagada também conta como "Sem categoria").
@@ -42,6 +50,8 @@ Entra: lançamento `EXPENSE` não `PLANNED`, com `excludeFromBudget = false`, da
 Reduz: estorno, gravado no ledger como `INCOME` com `refundOfId` apontando para uma despesa. Conta na data do estorno (mesmo que a compra seja de um ciclo anterior) e é ignorado se a despesa original está excluída do orçamento. O desconto de antecipação de parcelas usa o mesmo vínculo.
 
 Não entra: `TRANSFER`, `CARD_PAYMENT`, `FEE`, `INTEREST`, `ADJUSTMENT`, entradas, `PLANNED` e categorias `FIXED`/`NON_MONTHLY`.
+
+Também não entra a despesa que é ocorrência de série recorrente (`seriesId` preenchido), nem o estorno dela, mesmo sem linha `FIXED` na categoria (FC2-F3-05): a conta já é compromisso fixo na alocação, na sugestão e no custo de vida. Pagamento de parcela de empréstimo e de DAS não tem `seriesId` e segue a regra da categoria.
 
 O ledger guarda valor assinado (saída negativa); `toFlexTx` converte para o contrato da engine (positivo = gasto). O orçamento só **lê** lançamentos.
 
@@ -71,6 +81,8 @@ Status por categoria:
 
 `capacidade = max(0, renda − fixas − parcelas − DAS − provisão − colchão − reserva)`.
 
+Sem desconto em dobro: `parcelas` são só as de **empréstimo**. Parcela de compra no cartão já consome o flex pela data de cada parcela e não é subtraída. `fixas` são as séries `BILL`/`SUBSCRIPTION` do ciclo (ver `docs/ui/planejar.md`).
+
 `suggestFlex` sem `recentFlexSpentCents` devolve a capacidade. Com o histórico dos ciclos fechados (ADR-022): `min(média dos 3 últimos, capacidade)`; histórico vazio: `min(30% da renda, capacidade)`. `explainFlexSuggestion` devolve também `basis`, `capacityCents`, `obligationsCents`, `shortfallCents` e `cyclesUsed`.
 
 Exemplo: renda 6.000,00, fixas 2.500,00, parcelas 800,00, DAS 80,00, provisão 150,00, colchão 200,00 e reserva 300,00 dão flex 1.970,00.
@@ -84,10 +96,11 @@ Na borda (rota, job, bot): `const deps = getBudgetDeps()` de `@/server/modules/b
 | `resolveCycle(today, { mode, payDay })` | janela e posição no ciclo (puro) |
 | `computeFlex(input)` | `FlexResult` (puro) |
 | `getFlex(userId, { today }, deps)` | `FlexResult` + `cycle`, `mode`, `isVirtual`, `cushionCents`, `fixedPlannedCents`, `nonMonthlyProvisionCents`, `categories` (nome e balde), `assumptions` |
-| `getBudgetCycle(userId, { today }, deps)` | ciclo (virtual se não gravado: flex 0, colchão das settings, sem linhas), linhas com `cyclePlannedCents`, totais, premissas |
+| `getBudgetCycle(userId, { today }, deps)` | ciclo (virtual se não gravado: herda o anterior ou flex 0 e colchão das settings), linhas com `cyclePlannedCents`, totais, premissas |
 | `upsertBudgetCycle(userId, { today, flexCents?, cushionCents?, expectedIncomeCents? }, deps)` | cria/atualiza o ciclo que contém `today`; campo omitido não muda |
 | `upsertBudgetLine(userId, { today, id?, bucket?, categoryId?, label?, plannedCents? }, deps)` | sem `id` cria no ciclo corrente (criando o ciclo); com `id` edita |
-| `removeBudgetLine(userId, lineId, deps)` | remove; linha de outro usuário = não encontrada |
+| `removeBudgetLine(userId, lineId, deps, today?)` | remove (`today` é exigido para linha herdada); linha de outro usuário = não encontrada |
+| `getPlan(userId, { today }, deps)` | `PlanView` da tela Planejar (deps: `getPlanDeps()`) |
 
 ## HTTP
 
@@ -109,6 +122,5 @@ Todas exigem sessão. Erros: `BUDGET_INVALID_INPUT` 400, `BUDGET_LINE_NOT_FOUND`
 
 ## Limites conhecidos
 
-- O ciclo novo nasce vazio: flex e linhas não são copiados do anterior.
 - Não há teto de 5 watchlists (ADR-022): toda linha FLEX com categoria e valor é vigiada.
 - O abatimento da reserva acumulada de `NON_MONTHLY` pelo gasto real não é calculado.

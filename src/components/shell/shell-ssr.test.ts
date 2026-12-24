@@ -10,7 +10,6 @@ vi.mock('next/navigation', () => ({
 
 import CartoesPage from '@/app/(app)/cartoes/page'
 import MaisPage from '@/app/(app)/mais/page'
-import PlanejarPage from '@/app/(app)/planejar/page'
 
 import { CaptureProvider } from './capture-provider'
 import { ScreenHeader } from './screen-header'
@@ -95,8 +94,8 @@ describe('ShellAura', () => {
 })
 
 describe('páginas (CA-01, RN-06)', () => {
+  // prettier-ignore
   it.each([
-    ['Planejar', PlanejarPage],
     ['Cartões', CartoesPage],
   ])('%s: ScreenHeader + empty state "Em breve", sem valores monetários', (title, Page) => {
     const html = render(createElement(Page))

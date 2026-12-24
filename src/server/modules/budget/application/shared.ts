@@ -1,7 +1,10 @@
 import { resolveCycle, type CycleMode, type ResolvedCycle } from '../domain/cycle'
 import type { BudgetDeps, BudgetSettings } from './ports'
 
-export type BudgetAssumptionCode = 'NO_INCOME_RULE_CALENDAR_FALLBACK' | 'CYCLE_NOT_CONFIGURED'
+export type BudgetAssumptionCode =
+  | 'NO_INCOME_RULE_CALENDAR_FALLBACK'
+  | 'CYCLE_NOT_CONFIGURED'
+  | 'CYCLE_INHERITED'
 
 export interface BudgetAssumption {
   code: BudgetAssumptionCode
@@ -16,6 +19,10 @@ export const ASSUMPTIONS: Record<BudgetAssumptionCode, BudgetAssumption> = {
   CYCLE_NOT_CONFIGURED: {
     code: 'CYCLE_NOT_CONFIGURED',
     message: 'O orçamento deste ciclo ainda não foi definido.',
+  },
+  CYCLE_INHERITED: {
+    code: 'CYCLE_INHERITED',
+    message: 'Flex, colchão e linhas herdados do ciclo anterior.',
   },
 }
 
