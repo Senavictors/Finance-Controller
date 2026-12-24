@@ -49,6 +49,8 @@ export function makeCardsEnv(options: { today?: string } = {}) {
     uuid: () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`,
   })
   const cardsRepo = new InMemoryCardsRepository()
+  cardsRepo.isStatementLinked = (statementId) =>
+    [...ledgerRepo.txns.values()].some((txn) => txn.statementId === statementId)
 
   const accounts: Array<Partial<CardAccountRow> & { id: string; userId: string }> = [
     { id: 'chk', userId: USER, type: 'CHECKING', overdraftLimit: 50_000 },

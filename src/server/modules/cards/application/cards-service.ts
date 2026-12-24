@@ -1,4 +1,5 @@
 import { advanceInstallments, type AdvanceInstallmentsInput } from './advance-installments'
+import { getCardOverview, type CardOverviewOptions } from './card-overview'
 import { createCardPurchase, type CreateCardPurchaseInput } from './create-card-purchase'
 import { deleteCardPurchase } from './delete-card-purchase'
 import {
@@ -7,6 +8,7 @@ import {
 } from './move-transaction-to-statement'
 import { payStatement, type PayStatementInput } from './pay-statement'
 import type { CardsContext, CardsDeps } from './ports'
+import { rebuildCardStatements, type RebuildCardStatementsInput } from './rebuild-card-statements'
 import {
   getCardSummary,
   getStatementDetail,
@@ -35,11 +37,15 @@ export function createCardsService(deps: CardsDeps) {
       deleteCardPurchase(deps, ctx, purchaseId),
     syncCardStatuses: (ctx: CardsContext, input?: SyncCardStatusesInput) =>
       syncCardStatuses(deps, ctx, input),
+    rebuildCardStatements: (ctx: CardsContext, input: RebuildCardStatementsInput) =>
+      rebuildCardStatements(deps, ctx, input),
     listStatements: (ctx: CardsContext, accountId: string, options?: ListStatementsOptions) =>
       listStatements(deps, ctx, accountId, options),
     getStatementDetail: (ctx: CardsContext, statementId: string) =>
       getStatementDetail(deps, ctx, statementId),
     getCardSummary: (ctx: CardsContext, accountId: string) => getCardSummary(deps, ctx, accountId),
+    getCardOverview: (ctx: CardsContext, accountId: string, options?: CardOverviewOptions) =>
+      getCardOverview(deps, ctx, accountId, options),
   }
 }
 

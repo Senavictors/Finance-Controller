@@ -9,7 +9,7 @@ import {
   type ListTransactionsInput,
 } from './get-position'
 import { openAccountBalance } from './open-account-balance'
-import type { LedgerContext, LedgerDeps } from './ports'
+import type { LedgerContext, LedgerDeps, TransactionOptions } from './ports'
 import { rebuildAccountBalance } from './rebuild-balance'
 import { setTransactionLinks, type SetTransactionLinksOptions } from './set-links'
 import { runInTransaction, type LedgerUnitOfWork } from './unit-of-work'
@@ -67,8 +67,11 @@ export function createLedgerService(deps: LedgerDeps) {
      * Unit of work: `fn` roda numa única transação com as operações do ledger e o handle
      * opaco (`uow.tx`) para outro módulo escrever na mesma transação. Ver `runInTransaction`.
      */
-    runInTransaction: <T>(ctx: LedgerContext, fn: (uow: LedgerUnitOfWork) => Promise<T>) =>
-      runInTransaction(deps, ctx, fn),
+    runInTransaction: <T>(
+      ctx: LedgerContext,
+      fn: (uow: LedgerUnitOfWork) => Promise<T>,
+      options?: TransactionOptions,
+    ) => runInTransaction(deps, ctx, fn, options),
   }
 }
 

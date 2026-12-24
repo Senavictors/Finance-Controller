@@ -1,7 +1,7 @@
 ---
 estado: planejado
 fonte: docs/product/especificacao-fc2.md
-ultima-revisao: bootstrap-init 2026-10-05
+ultima-revisao: 2026-12-24
 ---
 
 # Padrões de tela
@@ -69,6 +69,24 @@ Foco: para onde vai a renda do ciclo.
 ## Cartões
 
 Foco: a fatura e quando ela vence.
+
+### Implementado (FC2-F3-06, somente leitura)
+
+Estado desta seção: implementado (o `estado: planejado` do arquivo vale para as telas ainda não entregues). Sem verificação em navegador.
+
+`src/app/(app)/cartoes/` (Server Component). Cartão e fatura vêm da URL (`?cartao=<id>&fatura=<AAAA-MM>`), sem estado no cliente; padrão: primeiro cartão ativo e fatura atual. Dados de `getCardOverview` (ver [`../domain/cartoes.md`](../domain/cartoes.md)); rótulos em `cartoes-ui.ts`.
+
+- Faixa de cartões com scroll-snap em CSS (única rolagem horizontal).
+- Fatura atual primeiro: "Fatura de DD/MM", status, valor, fechamento, vencimento e "vence em N dias" (atraso em `--fc-pend`). Os rótulos de fatura trazem o ano quando não é o corrente ("Fatura de 05/11/2025").
+- Anteriores em aberto, logo depois: um único resumo em tom `pend` ("N faturas anteriores em aberto" e o total), com a lista recolhida em `<details>`, da mais recente à mais antiga, cada item com rótulo, valor em aberto e link para as compras. Com uma só fatura, o item aparece direto. Selecionar uma delas abre o `<details>` e marca o item com `aria-current`.
+- Limite (disponível, usado, barra, excesso, dias configurados, link para Mais > Contas), próximas faturas com a parte de parcelas, parcelas por mês e compras parceladas.
+- Compras da fatura selecionada com total; o histórico de todas as faturas anteriores fica recolhido em `<details>` depois delas.
+- Ordem no celular: fatura atual, anteriores em aberto, limite, próximas, parcelas, compras. A partir de 1024px: fatura e compras à esquerda, o resto à direita.
+- Estados: sem cartão, cartão não configurado, fatura sem lançamentos, fatura com crédito, carregando (skeleton), erro de leitura (`error.tsx`, com "Tentar de novo").
+
+### Planejado
+
+Pendentes: visual por emissor, pagar, mover, estornar e antecipar.
 
 1. **Carrossel de cartões** (`CardCarousel`) com gradiente por emissor.
 2. **Fatura atual**: aberta ou fechada, "vence em N dias", total, `ProgressTrack` do limite usado.

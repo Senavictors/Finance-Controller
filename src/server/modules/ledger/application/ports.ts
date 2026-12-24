@@ -119,6 +119,11 @@ export interface LedgerReader {
   /** Lançamento pela chave de idempotência (`occurrenceKey`, única por usuário). */
   findTxnByOccurrenceKey(userId: string, occurrenceKey: string): Promise<LedgerTxn | null>
   /**
+   * Como `sumByBucket`, mas só com os lançamentos de `date <= untilDate` (inclusivo, meio-dia
+   * UTC): saldo da conta numa data (conciliação, FC2-F1-04).
+   */
+  sumByBucketUntil(userId: string, accountId: string, untilDate: Date): Promise<Buckets>
+  /**
    * Confere se fatura, série e lote de importação informados pertencem ao usuário (RN-08:
    * a FK sozinha aceitaria o id de outro usuário). Vínculos `null` contam como existentes.
    */
@@ -172,9 +177,14 @@ export interface LedgerTx extends LedgerReader {
   sumByBucket(userId: string, accountId: string): Promise<Buckets>
 }
 
+export interface TransactionOptions {
+  /** Tempo máximo da transação interativa, em ms. Omitido: o padrão do repositório (15 s). */
+  timeoutMs?: number
+}
+
 export interface LedgerRepository extends LedgerReader {
   /** Executa `fn` em uma única transação de banco; qualquer erro desfaz tudo. */
-  withTransaction<T>(fn: (tx: LedgerTx) => Promise<T>): Promise<T>
+  withTransaction<T>(fn: (tx: LedgerTx) => Promise<T>, options?: TransactionOptions): Promise<T>
 }
 
 export interface LedgerMutationEvent {

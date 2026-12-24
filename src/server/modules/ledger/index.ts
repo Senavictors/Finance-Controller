@@ -18,9 +18,27 @@ export type {
   LedgerMutationEvent,
   LedgerRepository,
   TransactionHandle,
+  TransactionOptions,
   TxnListFilter,
   TxnPage,
 } from './application/ports'
+
+// ---- conferência de saldo (FC2-F1-04) ------------------------------------------------
+export {
+  createReconciliationService,
+  type ReconciliationService,
+} from './application/reconciliation-service'
+export type { BalanceAsOf } from './application/get-balance-as-of'
+export type {
+  ReconcileAccountInput,
+  ReconciliationPreview,
+  ReconciliationResult,
+} from './application/reconcile-account'
+export type {
+  ReconciliationRecord,
+  ReconciliationRepository,
+  ReconciliationStatus,
+} from './application/reconciliation-ports'
 
 // ---- handle transacional (repositórios de outros módulos) ----------------------------
 export {

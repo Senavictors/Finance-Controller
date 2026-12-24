@@ -21,6 +21,7 @@ import type {
   LedgerRepository,
   LedgerTx,
   TransactionHandle,
+  TransactionOptions,
   TxnPage,
 } from './ports'
 import {
@@ -121,6 +122,7 @@ export function bindToTransaction(
     refsExist: (...args) => tx.refsExist(...args),
     listTransactions: (...args) => tx.listTransactions(...args),
     findTxnByOccurrenceKey: (...args) => tx.findTxnByOccurrenceKey(...args),
+    sumByBucketUntil: (...args) => tx.sumByBucketUntil(...args),
     linkRefsExist: (...args) => tx.linkRefsExist(...args),
     withTransaction: (fn) => fn(tx),
   }
@@ -197,22 +199,40 @@ export function createUnitOfWork(
  * externos (nada de HTTP, e-mail, Telegram, escrita fora do `uow.tx`) e deve gerar ids (uuid/
  * cuid) ANTES de abrir a transação (ou de forma determinística), para que a segunda tentativa
  * reproduza as mesmas chaves. `afterLedgerMutation` dispara uma vez, depois do commit.
+ *
+ * `options.timeoutMs` alonga o tempo máximo só desta transação (padrão 15 s); use apenas em
+ * operação em massa que precise ser atômica.
  */
 export async function runInTransaction<T>(
   deps: LedgerDeps,
   ctx: LedgerContext,
   fn: (uow: LedgerUnitOfWork) => Promise<T>,
+  options?: TransactionOptions,
+): Promise<T> {
+  return runInTransactionWithTx(deps, ctx, fn, options)
+}
+
+/**
+ * Variante INTERNA do módulo `ledger` (não reexportada): entrega também a `LedgerTx`, para
+ * use-cases do próprio ledger que precisam de locks de linha (`lockTxns`,
+ * `incrementBalance`). Mesmas regras de `runInTransaction`.
+ */
+export async function runInTransactionWithTx<T>(
+  deps: LedgerDeps,
+  ctx: LedgerContext,
+  fn: (uow: LedgerUnitOfWork, tx: LedgerTx) => Promise<T>,
+  options?: TransactionOptions,
 ): Promise<T> {
   let events: LedgerMutationEvent[] = []
   const result = await deps.repo.withTransaction(async (tx) => {
     events = []
     const uow = createUnitOfWork(deps, tx, ctx, events)
     try {
-      return await fn(uow)
+      return await fn(uow, tx)
     } finally {
       uow.close()
     }
-  })
+  }, options)
 
   if (deps.afterLedgerMutation) {
     for (const event of events) {

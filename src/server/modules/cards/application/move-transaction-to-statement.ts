@@ -7,6 +7,7 @@ import {
   cycleFor,
   cycleForKey,
   draftStatement,
+  ensureStatementsInOrder,
   listAllTransactions,
   isPaidOut,
   liveTotals,
@@ -92,12 +93,10 @@ export async function moveTransactionToStatement(
 
     // locks: origem e destino numa única chamada (ordenadas por id) ANTES do ledger; mover
     // A->B e B->A ao mesmo tempo não gera deadlock
-    const ensured = await deps.repo.ensureStatements(
-      ctx.userId,
-      [draftStatement(ctx, card, cycleForKey(card, targetKey), deps.uuid())],
-      uow.tx,
-    )
-    const targetId = ensured[0]!.id
+    const ensured = await ensureStatementsInOrder(deps, uow, ctx, [
+      draftStatement(ctx, card, cycleForKey(card, targetKey), deps.uuid()),
+    ])
+    const targetId = ensured.get(targetKey)!.id
     const locked = await lockExistingStatements(deps, uow, ctx, [before.statementId, targetId])
     const target = locked.get(targetId)!
     const source: StatementRow | null = before.statementId

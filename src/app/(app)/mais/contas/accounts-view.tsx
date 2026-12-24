@@ -10,7 +10,9 @@ import type { AccountTotals, AccountView } from '@/server/modules/accounts'
 
 import { AccountCard } from './account-card'
 import { AccountSheet } from './account-sheet'
+import { rebuildStatements } from './account-ui'
 import { callApi } from './api-client'
+import { ReconcileSheet } from './reconcile-sheet'
 
 export type AccountsViewProps = {
   accounts: AccountView[]
@@ -20,7 +22,7 @@ export type AccountsViewProps = {
 /**
  * Tela `Mais > Contas`: lista, cria, edita e arquiva contas. Os dados chegam prontos do
  * servidor (saldos e uso do limite do ledger); depois de cada mutação a página é recarregada
- * por `router.refresh()`. Ponto de extensão da conferência de saldo (F1-04): `AccountCard`.
+ * por `router.refresh()`. A conferência de saldo (F1-04) abre o `ReconcileSheet`.
  */
 export function AccountsView({ accounts, totals }: AccountsViewProps) {
   const router = useRouter()
@@ -28,6 +30,7 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
   const [editing, setEditing] = useState<AccountView | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [reconciling, setReconciling] = useState<AccountView | null>(null)
 
   const active = accounts.filter((account) => !account.isArchived)
   const archived = accounts.filter((account) => account.isArchived)
@@ -40,6 +43,17 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
   function openEdit(account: AccountView) {
     setEditing(account)
     setSheetOpen(true)
+  }
+
+  async function rebuild(account: AccountView) {
+    setBusyId(account.id)
+    try {
+      const { message, tone } = await rebuildStatements(callApi, account.id)
+      toast({ message, tone })
+      router.refresh()
+    } finally {
+      setBusyId(null)
+    }
   }
 
   async function toggleArchive(account: AccountView) {
@@ -125,6 +139,8 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
                   account={account}
                   busy={busyId === account.id}
                   onEdit={openEdit}
+                  onReconcile={setReconciling}
+                  onRebuild={rebuild}
                   onToggleArchive={toggleArchive}
                 />
               ))}
@@ -150,6 +166,8 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
                         account={account}
                         busy={busyId === account.id}
                         onEdit={openEdit}
+                        onReconcile={setReconciling}
+                        onRebuild={rebuild}
                         onToggleArchive={toggleArchive}
                       />
                     ))}
@@ -161,12 +179,14 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
         </div>
       )}
 
+      <ReconcileSheet account={reconciling} onClose={() => setReconciling(null)} />
+
       <AccountSheet
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         account={editing}
-        onSaved={(message) => {
-          toast({ message, tone: 'success' })
+        onSaved={({ message, tone }) => {
+          toast({ message, tone })
           router.refresh()
         }}
       />

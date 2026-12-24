@@ -24,6 +24,7 @@ Documentos do 1.x movidos para cá; descrevem o comportamento antigo e serão re
 - [`categories.md`](categories.md) — categorias padrão BR, natureza Must/Need/Want e chaves de sistema (F1-07)
 - [`dividas.md`](dividas.md) — Price, juros de atraso, cheque especial, rotativo, ordem por taxa e pagamento de parcela (F1-05)
 - [`cartoes.md`](cartoes.md) — ciclo de fatura, `statementKey`, parcelas, pagamento, estorno e mover (F1-03)
+- [`reconciliacao.md`](reconciliacao.md) — conferência de saldo numa data e ajuste idempotente (F1-04)
 
 ## Planejados do 2.0 (nascem sob demanda, por módulo)
 

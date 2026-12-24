@@ -1,0 +1,22 @@
+import { z } from 'zod'
+import { localDateSchema } from '@/lib/dates'
+import { MAX_ABS_AMOUNT } from '../domain/types'
+
+/** `GET /api/accounts/[id]/balance-as-of`. */
+export const balanceAsOfQuerySchema = z
+  .object({ date: localDateSchema('Informe a data no formato AAAA-MM-DD') })
+  .strict()
+
+/** `POST /api/accounts/[id]/reconcile`. `bankBalance` é assinado (dívida negativa). */
+export const reconcileSchema = z
+  .object({
+    asOfDate: localDateSchema('Informe a data no formato AAAA-MM-DD'),
+    bankBalance: z
+      .number({ message: 'Informe o saldo em centavos.' })
+      .int('O saldo deve ser inteiro, em centavos.')
+      .min(-MAX_ABS_AMOUNT, 'Saldo abaixo do limite.')
+      .max(MAX_ABS_AMOUNT, 'Saldo acima do limite.'),
+    createAdjustment: z.boolean({ message: 'Use true ou false.' }).optional(),
+    note: z.string().trim().max(2000, 'Observação longa demais.').optional(),
+  })
+  .strict()

@@ -12,6 +12,7 @@ import type {
   NewStatement,
   PurchaseRow,
   PurchaseWithInstallments,
+  StatementCycleUpdate,
   StatementRow,
   StatementTotalsUpdate,
 } from '../application/ports'
@@ -154,6 +155,34 @@ export class PrismaCardsRepository implements CardsRepository {
       },
     })
     return toStatementRow(row)
+  }
+
+  async updateStatementCycle(
+    userId: string,
+    id: string,
+    cycle: StatementCycleUpdate,
+    tx?: TransactionHandle,
+  ) {
+    const row = await this.db(tx).creditCardStatement.update({
+      where: { id, userId },
+      data: {
+        periodStart: cycle.periodStart,
+        periodEnd: cycle.periodEnd,
+        closingDate: cycle.closingDate,
+        dueDate: cycle.dueDate,
+      },
+    })
+    return toStatementRow(row)
+  }
+
+  async deleteStatements(userId: string, ids: string[], tx?: TransactionHandle) {
+    if (ids.length === 0) return 0
+    // `transactions: none` garante que o ON DELETE SET NULL da FK nunca dispare: o vínculo de
+    // lançamento só muda pelo ledger.
+    const result = await this.db(tx).creditCardStatement.deleteMany({
+      where: { userId, id: { in: ids }, transactions: { none: {} } },
+    })
+    return result.count
   }
 
   // ---- compras e parcelas -------------------------------------------------------------

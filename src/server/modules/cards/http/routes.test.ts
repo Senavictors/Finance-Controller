@@ -32,6 +32,7 @@ vi.mock('@/server/modules/cards/infra/cards-service', () => ({
 
 const purchases = await import('@/app/api/cards/[accountId]/purchases/route')
 const cardStatements = await import('@/app/api/cards/[accountId]/statements/route')
+const statementsRebuild = await import('@/app/api/cards/[accountId]/statements/rebuild/route')
 const cardSummary = await import('@/app/api/cards/[accountId]/summary/route')
 const statementDetail = await import('@/app/api/statements/[id]/route')
 const statementPayments = await import('@/app/api/statements/[id]/payments/route')
@@ -75,6 +76,7 @@ describe('rotas de cartões', () => {
       await cardStatements.GET(json('/x', 'GET'), params({ accountId: 'card' })),
       await cardSummary.GET(json('/x', 'GET'), params({ accountId: 'card' })),
       await statementDetail.GET(json('/x', 'GET'), params({ id: 's' })),
+      await statementsRebuild.POST(json('/x', 'POST'), params({ accountId: 'card' })),
       await statementPayments.POST(json('/x', 'POST', {}), params({ id: 's' })),
       await moveStatement.POST(json('/x', 'POST', {}), params({ id: 't' })),
       await refund.POST(json('/x', 'POST', {}), params({ id: 't' })),
@@ -255,6 +257,24 @@ describe('rotas de cartões', () => {
     const invalid = await moveStatement.POST(json('/x', 'POST', {}), params({ id: txnId }))
     expect(invalid.status).toBe(400)
     expect((await invalid.json()).code).toBe('VALIDATION_FAILED')
+  })
+
+  it('POST statements/rebuild: 200 com os contadores; cartão inexistente 404', async () => {
+    await buy()
+    const ok = await statementsRebuild.POST(json('/x', 'POST'), params({ accountId: 'card' }))
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({
+      moved: 0,
+      skipped: 0,
+      statementsUpdated: 0,
+      statementsRemoved: 0,
+    })
+    const missing = await statementsRebuild.POST(
+      json('/x', 'POST'),
+      params({ accountId: 'nao-existe' }),
+    )
+    expect(missing.status).toBe(404)
+    expect((await missing.json()).code).toBe('CARD_NOT_FOUND')
   })
 
   it('POST advance e DELETE purchases', async () => {

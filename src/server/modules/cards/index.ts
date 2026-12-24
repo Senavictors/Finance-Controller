@@ -33,6 +33,15 @@ export type {
 } from './application/create-card-purchase'
 export type { DeleteCardPurchaseResult } from './application/delete-card-purchase'
 export type {
+  CardOverview,
+  CardOverviewOptions,
+  OverviewActivePurchase,
+  OverviewItem,
+  OverviewStatement,
+  OverviewUpcomingStatement,
+} from './application/card-overview'
+export type { InstallmentMonth } from './domain/installment-months'
+export type {
   MoveTransactionToStatementInput,
   MoveTransactionToStatementResult,
 } from './application/move-transaction-to-statement'
@@ -47,6 +56,10 @@ export type {
   RefundCardTransactionInput,
   RefundCardTransactionResult,
 } from './application/refund-card-transaction'
+export type {
+  RebuildCardStatementsInput,
+  RebuildCardStatementsResult,
+} from './application/rebuild-card-statements'
 export type { StatementSummary } from './application/shared'
 export type {
   CardSyncReport,

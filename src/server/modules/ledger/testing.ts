@@ -8,6 +8,7 @@
  * ledger: registre-as em `ledgerRepo.accounts` (e remova no `undo`).
  */
 export { InMemoryLedgerRepository, type InMemoryOp } from './infra/in-memory-ledger-repository'
+export { InMemoryReconciliationRepository } from './infra/in-memory-reconciliation-repository'
 export {
   OTHER_USER,
   USER,
