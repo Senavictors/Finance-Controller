@@ -13,10 +13,12 @@ import { callApi } from './api-client'
 import {
   buildReconcileBody,
   describeHistory,
+  describeSuspect,
   emptyReconcileForm,
   isAmountTyped,
   summarizePreview,
   type ReconcileFormState,
+  type SuspectDto,
 } from './reconcile-ui'
 
 const INPUT_CLASS =
@@ -60,6 +62,8 @@ function ReconcileForm({ account }: { account: AccountView }) {
   const [history, setHistory] = useState<ReconciliationDto[] | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
+  const [suspects, setSuspects] = useState<{ key: string; data: SuspectDto[] } | null>(null)
+  const [undoId, setUndoId] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -103,7 +107,13 @@ function ReconcileForm({ account }: { account: AccountView }) {
         setError(result.error)
         return
       }
-      setPreview({ key, data: result.data as unknown as ReconciliationPreview })
+      const data = result.data as unknown as ReconciliationPreview
+      setPreview({ key, data })
+      if (data.difference !== 0) {
+        const found = await callApi('POST', `/api/accounts/${account.id}/suspects`, body)
+        if (found.ok) setSuspects({ key, data: found.data.suspects as SuspectDto[] })
+        else setError(found.error)
+      }
     } finally {
       setBusy(false)
     }
@@ -138,10 +148,39 @@ function ReconcileForm({ account }: { account: AccountView }) {
     }
   }
 
+  async function undo(reconciliationId: string) {
+    if (undoId !== reconciliationId) {
+      setUndoId(reconciliationId)
+      return
+    }
+    setError(null)
+    setDone(null)
+    setBusy(true)
+    try {
+      const result = await callApi('POST', `/api/accounts/${account.id}/reconciliations/undo`, {
+        reconciliationId,
+      })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      setPreview(null)
+      setSuspects(null)
+      setVersion((value) => value + 1)
+      router.refresh()
+    } finally {
+      setUndoId(null)
+      setBusy(false)
+    }
+  }
+
+  const found = current && suspects && suspects.key === key ? suspects.data : []
+  const lastActiveId = history?.find((row) => row.status !== 'UNDONE')?.id
+
   return (
     <div className="flex flex-col gap-4">
       {error ? (
-        <Banner tone="out" title="Não foi possível conferir">
+        <Banner tone="out" title="Não foi possível concluir">
           {error}
         </Banner>
       ) : null}
@@ -221,6 +260,30 @@ function ReconcileForm({ account }: { account: AccountView }) {
           {summary.pendingText ? (
             <p className="fc-text-sub text-fc-text-3">{summary.pendingText}</p>
           ) : null}
+          {found.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <h3 className="fc-text-label text-fc-text-2">O que pode explicar a diferença</h3>
+              <ul>
+                {found.map((suspect, index) => (
+                  <li
+                    key={`${suspect.kind}-${index}`}
+                    className="border-fc-divider border-b py-2 last:border-b-0"
+                  >
+                    <p className="fc-text-sub text-fc-text-2">{suspect.reason}</p>
+                    {suspect.items.map((txn) => (
+                      <p key={txn.id} className="fc-text-body flex justify-between gap-3">
+                        <span className="text-fc-text">{describeSuspect(txn)}</span>
+                        <AmountText cents={txn.amount} />
+                      </p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <p className="fc-text-sub text-fc-text-3">
+            Registrar trava os lançamentos efetivados até a data. Dá para desfazer.
+          </p>
           <Button size="lg" loading={busy} onClick={register}>
             {confirming ? summary.confirmLabel : summary.actionLabel}
           </Button>
@@ -250,6 +313,18 @@ function ReconcileForm({ account }: { account: AccountView }) {
                 <li key={row.id} className="border-fc-divider border-b py-2 last:border-b-0">
                   <p className="fc-text-body text-fc-text">{item.title}</p>
                   <p className="fc-text-sub text-fc-text-2">{item.detail}</p>
+                  {row.id === lastActiveId ? (
+                    <>
+                      {undoId === row.id ? (
+                        <p role="status" className="fc-text-sub text-fc-text-2">
+                          Os lançamentos são destravados e o ajuste desta conferência é apagado.
+                        </p>
+                      ) : null}
+                      <Button variant="ghost" disabled={busy} onClick={() => undo(row.id)}>
+                        {undoId === row.id ? 'Confirmar' : 'Desfazer'}
+                      </Button>
+                    </>
+                  ) : null}
                 </li>
               )
             })}

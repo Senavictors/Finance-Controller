@@ -355,6 +355,15 @@ class PrismaLedgerTx extends PrismaLedgerReader implements LedgerTx {
     }
   }
 
+  async switchReconciled(userId: string, ids: string[], from: 'CLEARED' | 'RECONCILED') {
+    if (ids.length === 0) return 0
+    const { count } = await this.db.transaction.updateMany({
+      where: { userId, id: { in: ids }, status: from },
+      data: { status: from === 'CLEARED' ? 'RECONCILED' : 'CLEARED' },
+    })
+    return count
+  }
+
   async deleteTxns(userId: string, ids: string[]): Promise<number> {
     const { count } = await this.db.transaction.deleteMany({ where: { userId, id: { in: ids } } })
     return count

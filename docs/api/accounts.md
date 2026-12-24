@@ -93,3 +93,12 @@ Erros próprios: `RECON_DATE_IN_FUTURE` (400), `RECON_DATE_BEFORE_LAST` (409) e 
 ## Idempotência e atomicidade
 
 Criação e exclusão rodam numa única transação do ledger (conta, `AccountBalance` e `ADJUSTMENT` entram e saem juntos). `archive` e `unarchive` são idempotentes. Não há `clientRequestId` aqui: o cadastro de conta é ação manual rara, e nome duplicado já é recusado (`ACCOUNT_NAME_TAKEN`).
+
+## Desfazer e suspeitos (FC2-F1-12)
+
+| rota | corpo | resposta |
+| --- | --- | --- |
+| `POST /api/accounts/[id]/reconciliations/undo` | `{ reconciliationId }` | `{ reconciliationId, asOfDate, alreadyUndone, unlockedCount, removedAdjustment }` |
+| `POST /api/accounts/[id]/suspects` | `{ asOfDate, bankBalance }` | `{ difference, suspects }` |
+
+Exigem sessão. Erros: `RECON_NOT_FOUND` (404), `RECON_NOT_LATEST` (409). Regras em [`../domain/reconciliacao.md`](../domain/reconciliacao.md).

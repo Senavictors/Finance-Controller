@@ -3,8 +3,10 @@
  * o ajuste da diferença e a linha de `reconciliations` são gravados numa única transação do
  * ledger, de forma idempotente por conta e data.
  *
+ * Gravar também TRAVA (`RECONCILED`) os efetivados até a data.
+ *
  * Ordem de locks (a global do ledger, `docs/domain/ledger.md`): advisory lock da chave de
- * idempotência -> linha do ajuste existente -> linha de `account_balances` da conta. A linha
+ * idempotência -> linhas de lançamentos -> linha de `account_balances` da conta. A linha
  * de saldo serializa conferências de datas diferentes e qualquer lançamento que mude o saldo.
  */
 import {
@@ -21,7 +23,8 @@ import {
 } from '../domain/reconciliation'
 import { zeroBuckets } from '../domain/rules'
 import { LedgerError, type LedgerTxn } from '../domain/types'
-import type { LedgerContext, LedgerReader } from './ports'
+import { listAllTransactions } from './list-all'
+import type { LedgerContext, LedgerReader, LedgerTx } from './ports'
 import type {
   ReconciliationDeps,
   ReconciliationRecord,
@@ -64,6 +67,8 @@ export interface ReconciliationResult {
   difference: number
   adjustmentTransactionId: string | null
   reconciliationId: string
+  /** Lançamentos travados por esta conferência. */
+  reconciledCount: number
   /** `true` quando nada foi gravado (repetição idêntica). */
   unchanged: boolean
 }
@@ -74,6 +79,9 @@ interface Assessment {
   /** Conferência ativa desta conta e data. */
   row: ReconciliationRecord | null
 }
+
+/** A primeira conferência pode travar anos de histórico. */
+const LOCK_TIMEOUT_MS = 60_000
 
 const SETTLED: readonly string[] = ['CLEARED', 'RECONCILED']
 
@@ -154,6 +162,7 @@ async function apply(
   ctx: LedgerContext,
   input: ReconcileAccountInput,
   uow: LedgerUnitOfWork,
+  tx: LedgerTx,
   { preview, adjustment, row }: Assessment,
 ): Promise<ReconciliationResult> {
   const { difference, before } = preview
@@ -180,15 +189,30 @@ async function apply(
     } else {
       const patch = adjustmentPatch(adjustment, input, difference)
       if (Object.keys(patch).length > 0) {
+        // O próprio ajuste está travado desde a gravação anterior: destrava para regravar.
+        await tx.switchReconciled(ctx.userId, [adjustment.id], 'RECONCILED')
         await uow.updateTransaction(adjustment.id, patch)
         wroteLedger = true
       }
       adjustmentId = adjustment.id
     }
   } else if (adjustment) {
+    await tx.switchReconciled(ctx.userId, [adjustment.id], 'RECONCILED')
     await uow.deleteTransaction(adjustment.id)
     wroteLedger = true
   }
+
+  // Trava os efetivados até a data; o saldo não muda.
+  const cleared = await listAllTransactions(tx, ctx.userId, {
+    accountId: input.accountId,
+    status: 'CLEARED',
+    to: input.asOfDate,
+  })
+  const toLock = cleared.map((txn) => txn.id)
+  const locked = await tx.switchReconciled(ctx.userId, toLock, 'CLEARED')
+  const ids = new Set([...(row?.reconciledIds ?? []), ...toLock])
+  if (difference === 0 && adjustment) ids.delete(adjustment.id)
+  const reconciledIds = [...ids]
 
   const status = difference === 0 ? 'MATCHED' : 'ADJUSTED'
   const values = {
@@ -198,13 +222,20 @@ async function apply(
     status,
     adjustmentTransactionId: adjustmentId,
     note: input.note === undefined ? (row?.note ?? null) : input.note || null,
+    reconciledCount: reconciledIds.length,
   } as const
 
   let saved = row
   let wroteRow = false
   if (!saved) {
     saved = await deps.reconciliations.insert(
-      { userId: ctx.userId, accountId: input.accountId, asOfDate: input.asOfDate, ...values },
+      {
+        userId: ctx.userId,
+        accountId: input.accountId,
+        asOfDate: input.asOfDate,
+        ...values,
+        reconciledIds,
+      },
       uow.tx,
     )
     wroteRow = true
@@ -213,8 +244,13 @@ async function apply(
     const changed = (Object.keys(values) as Array<keyof typeof values>).some(
       (key) => current[key] !== values[key],
     )
-    if (changed) {
-      saved = await deps.reconciliations.update(ctx.userId, current.id, values, uow.tx)
+    if (changed || locked > 0) {
+      saved = await deps.reconciliations.update(
+        ctx.userId,
+        current.id,
+        { ...values, reconciledIds },
+        uow.tx,
+      )
       wroteRow = true
     }
   }
@@ -227,6 +263,7 @@ async function apply(
     difference,
     adjustmentTransactionId: adjustmentId,
     reconciliationId: saved.id,
+    reconciledCount: reconciledIds.length,
     unchanged: !wroteLedger && !wroteRow,
   }
 }
@@ -256,14 +293,29 @@ export async function reconcileAccount(
   }
 
   // A `fn` é refeita inteira em deadlock/serialização: tudo é relido dentro dela.
-  return runInTransactionWithTx(deps, ctx, async (uow, tx) => {
-    // Confere o dono antes de qualquer lock: o incremento abaixo é por `accountId`.
-    await loadAccount(tx, ctx.userId, input.accountId)
-    await uow.lockOccurrenceKeys([key])
-    const found = await uow.findTransactionByOccurrenceKey(key)
-    const adjustment = found ? ((await tx.lockTxns(ctx.userId, [found.id]))[0] ?? null) : null
-    await tx.incrementBalance(ctx.userId, input.accountId, zeroBuckets())
-    const assessment = await assess(deps, tx, ctx, input, adjustment, uow.tx)
-    return apply(deps, ctx, input, uow, assessment)
-  })
+  return runInTransactionWithTx(
+    deps,
+    ctx,
+    async (uow, tx) => {
+      // Confere o dono antes de qualquer lock: o incremento abaixo é por `accountId`.
+      await loadAccount(tx, ctx.userId, input.accountId)
+      await uow.lockOccurrenceKeys([key])
+      const found = await uow.findTransactionByOccurrenceKey(key)
+      const adjustment = found ? ((await tx.lockTxns(ctx.userId, [found.id]))[0] ?? null) : null
+      // Ordem global de locks: linhas de lançamentos antes da linha de saldo.
+      const candidates = await listAllTransactions(tx, ctx.userId, {
+        accountId: input.accountId,
+        status: 'CLEARED',
+        to: input.asOfDate,
+      })
+      await tx.lockTxns(
+        ctx.userId,
+        candidates.map((txn) => txn.id),
+      )
+      await tx.incrementBalance(ctx.userId, input.accountId, zeroBuckets())
+      const assessment = await assess(deps, tx, ctx, input, adjustment, uow.tx)
+      return apply(deps, ctx, input, uow, tx, assessment)
+    },
+    { timeoutMs: LOCK_TIMEOUT_MS },
+  )
 }

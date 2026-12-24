@@ -475,6 +475,21 @@ class InMemoryTx implements LedgerTx {
     return clone(next)
   }
 
+  async switchReconciled(userId: string, ids: string[], from: 'CLEARED' | 'RECONCILED') {
+    let count = 0
+    for (const id of [...new Set(ids)].sort()) {
+      await this.repo.locks.acquire(`t:${id}`, this)
+      const txn = this.repo.txns.get(id)
+      if (txn && txn.userId === userId && txn.status === from) {
+        this.rememberTxn(id)
+        const status = from === 'CLEARED' ? 'RECONCILED' : 'CLEARED'
+        this.repo.txns.set(id, { ...txn, status, updatedAt: this.repo.now() })
+        count += 1
+      }
+    }
+    return count
+  }
+
   async deleteTxns(userId: string, ids: string[]): Promise<number> {
     this.repo.tick('deleteTxns')
     let count = 0

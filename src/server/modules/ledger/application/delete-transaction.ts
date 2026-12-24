@@ -31,7 +31,7 @@ export async function deleteTransaction(
     if (legs.some((leg) => leg.status === 'RECONCILED')) {
       throw new LedgerError(
         'LEDGER_RECONCILED_LOCKED',
-        'Lançamento conciliado não pode ser apagado: desfaça a conciliação antes.',
+        'Lançamento conciliado não pode ser apagado: desfaça a conferência da conta antes.',
       )
     }
 

@@ -154,6 +154,11 @@ export interface LedgerTx extends LedgerReader {
   lockTxns(userId: string, ids: string[]): Promise<LedgerTxn[]>
   insertTxns(rows: NewLedgerTxn[]): Promise<LedgerTxn[]>
   updateTxn(userId: string, id: string, patch: TxnPatch): Promise<LedgerTxn>
+  /**
+   * Travar/destravar em lote (`CLEARED` <-> `RECONCILED`): os dois status são o mesmo balde, o
+   * saldo não muda. Só altera linhas que estão em `from`; devolve quantas mudaram.
+   */
+  switchReconciled(userId: string, ids: string[], from: 'CLEARED' | 'RECONCILED'): Promise<number>
   /** Devolve quantas linhas foram apagadas; quem chama confere contra `ids.length`. */
   deleteTxns(userId: string, ids: string[]): Promise<number>
   /**

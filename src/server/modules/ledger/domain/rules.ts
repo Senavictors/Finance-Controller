@@ -230,8 +230,16 @@ export function canChangeStatus(from: TxnStatus, to: TxnStatus): boolean {
   }
 }
 
-/** Campos editáveis em lançamento conciliado: apenas rótulos (RN-05). */
-export const RECONCILED_MUTABLE_FIELDS = ['categoryId', 'notes', 'tags', 'merchantId'] as const
+/** Em lançamento conciliado só valor, data, conta, tipo e status são travados (RN-05). */
+export const RECONCILED_MUTABLE_FIELDS = [
+  'categoryId',
+  'notes',
+  'tags',
+  'merchantId',
+  'description',
+  'postedDate',
+  'excludeFromBudget',
+] as const
 
 /** Campos do patch (com valor definido) que não podem mudar em lançamento conciliado. */
 export function reconciledBlockedFields(patch: object): string[] {

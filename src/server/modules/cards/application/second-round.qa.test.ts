@@ -1,6 +1,5 @@
 /**
- * QA 2a rodada de FC2-F1-04 e FC2-F1-11 (dados 100% sintéticos). `it.fails` = defeito
- * reproduzido (menor, pendente de decisão).
+ * QA 2a rodada de FC2-F1-04 e FC2-F1-11 (dados 100% sintéticos).
  */
 import { describe, expect, it } from 'vitest'
 
@@ -45,10 +44,15 @@ describe('F1-04: cartão com ajuste e compra que depois compensa', () => {
 
     env.setNow('2026-10-12')
     await env.svc.syncCardStatuses(env.ctx, { accountId: 'card' })
-    expect(env.txnsOf('card').map((t) => t.status)).toEqual(['CLEARED', 'CLEARED'])
+    expect(env.txnsOf('card').map((t) => t.status)).toEqual(['CLEARED', 'RECONCILED'])
 
     await expect(recon.getBalanceAsOf(env.ctx, 'card', AS_OF)).resolves.toMatchObject({
       balance: -40_000,
+    })
+    // A compra, agora compensada, é travada na primeira repetição; depois nada muda.
+    await expect(recon.reconcileAccount(env.ctx, input)).resolves.toMatchObject({
+      difference: -2_000,
+      reconciledCount: 2,
     })
     await expect(recon.reconcileAccount(env.ctx, input)).resolves.toMatchObject({
       difference: -2_000,
@@ -57,8 +61,8 @@ describe('F1-04: cartão com ajuste e compra que depois compensa', () => {
   })
 })
 
-describe('F1-04: ajuste de conta corrente mudado para PENDING e diferença zero', () => {
-  async function scenario() {
+describe('F1-04: ajuste de conta corrente e diferença zero', () => {
+  it('o ajuste travado não vira PENDING e a prévia continua a mostrá-lo', async () => {
     const env = makeCardsEnv()
     await env.fund('chk', 100_000)
     const recon = reconOf(env)
@@ -69,25 +73,13 @@ describe('F1-04: ajuste de conta corrente mudado para PENDING e diferença zero'
       createAdjustment: true,
     })
     const id = (first as { adjustmentTransactionId: string }).adjustmentTransactionId
-    await env.ledger.updateTransaction(env.ctx, id, { status: 'PENDING' })
-    const again = { ...base, bankBalance: 100_000 }
-    return { env, recon, id, again }
-  }
 
-  it('hoje: o lançamento é apagado e o saldo atual da conta muda', async () => {
-    const { env, recon, id, again } = await scenario()
-    expect((await env.ledger.getAccountPosition(env.ctx, 'chk')).current).toBe(98_500)
-
-    await recon.reconcileAccount(env.ctx, { ...again, createAdjustment: true })
-
-    expect(env.txnsOf('chk').some((t) => t.id === id)).toBe(false)
-    expect((await env.ledger.getAccountPosition(env.ctx, 'chk')).current).toBe(100_000)
-  })
-
-  it.fails('a prévia deveria avisar que há um ajuste que será apagado', async () => {
-    const { recon, env, again } = await scenario()
-    const preview = await recon.reconcileAccount(env.ctx, again)
-    expect(preview).toMatchObject({ existingAdjustment: { amount: -1_500 } })
+    await expect(
+      env.ledger.updateTransaction(env.ctx, id, { status: 'PENDING' }),
+    ).rejects.toMatchObject({ code: 'LEDGER_RECONCILED_LOCKED' })
+    await expect(
+      recon.reconcileAccount(env.ctx, { ...base, bankBalance: 100_000 }),
+    ).resolves.toMatchObject({ existingAdjustment: { amount: -1_500 } })
   })
 })
 

@@ -20,6 +20,10 @@ function toRecord(row: Reconciliation): ReconciliationRecord {
     status: row.status,
     adjustmentTransactionId: row.adjustmentTransactionId,
     note: row.note,
+    reconciledIds: Array.isArray(row.reconciledIds)
+      ? row.reconciledIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    reconciledCount: row.reconciledCount,
     createdAt: row.createdAt,
   }
 }

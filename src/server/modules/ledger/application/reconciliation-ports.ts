@@ -17,6 +17,9 @@ export interface ReconciliationRecord {
   status: ReconciliationStatus
   adjustmentTransactionId: string | null
   note: string | null
+  /** Lançamentos que esta conferência travou (para desfazer). */
+  reconciledIds: string[]
+  reconciledCount: number
   createdAt: Date
 }
 
@@ -25,7 +28,14 @@ export type NewReconciliation = Omit<ReconciliationRecord, 'id' | 'createdAt'>
 export type ReconciliationPatch = Partial<
   Pick<
     ReconciliationRecord,
-    'bankBalance' | 'ledgerBalance' | 'difference' | 'status' | 'adjustmentTransactionId' | 'note'
+    | 'bankBalance'
+    | 'ledgerBalance'
+    | 'difference'
+    | 'status'
+    | 'adjustmentTransactionId'
+    | 'note'
+    | 'reconciledIds'
+    | 'reconciledCount'
   >
 >
 
