@@ -51,3 +51,18 @@ Schema, registro de tools, importação de arquivo.
 ## Validação
 - `npx tsc --noEmit -p .`, `npx eslint src`, `npx vitest run src/server "src/app/(app)/lancamentos"`, `npm run guard:data`.
 - `next build` não executado.
+
+## Segunda rodada (veto mantido)
+A lista de palavras genéricas deixava furos (`REEMBOLSO`, `CONVENIO`, `INTERNET BANKING`, `ELETRONICO`, nome de banco).
+
+### Alterações realizadas
+- `rules/domain/generic-key.ts`: mais palavras genéricas; instituições e sufixos societários não bastam sozinhos.
+- `rules/domain/rule-breadth.ts` (novo): `assessRuleBreadth` recusa a regra que pega mais de 2 descrições diferentes da original.
+- `review`: avalia a condição contra os últimos 12 meses (porta `ledger`), do mesmo tipo da categoria, antes de criar ou atualizar; aviso com números e até 3 exemplos.
+- `tools/domains/revisao.ts`: descrição de `revisar_lancamento` cita a recusa por amplitude.
+
+### Decisões
+- Números são ignorados ao comparar contrapartes, para documento, data e parcela não contarem como outra.
+
+### Pendências
+- A guarda só enxerga o histórico: com poucos lançamentos, uma palavra genérica desconhecida ainda pode virar regra.

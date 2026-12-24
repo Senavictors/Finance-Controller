@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/server/modules/rules/, src/server/modules/merchants/domain/clean-bank-description.ts, src/server/modules/tools/domains/regras.ts (task FC2-F4-03)
-ultima-revisao: FC2-F4-03 2026-12-24
+fonte: src/server/modules/rules/, src/server/modules/merchants/domain/clean-bank-description.ts, src/server/modules/tools/domains/regras.ts, src/server/modules/review/application/review-service.ts (tasks FC2-F4-03, FC2-EX-07)
+ultima-revisao: FC2-EX-07 2026-12-24
 ---
 
 # Limpeza de descrição e regras de categorização
@@ -22,6 +22,14 @@ ultima-revisao: FC2-F4-03 2026-12-24
 - Importação (`importEntries`) e captura (`createFromDraft`): só preenchem categoria ausente (`categorySource = RULE`). Tags e "fora do orçamento" valem mesmo com categoria informada. Falha nas regras não impede a gravação.
 - Retroativo (`applyRules`): só lançamentos sem categoria, pelo ledger como `SYSTEM`. Transferência e pagamento de fatura ficam fora.
 - Conector: `listar_regras`, `criar_regra`, `atualizar_regra`, `excluir_regra`, `testar_regra`, `aplicar_regras`.
+
+## "Sempre usar esta categoria" (revisão)
+A condição candidata é o estabelecimento (`merchantKey`) ou, quando a chave é genérica, o trecho da contraparte (`rawDescription contains`). Duas camadas podem recusar a regra; nos dois casos a categoria fica só no lançamento revisado e o aviso chega à inbox e à tool `revisar_lancamento`.
+
+1. Palavras genéricas (`rules/domain/generic-key.ts`): operação bancária, encargos, canais. Instituições e sufixos societários não bastam sozinhos para identificar uma contraparte.
+2. Amplitude (`rules/domain/rule-breadth.ts`): a condição é avaliada contra os lançamentos dos últimos 12 meses, do mesmo tipo da categoria (sem transferências nem pagamento de fatura). Se pegar mais de 2 descrições limpas diferentes da original (números ignorados), a regra não é criada nem atualizada.
+
+Limite: a amplitude só enxerga o histórico. Com pouco histórico, uma regra pode alcançar contrapartes que aparecerem depois.
 
 ## Ainda não existe
 - Regra aprendida (2 de 3) e rejeições: faltam `Transaction.appliedRuleId` e `Rule.rejections`.

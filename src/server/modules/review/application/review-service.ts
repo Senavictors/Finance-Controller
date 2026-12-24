@@ -9,6 +9,7 @@ import { DEFAULT_AMOUNT_TOLERANCE_PCT } from '@/server/modules/recurring/domain/
 import { DEFAULT_DAY_TOLERANCE } from '@/server/modules/recurring/domain/outstanding'
 import { merchantKeyOf } from '@/server/modules/rules'
 import { isGenericMerchantKey, specificPartOf } from '@/server/modules/rules/domain/generic-key'
+import { assessRuleBreadth, type RuleBreadth } from '@/server/modules/rules/domain/rule-breadth'
 
 import {
   DUPLICATE_DAY_WINDOW,
@@ -61,6 +62,14 @@ export interface ResolveResult {
 
 export const GENERIC_RULE_WARNING =
   'Não criei regra: descrição genérica demais. A categoria ficou só neste lançamento.'
+
+export const broadRuleWarning = (breadth: RuleBreadth) =>
+  `Não criei regra: ela também pegaria ${breadth.transactions} lançamentos de ${breadth.counterparts} descrições diferentes, como ${breadth.examples
+    .map((example) => `"${example.slice(0, 60)}"`)
+    .join(', ')}. A categoria ficou só neste lançamento.`
+
+/** Quanto do histórico a guarda de amplitude examina. */
+const BREADTH_WINDOW_DAYS = 365
 
 export interface BatchResult {
   reviewed: string[]
@@ -250,6 +259,16 @@ export function createReviewService(deps: ReviewDeps) {
     return part ? ({ field: 'rawDescription', op: 'contains', value: part } as const) : null
   }
 
+  /** Descrições dos últimos 12 meses que uma regra desta categoria alcançaria. */
+  async function descriptionsFor(userId: string, type: ReviewCategory['type']) {
+    const from = new Date(noon(deps.today()).getTime() - BREADTH_WINDOW_DAYS * DAY_MS)
+    const txns = await listAll(userId, { from, status: POSTED })
+    return txns
+      .filter((t) => t.kind !== 'TRANSFER' && t.kind !== 'CARD_PAYMENT')
+      .filter((t) => categoryTypeFor(t.kind) === type)
+      .map(rawOf)
+  }
+
   async function saveRule(
     userId: string,
     description: string,
@@ -258,6 +277,11 @@ export function createReviewService(deps: ReviewDeps) {
   ) {
     const conditions = ruleConditionFor(raw)
     if (!conditions) return { rule: null, ruleCondition: null, warning: GENERIC_RULE_WARNING }
+    const descriptions = await descriptionsFor(userId, category.type)
+    const breadth = assessRuleBreadth(conditions, raw, descriptions)
+    if (breadth.tooBroad) {
+      return { rule: null, ruleCondition: null, warning: broadRuleWarning(breadth) }
+    }
     const ruleCondition =
       conditions.field === 'merchantKey'
         ? `estabelecimento igual a "${conditions.value}"`

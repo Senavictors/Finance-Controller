@@ -122,7 +122,7 @@ export const REVISAO_TOOLS: DomainTool<RevisaoDeps>[] = [
     name: 'revisar_lancamento',
     title: 'Revisar um lançamento',
     description:
-      'Define a categoria (category) ou aceita a primeira sugestão (acceptSuggestion) e marca como revisado. alwaysForMerchant cria ou atualiza a regra do estabelecimento (ou da contraparte, em Pix, TED e boleto); descrição genérica demais não vira regra e volta em aviso.',
+      'Define a categoria (category) ou aceita a primeira sugestão (acceptSuggestion) e marca como revisado. alwaysForMerchant cria ou atualiza a regra do estabelecimento (ou da contraparte, em Pix, TED e boleto); descrição genérica demais, ou que pegaria várias outras descrições, não vira regra e volta em aviso.',
     write: true,
     schema: z.object({
       id,

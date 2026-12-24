@@ -205,3 +205,46 @@ describe('fila de revisão', () => {
     }
   })
 })
+
+describe('"sempre usar": guarda de amplitude', () => {
+  async function always(service: Awaited<ReturnType<typeof setup>>['service'], id: string) {
+    return service.resolveReviewItem(USER, { id, categoryId: 'c-food', alwaysForMerchant: true })
+  }
+
+  it('não cria regra que pegaria muitas descrições diferentes', async () => {
+    const { service, add, rules, env } = await setup()
+    for (const name of ['ALFA', 'BETA', 'GAMA', 'DELTA']) {
+      await add(`sintetico-operacao-xyz EMPRESA ${name}`, { review: 'REVIEWED' })
+    }
+    const txn = await add('sintetico-operacao-xyz PESSOA SINTETICA')
+
+    const result = await always(service, txn.id)
+
+    expect(result).toMatchObject({ reviewed: true, rule: null, ruleCondition: null })
+    expect(result.warning).toContain('4 lançamentos de 4 descrições diferentes')
+    expect(result.warning).toContain('"sintetico-operacao-xyz EMPRESA ')
+    expect(await rules.listRules(USER)).toEqual([])
+    expect(env.repo.txns.get(txn.id)).toMatchObject({ categoryId: 'c-food', review: 'REVIEWED' })
+  })
+
+  it('cria a regra do estabelecimento recorrente', async () => {
+    const { service, add } = await setup()
+    for (let i = 0; i < 9; i++) await add('PADARIA SINTETICA', { review: 'REVIEWED' })
+    const txn = await add('PADARIA SINTETICA')
+
+    expect(await always(service, txn.id)).toMatchObject({ rule: 'CREATED', warning: null })
+  })
+
+  it('ignora o que tem mais de 12 meses', async () => {
+    const { service, add } = await setup()
+    for (const name of ['ALFA', 'BETA', 'GAMA']) {
+      await add(`sintetico-operacao-xyz EMPRESA ${name}`, {
+        review: 'REVIEWED',
+        date: day('2025-01-01'),
+      })
+    }
+    const txn = await add('sintetico-operacao-xyz PESSOA SINTETICA')
+
+    expect(await always(service, txn.id)).toMatchObject({ rule: 'CREATED' })
+  })
+})
