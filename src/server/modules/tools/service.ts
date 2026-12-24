@@ -11,6 +11,7 @@ import { getConciliacaoDeps } from './domains/conciliacao-deps'
 import { getConferenciaDeps } from './domains/conferencia-deps'
 import { getImportacaoDeps } from './domains/importacao-deps'
 import { getRevisaoDeps } from './domains/revisao-deps'
+import { getRitualDeps } from './domains/ritual-deps'
 import { getContasDeps } from './domains/contas-deps'
 import { getDividasRendaDeps } from './domains/dividas-renda-deps'
 import { getPlanejamentoDeps } from './domains/planejamento-deps'
@@ -53,6 +54,9 @@ function lazyDomains(): DomainDeps {
     },
     get revisao() {
       return (cache.revisao ??= getRevisaoDeps())
+    },
+    get ritual() {
+      return (cache.ritual ??= getRitualDeps())
     },
   }
 }
