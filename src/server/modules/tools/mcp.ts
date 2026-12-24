@@ -67,6 +67,13 @@ function safeMessage(error: unknown): string {
   ) {
     return error.message
   }
+  // Só o tipo e o código do erro: mensagem e argumentos podem conter dados financeiros.
+  const code = (error as { code?: unknown } | null)?.code
+  console.error(
+    '[mcp] falha inesperada em tool:',
+    error instanceof Error ? error.name : 'erro desconhecido',
+    typeof code === 'string' ? code : '',
+  )
   return 'Falha ao executar a tool.'
 }
 

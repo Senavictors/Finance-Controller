@@ -45,6 +45,10 @@ export function defineTool<D, S extends z.ZodType>(tool: {
 export const dateString = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T12:00:00.000Z`)
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  }, 'Data inexistente no calendário.')
   .describe('Data AAAA-MM-DD')
 
 /** Centavos inteiros → reais com duas casas, para a saída das tools. */

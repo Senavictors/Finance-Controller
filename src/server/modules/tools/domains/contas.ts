@@ -356,7 +356,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'criar_lancamento',
     title: 'Criar lançamento avulso',
     description:
-      'Grava um gasto (expense) ou uma entrada (income) em conta que não é cartão de crédito. Compras no cartão usam criar_compra_no_cartao; dinheiro entre contas próprias usa criar_transferencia.',
+      'Grava um gasto (expense) ou uma entrada (income) em conta que não é cartão de crédito. Compras no cartão usam criar_compra_no_cartao; dinheiro entre contas próprias usa criar_transferencia. Com data futura, informe status PLANNED, senão o valor já entra no saldo atual. Se o lançamento corresponde a um previsto de recorrência ou de renda, não crie outro: use confirmar_previsto ou confirmar_renda.',
     write: true,
     schema: z.object({
       date: dateString,

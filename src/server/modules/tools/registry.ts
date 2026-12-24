@@ -12,14 +12,9 @@ import { CARTOES_TOOLS, type CartoesDeps } from './domains/cartoes'
 import { CONTAS_TOOLS, type ContasDeps } from './domains/contas'
 import { DIVIDAS_RENDA_TOOLS, type DividasRendaDeps } from './domains/dividas-renda'
 import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './domains/planejamento'
-import { ToolError, type DomainTool, type ToolContext } from './kit'
+import { dateString, ToolError, type DomainTool, type ToolContext } from './kit'
 
 export { ToolError, type ToolContext }
-
-const dateString = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .describe('Data AAAA-MM-DD')
 
 const periodSchema = z.object({
   from: dateString.describe('Primeiro dia do período, AAAA-MM-DD'),
@@ -314,7 +309,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'atualizar_lancamento',
     title: 'Corrigir um lançamento',
     description:
-      'Corrige categoria, descrição, valor, data ou situação de um lançamento existente (id vem de listar_lancamentos).',
+      'Corrige categoria, descrição, valor, data ou situação de um lançamento existente (id vem de listar_lancamentos). Não mude o valor de um ajuste de saldo: refaça a conferência com conferir_saldo.',
     write: true,
     schema: updateSchema,
     async run(deps, ctx, args) {
@@ -343,7 +338,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'excluir_lancamento',
     title: 'Excluir um lançamento',
     description:
-      'Apaga um lançamento de forma definitiva. Use só quando o dono pedir ou para desfazer um lançamento importado por engano.',
+      'Apaga um lançamento de forma definitiva. Use só quando o dono pedir ou para desfazer um lançamento importado por engano. Não use em parcela de compra no cartão (use excluir_compra_no_cartao), em transferência (use excluir_transferencia) nem em ajuste criado por conferir_saldo.',
     write: true,
     destructive: true,
     schema: deleteSchema,

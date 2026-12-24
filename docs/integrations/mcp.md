@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (task FC2-EX-01); decisões em ADR-025 e ADR-033
-ultima-revisao: FC2-EX-01 2026-12-23
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01 e FC2-EX-02); decisões em ADR-025 e ADR-033
+ultima-revisao: FC2-EX-02 2026-12-24
 ---
 
 # MCP (conector do Claude)
@@ -28,6 +28,19 @@ Endpoint `POST /api/mcp`: Streamable HTTP sem estado (cada POST devolve um JSON)
 | `excluir_lancamento` | escrita, destrutiva | Apaga um lançamento |
 
 Erros de regra voltam como resultado da tool com `isError: true` e mensagem em português; erro interno vira "Falha ao executar a tool." (sem detalhe).
+
+### Tools por domínio (FC2-EX-02)
+
+O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 72 tools; as de domínio ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
+
+| Domínio | Arquivo | Tools |
+| --- | --- | --- |
+| Contas, categorias, lançamentos, saldo | `domains/contas.ts` | `listar_contas`, `criar_conta`, `atualizar_conta`, `arquivar_conta`, `excluir_conta`, `criar_categoria`, `atualizar_categoria`, `criar_lancamento`, `mover_lancamento_de_conta`, `criar_transferencia`, `listar_transferencias`, `excluir_transferencia`, `consultar_saldo`, `posicao_geral`, `conferir_saldo`, `listar_conferencias` |
+| Cartões | `domains/cartoes.ts` | `resumo_do_cartao`, `listar_faturas`, `detalhar_fatura`, `listar_compras_parceladas`, `criar_compra_no_cartao`, `excluir_compra_no_cartao`, `pagar_fatura`, `mover_lancamento_de_fatura`, `estornar_compra_no_cartao`, `antecipar_parcelas`, `recalcular_faturas` |
+| Planejamento | `domains/planejamento.ts` | `consultar_disponivel`, `listar_recorrencias`, `criar_recorrencia`, `atualizar_recorrencia`, `desativar_recorrencia`, `listar_previstos_pendentes`, `confirmar_previsto`, `listar_metas`, `criar_meta`, `atualizar_meta`, `arquivar_meta`, `aportar_na_meta`, `reordenar_metas`, `converter_desejo_em_compra`, `consultar_orcamento`, `definir_flex`, `salvar_linha_de_orcamento`, `remover_linha_de_orcamento` |
+| Dívidas, renda, MEI, captura | `domains/dividas-renda.ts` | `listar_dividas`, `criar_emprestimo`, `atualizar_emprestimo`, `encerrar_ou_excluir_emprestimo`, `pagar_parcela_de_emprestimo`, `simular_quitacao`, `custo_do_cheque_especial`, `listar_obrigacoes_pendentes`, `listar_regras_de_renda`, `criar_regra_de_renda`, `atualizar_regra_de_renda`, `excluir_regra_de_renda`, `registrar_presenca`, `projecao_de_renda`, `gerar_rendas_previstas`, `confirmar_renda`, `consultar_mei`, `atualizar_perfil_mei`, `lancar_por_texto`, `desfazer_lancamento_por_texto`, `listar_memoria_de_estabelecimentos` |
+
+Cuidados conhecidos: criação de compra no cartão, pagamento de fatura, estorno, empréstimo, regra de renda, recorrência, meta e aporte não têm chave de idempotência (repetir a chamada duplica); `criar_lancamento`, `criar_transferencia` e `lancar_por_texto` aceitam `clientRequestId`. Não há exclusão definitiva de categoria nem de regra de renda, só arquivamento. Conta com lançamentos só pode ser arquivada.
 
 ## Como ligar no Claude
 1. Em produção, defina `MCP_TOKEN` e `MCP_WRITE_ENABLED=true`.
