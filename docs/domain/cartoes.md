@@ -46,7 +46,13 @@ Tudo em dia de calendário ao meio-dia UTC (ADR-002); nenhuma função do domín
 
 `syncCardStatuses` promove `PLANNED -> PENDING -> CLEARED` por data, é idempotente (segunda chamada sem mudanças), nunca rebaixa nem toca em `RECONCILED`, e recalcula os totais em lote (uma passada por cartão). O vínculo e a promoção rodam em lotes de 100 lançamentos (`SYNC_BATCH_SIZE`), cada um na sua transação, que trava as faturas do cartão antes de escrever; o recálculo dos totais vem no fim. Assim o sync não é atômico: uma falha no meio mantém o que já foi feito (o cache das faturas fica atrasado) e a próxima execução continua. Também vincula lançamentos sem fatura (`setTransactionLinks` com `actor: 'SYSTEM'`; `userLocked.statement` vence). `listStatements` o chama de forma preguiçosa; o cron diário é da F3-01.
 
-O "usado" do resumo do cartão (`cardUsage`, FC2-EX-08) é a dívida em aberto: soma do que falta pagar em cada fatura, menos faturas com crédito, mais lançamentos ainda sem fatura. Pagamento sem a compra correspondente (histórico importado pela metade) não abate. O `usage.used` do ledger (saldo da conta) segue valendo para o aviso de limite na compra e no módulo de dívidas. Inclui as parcelas futuras, como no banco; passar do `creditLimit` devolve `limitWarning: 'LIMIT_EXCEEDED'` e **não bloqueia**.
+O "usado" do cartão (`cardUsage`, FC2-EX-08 e FC2-EX-09) é a dívida em aberto, calculada dos lançamentos do cartão: o que falta pagar em cada fatura (com as parcelas futuras de compras já feitas), menos faturas com crédito, mais lançamentos ainda sem fatura. Regras:
+
+- `ADJUSTMENT` sem fatura é acerto de saldo (saldo inicial, importação, conferência) e não conta, positivo ou negativo. Exceção: o estorno (tag `estorno`), que abate.
+- Assinatura prevista (`PLANNED` com `seriesId`) de data futura não ocupa limite; quando a data chega, conta.
+- `CARD_PAYMENT` e `TRANSFER` sem fatura não contam: pagamento importado sem vínculo com fatura não abate. O mesmo vale para pagamento sem a compra correspondente.
+
+O mesmo número (`getCardUsage`) vai para Cartões, Contas (tela, rota e tools de contas, pelo porto `cardUsage` de `accounts`), `resumo_do_cartao` e o aviso `LIMIT_EXCEEDED` da compra (que **não bloqueia**). Seguem pelo saldo do ledger: o campo `position.usage` da resposta de criação de compra, o total `cardDebt` das contas e o aviso `CREDIT_LIMIT_EXCEEDED` do ledger.
 
 ## Totais da fatura (`computeStatementTotals`)
 

@@ -1,6 +1,6 @@
-import { computeTotals, toAccountView, type AccountTotals, type AccountView } from '../domain/rules'
+import { computeTotals, type AccountTotals, type AccountView } from '../domain/rules'
 import type { AccountDeps } from './ports'
-import { loadOwnedAccount, viewOf } from './shared'
+import { loadOwnedAccount, viewFrom, viewOf } from './shared'
 
 export interface ListAccountsOptions {
   /** Inclui as arquivadas (padrão: não). */
@@ -16,7 +16,8 @@ export interface ListAccountsResult {
 
 /**
  * Contas com a posição do ledger (saldos por balde e uso do limite), por `sortOrder` e nome.
- * Nada é recalculado aqui: os números vêm de `getAccountPosition`/`listAccountPositions`.
+ * Os números vêm de `getAccountPosition`/`listAccountPositions`, exceto o limite usado dos
+ * cartões, que é o do módulo `cards` (`deps.cardUsage`).
  */
 export async function listAccounts(
   deps: AccountDeps,
@@ -34,7 +35,7 @@ export async function listAccounts(
     if (record.isArchived && !opts.includeArchived) continue
     const position =
       byId.get(record.id) ?? (await deps.ledger.getAccountPosition({ userId }, record.id))
-    accounts.push(toAccountView(record, position))
+    accounts.push(await viewFrom(deps, userId, record, position))
   }
   return { accounts, totals: computeTotals(accounts, { excludeBusiness: opts.excludeBusiness }) }
 }

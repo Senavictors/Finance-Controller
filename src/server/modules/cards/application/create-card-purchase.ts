@@ -1,13 +1,16 @@
 import type { AccountPosition, LedgerTxn, TxnSource } from '@/server/modules/ledger'
+import { cardUsage } from '../domain/card-usage'
 import { buildInstallmentSchedule } from '../domain/installments'
 import type { CardsContext, CardsDeps, PurchaseRow } from './ports'
 import {
   cycleFor,
   draftStatement,
   ensureAndLockStatements,
+  listAllTransactions,
   loadCard,
   refreshStatement,
   statusFor,
+  todayOf,
   type StatementSummary,
 } from './shared'
 
@@ -147,7 +150,13 @@ export async function createCardPurchase(
     }
 
     const finalPosition = position!
-    const exceeded = finalPosition.warnings.some((w) => w.code === 'CREDIT_LIMIT_EXCEEDED')
+    // Mesmo cálculo de "usado" das telas: o saldo do ledger não é o limite ocupado.
+    const usage = cardUsage({
+      limit: card.creditLimit,
+      today: todayOf(deps),
+      transactions: await listAllTransactions(uow, { accountId: card.id }),
+    })
+    const exceeded = usage.excess > 0
     return {
       purchase,
       installments,

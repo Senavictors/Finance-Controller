@@ -501,3 +501,21 @@ describe('reorderAccounts', () => {
     )
   })
 })
+
+describe('limite usado do cartão (FC2-EX-09)', () => {
+  it('vem do porto cardUsage, na leitura de uma conta e na lista', async () => {
+    const env = makeAccountsEnv()
+    env.deps.cardUsage = async () => ({ used: 30_000, available: 70_000, excess: 0 })
+    const { account } = await env.svc.createAccount('sintetico-user', {
+      name: 'sintetico-cartao',
+      type: 'CREDIT_CARD',
+      creditLimit: 100_000,
+      closingDay: 10,
+      dueDay: 17,
+    })
+    const expected = { kind: 'CREDIT', limit: 100_000, used: 30_000, available: 70_000 }
+    expect(account.usage).toMatchObject(expected)
+    const { accounts } = await env.svc.listAccounts('sintetico-user')
+    expect(accounts[0]!.usage).toMatchObject(expected)
+  })
+})

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { prisma } from '@/server/db'
+import { getCardsService } from '@/server/modules/cards/service'
 import { getLedgerService } from '@/server/modules/ledger/service'
 
 import { createAccountsService, type AccountsService } from './application/accounts-service'
@@ -18,6 +19,8 @@ export function getAccountsService(): AccountsService {
     ledger: getLedgerService(),
     clock: () => new Date(),
     newId: () => randomUUID(),
+    cardUsage: (userId, accountId, limit) =>
+      getCardsService().getCardUsage({ userId }, accountId, limit),
   })
   return service
 }

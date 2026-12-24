@@ -56,6 +56,15 @@ export interface AccountDeps {
   clock: () => Date
   /** Id novo (gerado ANTES da unit of work, para a nova tentativa reproduzir a mesma chave). */
   newId: () => string
+  /**
+   * Limite usado do cartão (módulo `cards`). Substitui o uso derivado do saldo do ledger nas
+   * contas `CREDIT_CARD`; sem ele (testes só do ledger), vale o do ledger.
+   */
+  cardUsage?: (
+    userId: string,
+    accountId: string,
+    limit: number,
+  ) => Promise<{ used: number; available: number; excess: number }>
 }
 
 export type AccountWarning =
