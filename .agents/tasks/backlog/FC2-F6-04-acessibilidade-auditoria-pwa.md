@@ -155,13 +155,42 @@ Edge cases: texto sobre aura em transição de estado (cross-fade em andamento: 
 
 ## Registro de execução
 ### Alterações realizadas
+- 2026-12-24 (qa-revisor): auditoria parcial em navegador headless e revisão do diff 841c138..2e8217b. Nenhum código alterado.
 ### Arquivos principais
+- `docs/ui/auditoria-visual.md` (achados priorizados).
 ### Decisões
+- Veredito **VETADO** para concluir a task; status permanece `backlog`.
 ### Divergências
+- O relatório desta rodada é `docs/ui/auditoria-visual.md`; o `docs/ui/auditoria-f6.md` previsto no CA-12 ainda não existe.
 ### Pendências
+- Arrasto do sheet descarta formulário preenchido (FC2-F6-01).
+- `--fc-text-3` com 3,5:1; scripts `audit:contrast` e `lint:tokens` não existem.
+- Privacidade não mascara valores sem `R$` em descrições (FC2-F6-02).
+- VoiceOver, instalação no iPhone, Lighthouse, zoom e safe areas sem evidência.
 
 ## Validação
-Comandos e resultados.
+Comandos e resultados (2026-12-24, commit 2e8217b).
+
+- `npm run lint`: sem erros.
+- `npm test`: 237 arquivos passaram, 11 pulados; 3343 testes passaram, 104 pulados.
+- `npm run format:check`: aponta 20 arquivos, só por fim de linha CRLF do checkout Windows (`core.autocrlf=true`); com `prettier --list-different --end-of-line auto .` não sobra nenhum.
+- `npx next build`: não executado nesta rodada (instrução do orquestrador).
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| CA-01 | Não atendido | sem script `audit:contrast` em `package.json` |
+| CA-02 | Não atendido | `tokens-contrast.test.ts` inexistente |
+| CA-03 | Não atendido | `--fc-text-3` 3,5:1 sobre `--fc-ink`; aura não medida |
+| CA-04 | Não atendido | VoiceOver não executado |
+| CA-05 | Não atendido | `capture-sheet.tsx:113` usa 6000 ms; `toast.tsx:38` usa 5000 ms |
+| CA-06 | Parcial | `viewport` sem bloqueio de zoom; 200% não testado |
+| CA-07 | Não atendido | em 390x844: 4 alvos pequenos na Análise, 1 em Lançamentos (e 1 link em frase na Hoje) |
+| CA-08 | Parcial | manifest e metas presentes; sem imagem de abertura; instalação não testada |
+| CA-09 | Não atendido | Lighthouse não executado |
+| CA-10 | Não atendido | sem `lint:tokens`; o diff da F6 não traz cor literal nos componentes |
+| CA-11 | Não verificado | varredura completa não executada |
+| CA-12 | Não atendido | `auditoria-f6.md` inexistente |
+| CA-13 | Parcial | lint e testes ok; build não executado |
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.
