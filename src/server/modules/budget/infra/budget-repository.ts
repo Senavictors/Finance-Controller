@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@/generated/prisma/client'
+import { REFUND_TAG } from '@/server/modules/reports/domain/shared'
 import type {
   BudgetCycleRecord,
   BudgetLineRecord,
@@ -189,6 +190,8 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
               OR: [
                 { kind: 'EXPENSE', seriesId: null },
                 { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
+                // Estorno importado: sem `refundOfId`, reconhecido pela tag.
+                { kind: 'ADJUSTMENT', tags: { has: REFUND_TAG }, seriesId: null },
               ],
             },
           ],
@@ -202,11 +205,15 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
           status: true,
           excludeFromBudget: true,
           refundOf: { select: { kind: true, excludeFromBudget: true } },
+          tags: true,
+          description: true,
+          account: { select: { type: true } },
         },
       })
       // O filtro acima só deixa passar `PLANNED` de parcela vencida: já é gasto.
-      return rows.map((row) => ({
+      return rows.map(({ account, ...row }) => ({
         ...row,
+        accountType: account.type,
         status: row.status === 'PLANNED' ? ('PENDING' as const) : row.status,
         date: toIso(row.date),
       }))

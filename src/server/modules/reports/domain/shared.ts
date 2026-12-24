@@ -19,7 +19,11 @@ export const isSettled = (txn: ReportTxn) => txn.status === 'CLEARED' || txn.sta
  * Crédito no cartão que é pagamento de fatura gravado fora do par `CARD_PAYMENT` (lote importado
  * como entrada ou estorno): não é renda nem abate gasto.
  */
-export const isCardPaymentCredit = (txn: ReportTxn) =>
+export const isCardPaymentCredit = (
+  txn: Pick<ReportTxn, 'kind' | 'amount' | 'description'> & {
+    account: Pick<ReportTxn['account'], 'type'>
+  },
+) =>
   (txn.kind === 'INCOME' || txn.kind === 'ADJUSTMENT') &&
   txn.account.type === 'CREDIT_CARD' &&
   txn.amount > 0 &&

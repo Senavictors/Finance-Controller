@@ -1,3 +1,5 @@
+import type { AccountType } from '@/server/modules/accounts'
+import { isCardPaymentCredit, REFUND_TAG } from '@/server/modules/reports/domain/shared'
 import type { FlexInputTx } from './types'
 
 /** Lançamento como lido do ledger: valor ASSINADO (saída < 0). */
@@ -12,12 +14,35 @@ export interface BudgetLedgerRow {
   excludeFromBudget: boolean
   /** Lançamento original quando este é um estorno (`refundOfId`). */
   refundOf: { kind: FlexInputTx['kind']; excludeFromBudget: boolean } | null
+  /** Tags, descrição e tipo da conta identificam o estorno importado, que não tem `refundOfId`. */
+  tags?: readonly string[]
+  description?: string
+  accountType?: AccountType
+}
+
+/**
+ * Estorno importado: `ADJUSTMENT` com a tag de estorno. Sem a tag é ajuste de conferência de
+ * saldo; crédito no cartão que é pagamento de fatura também não abate (mesmo critério dos
+ * relatórios).
+ */
+function isImportedRefund(row: BudgetLedgerRow): boolean {
+  if (row.kind !== 'ADJUSTMENT' || !row.tags?.includes(REFUND_TAG)) return false
+  return !(
+    row.accountType &&
+    isCardPaymentCredit({
+      kind: row.kind,
+      amount: row.amount,
+      description: row.description ?? '',
+      account: { type: row.accountType },
+    })
+  )
 }
 
 /**
  * Converte para o contrato da engine (positivo = gasto). O estorno é gravado como `INCOME` com
  * `refundOfId`; quando o original é uma despesa, vira `EXPENSE` negativa (reduz o gasto) e herda
- * a exclusão do original. Demais entradas seguem como `INCOME` e a engine as ignora.
+ * a exclusão do original. O estorno importado (ver `isImportedRefund`) também vira `EXPENSE`
+ * negativa. Demais entradas e ajustes mantêm o tipo e a engine os ignora.
  */
 export function toFlexTx(row: BudgetLedgerRow): FlexInputTx {
   const isExpenseRefund = row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE'
@@ -26,7 +51,7 @@ export function toFlexTx(row: BudgetLedgerRow): FlexInputTx {
     date: row.date,
     amountCents: -row.amount,
     categoryId: row.categoryId,
-    kind: isExpenseRefund ? 'EXPENSE' : row.kind,
+    kind: isExpenseRefund || isImportedRefund(row) ? 'EXPENSE' : row.kind,
     status: row.status,
     excludeFromBudget:
       row.excludeFromBudget || (isExpenseRefund && row.refundOf!.excludeFromBudget),

@@ -1,6 +1,6 @@
 ---
 estado: real
-fonte: src/server/modules/budget/ (domain, application, infra, http); task FC2-F3-03; ADR-021; ADR-022
+fonte: src/server/modules/budget/ (domain, application, infra, http); tasks FC2-F3-03 e FC2-EX-10; ADR-021; ADR-022
 ultima-revisao: 2026-12-24
 ---
 
@@ -49,7 +49,9 @@ Entra: lançamento `EXPENSE` não `PLANNED`, com `excludeFromBudget = false`, da
 
 Reduz: estorno, gravado no ledger como `INCOME` com `refundOfId` apontando para uma despesa. Conta na data do estorno (mesmo que a compra seja de um ciclo anterior) e é ignorado se a despesa original está excluída do orçamento. O desconto de antecipação de parcelas usa o mesmo vínculo.
 
-Não entra: `TRANSFER`, `CARD_PAYMENT`, `FEE`, `INTEREST`, `ADJUSTMENT`, entradas, `PLANNED` e categorias `FIXED`/`NON_MONTHLY`.
+Reduz também o estorno importado (extrato, fatura ou captura), gravado como `ADJUSTMENT` com a tag `estorno` e sem `refundOfId` (FC2-EX-10). Conta na data e na categoria do próprio estorno e respeita o `excludeFromBudget` dele. Crédito no cartão que a descrição identifica como pagamento de fatura não abate (`isCardPaymentCredit`, o mesmo critério dos relatórios). Como não há vínculo com a compra, o app não sabe se o original era ocorrência de série ou estava fora do orçamento: nesses casos o dono marca o estorno com `excludeFromBudget`.
+
+Não entra: `TRANSFER`, `CARD_PAYMENT`, `FEE`, `INTEREST`, `ADJUSTMENT` sem a tag `estorno` (ajuste de conferência de saldo), entradas, `PLANNED` e categorias `FIXED`/`NON_MONTHLY`.
 
 Também não entra a despesa que é ocorrência de série recorrente (`seriesId` preenchido), nem o estorno dela, mesmo sem linha `FIXED` na categoria (FC2-F3-05): a conta já é compromisso fixo na alocação, na sugestão e no custo de vida. Pagamento de parcela de empréstimo e de DAS não tem `seriesId` e segue a regra da categoria.
 

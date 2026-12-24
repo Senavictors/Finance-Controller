@@ -290,6 +290,60 @@ describe('getFlex', () => {
     ])
   })
 
+  describe('estorno importado (sem refundOf)', () => {
+    const buy = () => row(USER, { amount: -5_000, description: 'sintetico-compra' })
+    const credit = (overrides: Partial<BudgetLedgerRow> = {}) =>
+      row(USER, {
+        amount: 5_000,
+        kind: 'ADJUSTMENT',
+        tags: ['estorno'],
+        description: 'sintetico-estorno',
+        accountType: 'CREDIT_CARD',
+        ...overrides,
+      })
+
+    async function spent(rows: Array<BudgetLedgerRow & { userId: string }>) {
+      const { deps } = setup({ transactions: rows })
+      await upsertBudgetCycle(USER, { today: TODAY, flexCents: 90_000 }, deps)
+      await addLine(deps, 'mercado', 'FLEX', 20_000)
+      const view = await getFlex(USER, { today: TODAY }, deps)
+      return {
+        total: view.spentCents,
+        line: view.watch[0]!.spentCents,
+        category: view.byCategory.find((c) => c.categoryId === 'mercado')?.spentCents ?? 0,
+      }
+    }
+
+    const nothing = { total: 0, line: 0, category: 0 }
+    const full = { total: 5_000, line: 5_000, category: 5_000 }
+
+    it('abate a compra no total, na linha e na categoria', async () => {
+      expect(await spent([buy(), credit()])).toEqual(nothing)
+      expect(await spent([buy(), credit({ accountType: 'CHECKING' })])).toEqual(nothing)
+    })
+
+    it('ajuste de conferência sem a tag não altera o gasto', async () => {
+      expect(await spent([buy(), credit({ tags: [] })])).toEqual(full)
+    })
+
+    it('pagamento de fatura creditado no cartão não abate', async () => {
+      expect(await spent([buy(), credit({ description: 'Pagamento recebido' })])).toEqual(full)
+    })
+
+    it('respeita excludeFromBudget', async () => {
+      expect(await spent([buy(), credit({ excludeFromBudget: true })])).toEqual(full)
+    })
+
+    it('estorno vinculado (refundOf) abate uma vez só', async () => {
+      const linked = row(USER, {
+        amount: 2_000,
+        kind: 'INCOME',
+        refundOf: { kind: 'EXPENSE', excludeFromBudget: false },
+      })
+      expect(await spent([buy(), linked])).toEqual({ total: 3_000, line: 3_000, category: 3_000 })
+    })
+  })
+
   it('ciclo virtual: flex zero, mas o gasto aparece', async () => {
     const { deps } = setup({ transactions: [row(USER)] })
     const view = await getFlex(USER, { today: TODAY }, deps)

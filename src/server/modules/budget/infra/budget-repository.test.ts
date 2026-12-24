@@ -108,8 +108,8 @@ describe('repositório Prisma do orçamento', () => {
   it('lê lançamentos e categorias só do usuário, sem PLANNED', async () => {
     const { db, repo } = setup()
     db.transaction.findMany.mockResolvedValue([
-      { id: 't1', date: noon('2026-10-06'), status: 'CLEARED' },
-      { id: 't2', date: noon('2026-10-07'), status: 'PLANNED' },
+      { id: 't1', date: noon('2026-10-06'), status: 'CLEARED', account: { type: 'CHECKING' } },
+      { id: 't2', date: noon('2026-10-07'), status: 'PLANNED', account: { type: 'CREDIT_CARD' } },
     ])
     const rows = await repo.listCycleTransactions(USER, {
       start: '2026-10-05',
@@ -117,8 +117,8 @@ describe('repositório Prisma do orçamento', () => {
       today: '2026-10-08',
     })
     expect(rows).toEqual([
-      { id: 't1', date: '2026-10-06', status: 'CLEARED' },
-      { id: 't2', date: '2026-10-07', status: 'PENDING' },
+      { id: 't1', date: '2026-10-06', status: 'CLEARED', accountType: 'CHECKING' },
+      { id: 't2', date: '2026-10-07', status: 'PENDING', accountType: 'CREDIT_CARD' },
     ])
     expect(db.transaction.findMany.mock.calls[0]![0].where).toMatchObject({
       userId: USER,
@@ -127,7 +127,7 @@ describe('repositório Prisma do orçamento', () => {
         lte: new Date('2026-11-04T23:59:59.999Z'),
       },
     })
-    // Só despesa e estorno de despesa: receita comum, transferência e fatura nem são lidas.
+    // Só despesa e estorno (vinculado ou importado): receita comum, transferência e fatura nem são lidas.
     const [byStatus, byKind] = db.transaction.findMany.mock.calls[0]![0].where.AND
     // `PLANNED` só entra se for parcela de cartão com data já alcançada.
     expect(byStatus.OR).toEqual([
@@ -143,7 +143,13 @@ describe('repositório Prisma do orçamento', () => {
     expect(byKind.OR).toEqual([
       { kind: 'EXPENSE', seriesId: null },
       { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
+      { kind: 'ADJUSTMENT', tags: { has: 'estorno' }, seriesId: null },
     ])
+    expect(db.transaction.findMany.mock.calls[0]![0].select).toMatchObject({
+      tags: true,
+      description: true,
+      account: { select: { type: true } },
+    })
     await repo.listExpenseCategories(USER)
     expect(db.category.findMany.mock.calls[0]![0].where).toEqual({
       userId: USER,

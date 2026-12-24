@@ -1,3 +1,4 @@
+import { REFUND_TAG } from '@/server/modules/reports/domain/shared'
 import type {
   BudgetCategory,
   BudgetCycleRecord,
@@ -140,7 +141,9 @@ export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore
             row.date <= window.end &&
             !row.seriesId &&
             !row.refundOfSeriesId &&
-            (row.kind === 'EXPENSE' || (row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE')),
+            (row.kind === 'EXPENSE' ||
+              (row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE') ||
+              (row.kind === 'ADJUSTMENT' && row.tags?.includes(REFUND_TAG) === true)),
         )
         .map((row) => {
           const copy: BudgetLedgerRow & ReadFilterFlags = withoutOwner(row)
