@@ -4,6 +4,7 @@ import * as React from 'react'
 
 import { cn } from '@/lib/utils'
 import { describeAmount, formatAmountText, toneForCents } from '@/components/fc/lib/amount'
+import { prefersReducedMotion } from '@/components/fc/motion/use-reduced-motion'
 
 export type AmountTone = 'auto' | 'in' | 'out' | 'pend' | 'debt' | 'neutral'
 export type AmountSize = 'amount' | 'hero'
@@ -53,10 +54,6 @@ function readCountDurationMs(): number {
   const value = Number.parseFloat(raw)
   if (!Number.isFinite(value)) return 0
   return raw.endsWith('ms') ? value : value * 1000
-}
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 /**

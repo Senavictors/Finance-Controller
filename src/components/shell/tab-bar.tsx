@@ -1,5 +1,6 @@
 'use client'
 
+import type * as React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -23,6 +24,7 @@ export function TabBar() {
   const active = activeTabKey(pathname)
   const { open } = useCapture()
   const keyboardOpen = useKeyboardOpen()
+  const activeSlot = TAB_ITEMS.findIndex((item) => item.key === active)
 
   return (
     <nav
@@ -31,7 +33,20 @@ export function TabBar() {
       data-hidden={keyboardOpen || undefined}
       className="fc-shell-bar"
     >
-      <GlassCard variant="bar" padding="none" className="fc-tabbar grid grid-cols-5 items-center">
+      <GlassCard
+        variant="bar"
+        padding="none"
+        className="fc-tabbar relative grid grid-cols-5 items-center"
+      >
+        {activeSlot >= 0 ? (
+          <span
+            aria-hidden="true"
+            className="fc-tab-indicator pointer-events-none absolute top-1.5 left-0 flex w-1/5 justify-center"
+            style={{ '--fc-tab-i': activeSlot } as React.CSSProperties}
+          >
+            <span className="rounded-fc-pill bg-fc-iris-hi h-0.5 w-6" />
+          </span>
+        ) : null}
         {TAB_ITEMS.map((item) => {
           if (item.href === null) {
             return (
@@ -44,7 +59,7 @@ export function TabBar() {
                   className={cn(
                     'rounded-fc-pill bg-fc-iris text-fc-text-on-accent shadow-fc-glow grid size-14 -translate-y-3.5 place-items-center',
                     'ease-fc-spring transition-[scale,background-color] duration-(--fc-dur-fast)',
-                    'hover:bg-fc-iris-hi active:bg-fc-iris-lo active:scale-95',
+                    'hover:bg-fc-iris-hi active:bg-fc-iris-lo active:scale-(--fc-press-scale)',
                     focusRing,
                   )}
                 >
@@ -63,17 +78,11 @@ export function TabBar() {
               aria-current={isActive ? 'page' : undefined}
               className={cn(
                 'min-h-fc-touch rounded-fc-md relative flex h-full flex-col items-center justify-center gap-1',
-                'ease-fc transition-colors duration-(--fc-dur-fast)',
+                'ease-fc transition-[scale,color] duration-(--fc-dur-fast) active:scale-(--fc-press-scale)',
                 isActive ? 'text-fc-iris-hi' : 'text-fc-text-3 hover:text-fc-text-2',
                 focusRing,
               )}
             >
-              {isActive ? (
-                <span
-                  aria-hidden="true"
-                  className="rounded-fc-pill bg-fc-iris-hi absolute top-1.5 h-0.5 w-6"
-                />
-              ) : null}
               <NavIcon name={item.icon} className="size-6" />
               <span className="fc-tab-label">{item.label}</span>
             </Link>

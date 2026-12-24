@@ -94,7 +94,7 @@ Painel modal inferior (captura, edição, filtros), sobre Base UI Dialog.
 
 - Props: `open`, `onOpenChange`, `title`, `children`, `snap` (`auto` | `tall`), `className`.
 - Scrim `--fc-scrim` (`--fc-z-scrim`), corpo `--fc-glass-sheet` com `--fc-blur-sheet`, cantos `--fc-radius-sheet`, alça, `--fc-z-sheet`, `padding-bottom: calc(var(--fc-space-4) + env(safe-area-inset-bottom))`.
-- Fecha com Esc, toque no scrim ou arrasto > 80px (só pela alça/cabeçalho; não conflita com a rolagem do conteúdo). Prende o foco e o devolve ao elemento de origem.
+- Fecha com Esc, toque no scrim, botão ou arrasto para baixo (alça/cabeçalho, ou o corpo no topo da rolagem), com rubber band, velocidade e mola; ver [`motion.md`](motion.md). Prende o foco e o devolve ao elemento de origem.
 - Requer `viewport-fit=cover` no `<meta viewport>` para o `env(safe-area-inset-*)` valer no iPhone (declarado em `src/app/layout.tsx` pela F0-05).
 - Don't: empilhar sheets; formulários longos.
 

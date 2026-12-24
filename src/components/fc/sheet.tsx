@@ -6,6 +6,7 @@ import { X } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { IconButton } from '@/components/fc/icon-button'
+import { useSheetDrag } from '@/components/fc/motion/use-sheet-drag'
 
 export type SheetProps = {
   open: boolean
@@ -17,12 +18,9 @@ export type SheetProps = {
   className?: string
 }
 
-/** Arrasto (px) para baixo a partir do qual o sheet fecha. */
-const DISMISS_DISTANCE_PX = 80
-
 /**
- * Bottom sheet sobre Base UI Dialog. Fecha com Esc, toque no scrim ou arrasto > 80px
- * pela alça/cabeçalho (o arrasto não conflita com a rolagem do conteúdo). O Dialog
+ * Bottom sheet sobre Base UI Dialog. Fecha com Esc, toque no scrim ou arrasto para baixo
+ * (alça/cabeçalho, ou o corpo quando está no topo da rolagem; ver `useSheetDrag`). O Dialog
  * prende o foco e o devolve ao elemento de origem ao fechar.
  */
 export function Sheet({
@@ -33,50 +31,13 @@ export function Sheet({
   snap = 'auto',
   className,
 }: SheetProps) {
-  const popupRef = React.useRef<HTMLDivElement>(null)
-  const drag = React.useRef<{ pointerId: number; startY: number; dy: number } | null>(null)
-
-  const setDragOffset = (value: string) => {
-    popupRef.current?.style.setProperty('--fc-sheet-dy', value)
-  }
-
-  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return
-    drag.current = { pointerId: event.pointerId, startY: event.clientY, dy: 0 }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    popupRef.current?.setAttribute('data-dragging', 'true')
-  }
-
-  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = drag.current
-    if (!state || state.pointerId !== event.pointerId) return
-    state.dy = Math.max(0, event.clientY - state.startY)
-    setDragOffset(`${state.dy}px`)
-  }
-
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = drag.current
-    if (!state || state.pointerId !== event.pointerId) return
-    drag.current = null
-    popupRef.current?.removeAttribute('data-dragging')
-    if (state.dy > DISMISS_DISTANCE_PX && event.type === 'pointerup') {
-      setDragOffset('100%')
-      onOpenChange(false)
-    } else {
-      setDragOffset('0px')
-    }
-  }
+  const { popupRef, backdropRef, bodyRef, headerHandlers } = useSheetDrag(open, onOpenChange)
 
   return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={onOpenChange}
-      onOpenChangeComplete={(isOpen) => {
-        if (!isOpen) setDragOffset('0px')
-      }}
-    >
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop
+          ref={backdropRef}
           data-slot="sheet-scrim"
           className="fc-sheet-backdrop bg-fc-scrim fixed inset-0 z-(--fc-z-scrim)"
         />
@@ -96,10 +57,7 @@ export function Sheet({
         >
           <div
             data-slot="sheet-drag-zone"
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
+            {...headerHandlers}
             className="shrink-0 cursor-grab touch-none select-none active:cursor-grabbing"
           >
             <div
@@ -117,7 +75,11 @@ export function Sheet({
               />
             </div>
           </div>
-          <div className="px-fc-gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pt-2 pb-[calc(var(--fc-space-4)+env(safe-area-inset-bottom))]">
+          <div
+            ref={bodyRef}
+            data-slot="sheet-body"
+            className="px-fc-gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pt-2 pb-[calc(var(--fc-space-4)+env(safe-area-inset-bottom))]"
+          >
             {children}
           </div>
         </Dialog.Popup>

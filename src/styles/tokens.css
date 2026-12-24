@@ -120,6 +120,113 @@
   --fc-dur-base: 380ms;
   --fc-dur-slow: 550ms;
   --fc-dur-count: 900ms; /* contagem animada de números */
+  --fc-press-scale: 0.97; /* feedback de toque (não há vibração no Safari iOS) */
+  /* spring:start (gerado por scripts/gen-spring-tokens.mjs; não edite à mão) */
+  --fc-spring-snappy: linear(
+    0,
+    0.0184,
+    0.0649,
+    0.1299,
+    0.2059,
+    0.2872,
+    0.3696,
+    0.45,
+    0.5262,
+    0.5968,
+    0.661,
+    0.7185,
+    0.7691,
+    0.8132,
+    0.8512,
+    0.8833,
+    0.9103,
+    0.9327,
+    0.951,
+    0.9658,
+    0.9775,
+    0.9866,
+    0.9937,
+    0.9989,
+    1.0027,
+    1.0053,
+    1.007,
+    1.008,
+    1.0084,
+    1.0084,
+    1.0081,
+    1.0077,
+    1.0071,
+    1.0064,
+    1.0057,
+    1.005,
+    1.0044,
+    1.0037,
+    1.0032,
+    1.0026,
+    1.0022,
+    1.0018,
+    1.0014,
+    1.0011,
+    1.0009,
+    1.0007,
+    1.0005,
+    1.0004,
+    1
+  );
+  --fc-dur-spring-snappy: 420ms;
+  --fc-spring-gentle: linear(
+    0,
+    0.0164,
+    0.058,
+    0.1164,
+    0.1851,
+    0.2593,
+    0.3351,
+    0.4098,
+    0.4814,
+    0.5486,
+    0.6107,
+    0.6672,
+    0.7179,
+    0.763,
+    0.8026,
+    0.8371,
+    0.8668,
+    0.8923,
+    0.9139,
+    0.932,
+    0.9472,
+    0.9597,
+    0.9699,
+    0.9781,
+    0.9847,
+    0.99,
+    0.994,
+    0.9971,
+    0.9995,
+    1.0012,
+    1.0023,
+    1.0031,
+    1.0036,
+    1.0038,
+    1.0039,
+    1.0038,
+    1.0036,
+    1.0034,
+    1.0031,
+    1.0028,
+    1.0025,
+    1.0022,
+    1.002,
+    1.0017,
+    1.0015,
+    1.0013,
+    1.0011,
+    1.0009,
+    1
+  );
+  --fc-dur-spring-gentle: 560ms;
+  /* spring:end */
 
   /* ---------- Z-index ---------- */
   --fc-z-tabbar: 5;
@@ -134,5 +241,16 @@
     --fc-dur-base: 1ms;
     --fc-dur-slow: 1ms;
     --fc-dur-count: 1ms;
+    --fc-dur-spring-snappy: 1ms;
+    --fc-dur-spring-gentle: 1ms;
+    --fc-press-scale: 1;
+  }
+}
+
+/* Safari sem linear(): volta para a curva cubic-bezier. */
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root {
+    --fc-spring-snappy: var(--fc-spring);
+    --fc-spring-gentle: var(--fc-spring);
   }
 }

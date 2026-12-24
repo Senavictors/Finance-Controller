@@ -31,7 +31,7 @@ export function ListRow({
     'flex min-h-14 w-full items-center gap-3 py-2 text-left',
     divider && 'border-b border-fc-divider last:border-b-0',
     onPress &&
-      'transition-colors duration-(--fc-dur-fast) ease-fc active:bg-fc-glass-strong outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fc-iris',
+      'transition-[scale,background-color] duration-(--fc-dur-fast) ease-fc active:scale-(--fc-press-scale) active:bg-fc-glass-strong outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fc-iris',
     className,
   )
 

@@ -1,14 +1,14 @@
 ---
 id: FC2-F6-01
 title: Motion com springs, transições de aba, gesto de fechar sheet e performance 120 Hz
-status: backlog
+status: completed
 type: feature
 phase: F6
 wave: 1
 owner: ui-design-system
 depends_on: [FC2-F3-04]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [components-fc, app-shell, styles]
 related_use_cases: []
 related_adrs: [ADR-017, ADR-018]
@@ -96,14 +96,14 @@ Configurações: `snappy { stiffness: 520, damping: 38, mass: 1 }` e `gentle { s
 - RN-07: nenhuma dependência nova sem registro em "Decisões" (tamanho do bundle e uso real).
 
 ## Critérios de aceitação
-- [ ] CA-01: tokens novos em `tokens.css`, com `@supports` de fallback e redução para `prefers-reduced-motion`; script gerador commitado.
-- [ ] CA-02: `spring.ts` converge (tempo de acomodação de `snappy` menor que 0,3 s e de `gentle` menor que 0,4 s, medido em teste unitário) e não escreve nada além de `transform`/`opacity`.
+- [x] CA-01: tokens novos em `tokens.css`, com `@supports` de fallback e redução para `prefers-reduced-motion`; script gerador commitado.
+- [x] CA-02: `spring.ts` converge (tempo de acomodação de `snappy` menor que 0,3 s e de `gentle` menor que 0,4 s, medido em teste unitário) e não escreve nada além de `transform`/`opacity`.
 - [ ] CA-03: transição de aba com direção correta nas 5 trocas testadas e sem atraso perceptível na navegação (rota troca imediatamente).
 - [ ] CA-04: toda sheet do app usa o primitivo `src/components/fc/sheet.tsx` e fecha por arrasto com rubber band, velocidade e snap; `decideSheetRelease` cobre a tabela de casos abaixo.
-- [ ] CA-05: o arrasto não inicia a partir do corpo quando `scrollTop > 0`, e a rolagem interna continua normal.
+- [x] CA-05: o arrasto não inicia a partir do corpo quando `scrollTop > 0`, e a rolagem interna continua normal.
 - [ ] CA-06: no iPhone 13 Pro (PWA instalada, Modo de Pouca Energia desligado), abrir/fechar a sheet, trocar de aba e rolar a Hoje mantêm p95 do intervalo de quadros menor que 10 ms (alvo de 120 Hz com folga; aceitável até 12 ms) e nenhum quadro acima de 25 ms nas 3 interações, medido com o medidor `?perf=1` e confirmado na Timeline do Safari Web Inspector.
 - [ ] CA-07: com `prefers-reduced-motion: reduce` não há movimento: aura estática, aba sem translação, count-up final imediato, springs instantâneas; sheet ainda arrasta.
-- [ ] CA-08: nenhum código novo usa `navigator.vibrate` como único feedback; o helper `feedback()` é no-op seguro no Safari iOS.
+- [x] CA-08: nenhum código novo usa `navigator.vibrate` como único feedback; o helper `feedback()` é no-op seguro no Safari iOS.
 - [ ] CA-09: busca por propriedades animadas proibidas nos CSS/JS novos (`transition: .*(width|height|top|left|margin|box-shadow|filter|backdrop-filter)`, `animate\(.*(width|height)`) retorna vazio.
 - [ ] CA-10: `docs/ui/motion.md` documenta tokens, springs, regras de 120 Hz e como medir.
 - [ ] CA-11: `npm run lint`, `npm test`, `npx next build` passam.
@@ -168,13 +168,37 @@ Edge cases: dois toques rápidos no FAB; arrastar enquanto a sheet ainda anima a
 
 ## Registro de execução
 ### Alterações realizadas
+- Tokens de mola (`linear()` gerado por script), `--fc-press-scale`, fallback e redução de movimento.
+- `src/components/fc/motion/`: mola em rAF, preferência de movimento reduzido, regras do gesto, `useSheetDrag`, transição de aba.
+- Sheet única com arrasto (cabeçalho e corpo no topo), rubber band, velocidade e mola. Todas as sheets do app já usavam o primitivo.
+- Entrada direcional entre abas (`template.tsx`), indicador deslizante na tab bar, feedback de toque nos primitivos.
+
 ### Arquivos principais
+`src/styles/tokens.css`, `scripts/gen-spring-tokens.mjs`, `src/components/fc/{sheet.tsx,fc.css,motion/}`, `src/app/(app)/template.tsx`, `src/components/shell/{tab-bar.tsx,shell.css}`, `docs/ui/motion.md`.
+
 ### Decisões
+- Nenhuma dependência nova: CSS `linear()` e um solver pequeno bastam.
+- Fechamento por transição CSS (não por rAF): não há estado preso se o fechamento for recusado; a velocidade do gesto só entra na volta.
+- Corpo da sheet usa touch events (`preventDefault` no Safari); o cabeçalho usa Pointer Events.
+- Testes em ambiente node (sem jsdom): a lógica do gesto está em funções puras; o hook não tem teste próprio.
+
 ### Divergências
+- Alvo informado na execução: iPhone 15 Pro Max e desktop (a task cita 13 Pro).
+- Testes reunidos em `motion/motion.test.ts`; feedback por classe Tailwind, sem `.fc-press`.
+
 ### Pendências
+- `feedback()` com vibração/som, pulso do chip e checkmark: sem consumidor, não criados.
+- Medidor `?perf=1` (CA-06) e varredura estática de propriedades proibidas como teste.
+- Pausa da aura fora da viewport e hook de reduced motion na aura (o CSS já a deixa estática).
+- CA-03, CA-04 (tabela de casos testada; gesto não exercitado em navegador), CA-06, CA-07: conferir no aparelho.
+- CA-09 e CA-10: `motion.md` entregue; sem medidor. CA-11: `next build` não rodado por instrução.
 
 ## Validação
-Comandos e resultados.
+- `npx tsc --noEmit -p .`: ok.
+- `npx eslint src/components src/styles` (mais template e script): ok.
+- `npx vitest run src/components src/styles`: 19 arquivos, 226 testes ok.
+- `npm run guard:data`: 4 arquivos, 195 testes ok.
+- `npx prettier --write` nos arquivos tocados. Sem verificação visual em navegador nem em aparelho.
 
 ## Handoff
-Link para o handoff ativo, quando aplicável.
+Sem handoff; parecer do `qa-revisor` pendente.

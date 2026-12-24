@@ -59,6 +59,7 @@ export function Chip({
       data-selected={selected || undefined}
       className={cn(
         'fc-text-label rounded-fc-pill inline-flex h-9 max-w-full items-center border pl-3',
+        'ease-fc transition-[scale] duration-(--fc-dur-fast) has-[button:active]:scale-(--fc-press-scale)',
         onRemove ? 'pr-1' : 'pr-3',
         selected
           ? 'border-fc-iris bg-fc-iris-soft text-fc-text'

@@ -22,6 +22,7 @@ Fonte única: `src/components/shell/nav-items.ts`.
 | fora da barra | `/mais`        | Mais                         | `Menu`         |
 
 - `activeTabKey(pathname)` resolve a aba ativa por segmento (`/hoje/x` é `hoje`; `/hojexyz`, `/login` e `/` são `null`). Em `/mais` a tab bar fica sem aba ativa.
+- Trocar de aba anima só a entrada do conteúdo e o indicador da barra ([`motion.md`](motion.md)).
 - O `+` nunca navega: `useCapture().open()` abre o sheet de captura em qualquer rota. A sheet (campo único, chips, `/` e Cmd/Ctrl+K) está descrita em [`captura.md`](captura.md).
 - `Mais` é o botão (`Button asChild` com `Link`) no canto direito do `ScreenHeader` de cada aba. `/mais` lista Relatórios, Contas, Categorias, Regras, Importar, Integrações e Conta como itens "Em breve", sem rota.
 

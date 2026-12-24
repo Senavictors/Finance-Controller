@@ -144,7 +144,7 @@
   left: var(--fc-space-1);
   width: calc((100% - 2 * var(--fc-space-1)) / var(--fc-seg-n, 2));
   transform: translateX(calc(var(--fc-seg-i, 0) * 100%));
-  transition: transform var(--fc-dur-base) var(--fc-spring);
+  transition: transform var(--fc-dur-spring-snappy) var(--fc-spring-snappy);
 }
 
 /* ---------- Toast ---------- */
@@ -176,7 +176,19 @@
 
 .fc-sheet-popup {
   transform: translateY(var(--fc-sheet-dy, 0px));
-  transition: transform var(--fc-dur-base) var(--fc-spring);
+  transition: transform var(--fc-dur-spring-snappy) var(--fc-spring-snappy);
+}
+
+/* Cobre a fresta sob a sheet quando a mola passa do ponto ou o dedo puxa para cima. */
+.fc-sheet-popup::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: calc(var(--fc-space-8) * 4);
+  background: var(--fc-glass-sheet);
+  pointer-events: none;
 }
 
 .fc-sheet-popup[data-starting-style],
@@ -184,8 +196,39 @@
   transform: translateY(100%);
 }
 
-.fc-sheet-popup[data-dragging='true'] {
+.fc-sheet-popup[data-ending-style] {
+  transition: transform var(--fc-dur-spring-gentle) var(--fc-spring-gentle);
+}
+
+.fc-sheet-popup[data-dragging],
+.fc-sheet-backdrop[data-dragging] {
   transition: none;
+}
+
+/* ---------- Troca de aba: só entrada ---------- */
+.fc-tab-transition[data-enter] {
+  animation: fc-tab-in var(--fc-dur-spring-gentle) var(--fc-spring-gentle) backwards;
+}
+
+.fc-tab-transition[data-enter='forward'] {
+  --fc-tab-from: var(--fc-space-3);
+}
+
+.fc-tab-transition[data-enter='back'] {
+  --fc-tab-from: calc(var(--fc-space-3) * -1);
+}
+
+@keyframes fc-tab-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--fc-tab-from));
+  }
+}
+
+/* ---------- Indicador da tab bar ---------- */
+.fc-tab-indicator {
+  transform: translateX(calc(var(--fc-tab-i, 0) * 100%));
+  transition: transform var(--fc-dur-spring-snappy) var(--fc-spring-snappy);
 }
 
 /* ---------- Reduced motion: nada decorativo roda ---------- */
@@ -203,5 +246,10 @@
 
   .fc-skeleton::after {
     display: none;
+  }
+
+  .fc-tab-transition[data-enter],
+  .fc-toast {
+    animation: none;
   }
 }

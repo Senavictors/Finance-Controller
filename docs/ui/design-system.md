@@ -197,6 +197,8 @@ Comportamento: três blobs radiais deslocam-se lentamente (ciclo de 12 a 20 s, s
 
 ## Motion
 
+Molas, gesto e transições implementados: [`motion.md`](motion.md).
+
 | Token | Valor | Uso |
 |---|---|---|
 | `--fc-ease` | cubic-bezier(0.2, 0.8, 0.2, 1) | transições gerais |

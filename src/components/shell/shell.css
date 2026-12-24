@@ -33,6 +33,8 @@
 .fc-shell-main {
   position: relative;
   z-index: 1;
+  /* A entrada lateral das abas não cria rolagem horizontal (`clip` preserva sticky). */
+  overflow-x: clip;
   padding-inline: var(--fc-gutter);
   padding-bottom: calc(var(--fc-tabbar-h) + env(safe-area-inset-bottom) + var(--fc-space-4));
 }
