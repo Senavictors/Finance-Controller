@@ -5,6 +5,7 @@ import { confirmPlanned } from './confirm-planned'
 import { createSeries } from './create-series'
 import { listOutstanding } from './list-outstanding'
 import { matchIncomingTransaction } from './match-incoming-transaction'
+import { runDailyJob } from './run-daily-job'
 import {
   bill,
   day,
@@ -257,5 +258,59 @@ describe('atrasados e confirmação manual', () => {
     await expect(
       confirmPlanned(USER, { transactionId: transaction.id }, env.deps),
     ).rejects.toMatchObject({ code: 'RECURRING_USE_INCOME_CONFIRM' })
+  })
+})
+
+describe('autoConfirm seguido do lançamento real', () => {
+  async function autoConfirmed() {
+    const env = makeRecurringEnv()
+    const { series } = await createSeries(USER, bill({ autoConfirm: true }), env.deps)
+    env.clock.now = new Date('2026-10-08T12:00:00.000Z')
+    await runDailyJob(env.deps)
+    expect(txnsOf(env)[0]).toMatchObject({ status: 'CLEARED', amount: -10_000 })
+    return { env, series }
+  }
+
+  it('o real substitui o confirmado automático, sem duplicar', async () => {
+    const { env, series } = await autoConfirmed()
+    const count = txnsOf(env).length
+    const real = await addReal(env, { importHash: 'sintetico-h' })
+
+    const result = await matchIncomingTransaction(USER, real.id, env.deps)
+
+    expect(result).toMatchObject({ status: 'MATCHED', applied: true })
+    expect(txnsOf(env)).toHaveLength(count)
+    expect(txnsOf(env)[0]).toMatchObject({
+      status: 'CLEARED',
+      amount: -10_200,
+      occurrenceKey: `${series.id}:2026-10-08`,
+      importHash: 'sintetico-h',
+    })
+    expect(cachedBuckets(env.ledger.repo, 'acc-a')).toMatchObject({ cleared: -10_200 })
+    expectCacheMatchesLedger(env.ledger.repo)
+
+    // Já vinculado: um segundo lançamento igual não o substitui de novo.
+    const again = await addReal(env)
+    expect((await matchIncomingTransaction(USER, again.id, env.deps)).status).toBe('NO_MATCH')
+  })
+
+  it('confirmado editado pelo dono não é substituído (ADR-024)', async () => {
+    const { env } = await autoConfirmed()
+    await env.ledger.svc.updateTransaction(env.ledger.ctx, txnsOf(env)[0]!.id, { amount: 9_900 })
+    const real = await addReal(env)
+    expect((await matchIncomingTransaction(USER, real.id, env.deps)).status).toBe('NO_MATCH')
+  })
+})
+
+describe('categoria no casamento', () => {
+  it.each([
+    ['RULE', 'cat-1'],
+    ['USER', 'cat-2'],
+  ] as const)('origem %s no lançamento real', async (categorySource, expected) => {
+    const env = makeRecurringEnv()
+    await createSeries(USER, bill({ categoryId: 'cat-1' }), env.deps)
+    const real = await addReal(env, { categoryId: 'cat-2', categorySource })
+    await matchIncomingTransaction(USER, real.id, env.deps)
+    expect(txnsOf(env)[0]).toMatchObject({ status: 'CLEARED', categoryId: expected })
   })
 })

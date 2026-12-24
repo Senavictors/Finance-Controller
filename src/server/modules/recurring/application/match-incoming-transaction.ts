@@ -11,7 +11,7 @@ import { DEFAULT_DAY_TOLERANCE } from '../domain/outstanding'
 import { MAX_DAY_TOLERANCE } from '../domain/series'
 import { applyMatchInUow, hasDependents, legsOf } from './apply-match'
 import type { RecurringDeps, SeriesRecord } from './ports'
-import { isOriginLeg, listAll, requireTxn } from './shared'
+import { isOriginLeg, isUnlinkedAutoConfirmed, listAll, requireTxn } from './shared'
 
 export interface MatchCandidateView extends ScoredCandidate {
   name: string
@@ -54,25 +54,32 @@ async function loadCandidates(
   incoming: LedgerTxn,
 ): Promise<Array<MatchCandidate & { seriesId: string | null }>> {
   const day = toIsoDate(incoming.date)
-  const planned = (
-    await listAll((input) => uow.listTransactions(input), {
+  const around = (status: 'PLANNED' | 'CLEARED') =>
+    listAll((input) => uow.listTransactions(input), {
       accountId: incoming.accountId,
-      status: 'PLANNED',
+      status,
       from: fromIsoDate(addDays(day, -MAX_DAY_TOLERANCE)),
       to: fromIsoDate(addDays(day, MAX_DAY_TOLERANCE)),
     })
-  ).filter(isOriginLeg)
+  const planned = (await around('PLANNED')).filter(isOriginLeg)
+  const confirmed = (await around('CLEARED')).filter((t) => t.seriesId !== null && isOriginLeg(t))
   // Sem série e com vínculo (parcela de cartão/empréstimo) não é previsto casável: casar
   // engoliria uma despesa real dentro da parcela de outra compra.
   const linked = await Promise.all(
     planned.map((t) => t.seriesId === null && deps.repo.hasDependents([t.id], uow.tx)),
   )
-  const matchable = planned.filter((_, i) => !linked[i])
-
-  const ids = [...new Set(planned.flatMap((t) => (t.seriesId ? [t.seriesId] : [])))]
+  const ids = [
+    ...new Set([...planned, ...confirmed].flatMap((t) => (t.seriesId ? [t.seriesId] : []))),
+  ]
   const series = new Map<string, SeriesRecord>(
     (await deps.repo.findSeriesByIds(uow.ctx.userId, ids, uow.tx)).map((s) => [s.id, s]),
   )
+
+  // `autoConfirm` já efetivou a ocorrência, mas o movimento real ainda não chegou.
+  const matchable = [
+    ...planned.filter((_, i) => !linked[i]),
+    ...confirmed.filter((t) => isUnlinkedAutoConfirmed(t, series.get(t.seriesId!))),
+  ]
 
   return Promise.all(
     matchable.map(async (t) => {
@@ -88,7 +95,8 @@ async function loadCandidates(
         name: own?.name ?? t.description,
         description: t.description,
         merchantId: t.merchantId,
-        status: t.status,
+        // Para o score, o confirmado automático ainda é o previsto a ser substituído.
+        status: 'PLANNED',
         seriesActive: own?.isActive ?? true,
         dayTolerance: own?.dayTolerance ?? DEFAULT_DAY_TOLERANCE,
         amountTolerancePct: own?.amountTolerancePct ?? DEFAULT_AMOUNT_TOLERANCE_PCT,

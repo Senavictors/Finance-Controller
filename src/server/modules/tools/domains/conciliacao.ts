@@ -150,8 +150,9 @@ export const CONCILIACAO_TOOLS: DomainTool<ConciliacaoDeps>[] = [
     name: 'casar_lancamento_com_previsto',
     title: 'Casar lançamento com previsto',
     description:
-      'Para o caso ambíguo: o previsto indicado vira o movimento real (valor, data e descrição do lançamento) e o lançamento avulso é removido, sem contar em dobro.',
+      'Para o caso ambíguo: o previsto indicado vira o movimento real (valor, data e descrição do lançamento) e o lançamento avulso é removido, sem contar em dobro. O casamento manual não confere o valor: confira com o dono antes.',
     write: true,
+    destructive: true,
     schema: z.object({ idLancamento: id, idPrevisto: id }),
     async run(deps, ctx, args) {
       const { transaction } = await deps.applyMatch(ctx.userId, {

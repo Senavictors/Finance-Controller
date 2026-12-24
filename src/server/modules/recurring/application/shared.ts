@@ -18,6 +18,22 @@ import {
 } from '../domain/materialize'
 import type { RecurringDeps, SeriesRecord } from './ports'
 
+/**
+ * Ocorrência que o `autoConfirm` efetivou e que ainda não representa um lançamento real. Sem coluna
+ * própria: o confirmado automático não tem `userLocked` nem `importHash`; o casamento e a edição
+ * manual sempre deixam um dos dois.
+ */
+export function isUnlinkedAutoConfirmed(txn: LedgerTxn, series: SeriesRecord | undefined): boolean {
+  return (
+    series?.autoConfirm === true &&
+    txn.status === 'CLEARED' &&
+    txn.source === 'RECURRING' &&
+    txn.occurrenceKey?.startsWith(occurrencePrefix(series.id)) === true &&
+    txn.importHash === null &&
+    !Object.values(txn.userLocked).some(Boolean)
+  )
+}
+
 export function resolveToday(deps: Pick<RecurringDeps, 'clock'>, today?: string): string {
   if (today === undefined) return todayInZone(deps.clock())
   fromIsoDate(today)

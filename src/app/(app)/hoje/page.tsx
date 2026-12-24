@@ -5,6 +5,7 @@ import { ChartColumn, Sparkles, Sun } from 'lucide-react'
 
 import {
   AmountText,
+  Banner,
   Button,
   CategoryIcon,
   EmptyState,
@@ -26,6 +27,17 @@ import { AvailablePanel } from './_components/available-panel'
 
 export const metadata: Metadata = { title: 'Hoje' }
 
+/** Falha da engine omite só o painel do Disponível. Registra apenas o nome do erro. */
+async function loadAvailable(userId: string) {
+  try {
+    const today = calendarDayInZone(new Date())
+    return await getAvailable(userId, { today }, getAvailableDeps())
+  } catch (error) {
+    console.error('[hoje] disponível falhou:', error instanceof Error ? error.name : 'unknown')
+    return null
+  }
+}
+
 /**
  * Hoje: quanto posso gastar e o que vence (engine Disponível, FC2-F3-04), seguido da análise do
  * mês (módulo de relatórios, ADR-033). Server Component fino: nenhum número é calculado aqui.
@@ -38,7 +50,7 @@ export default async function HojePage() {
   const month = today.slice(0, 7)
   const bounds = monthBounds(month)
   const [available, monthReport, yearReport, around] = await Promise.all([
-    getAvailable(session.userId, { today: calendarDayInZone(new Date()) }, getAvailableDeps()),
+    loadAvailable(session.userId),
     getFinancialReport(session.userId, bounds),
     getFinancialReport(session.userId, { from: `${shiftMonth(month, -11)}-01`, to: bounds.to }),
     listReportTxns(session.userId, {
@@ -47,11 +59,19 @@ export default async function HojePage() {
     }),
   ])
 
+  const availablePanel = available ? (
+    <AvailablePanel view={available} />
+  ) : (
+    <Banner tone="pend" title="Disponível indisponível agora">
+      Não foi possível calcular quanto você pode gastar. Recarregue a página em instantes.
+    </Banner>
+  )
+
   if (yearReport.totals.count === 0) {
     return (
       <>
         <ScreenHeader title="Hoje" />
-        <AvailablePanel view={available} />
+        {availablePanel}
         <EmptyState
           className="mt-6"
           icon={<Sun />}
@@ -92,7 +112,7 @@ export default async function HojePage() {
         }
       />
 
-      <AvailablePanel view={available} />
+      {availablePanel}
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <div className="flex min-w-0 flex-col gap-6">

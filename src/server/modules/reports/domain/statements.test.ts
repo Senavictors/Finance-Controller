@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { analyze } from './analyze'
 import { buildCategoryBreakdown } from './by-category'
 import { buildCashflow } from './cashflow'
 import { buildInterestReport } from './interest-paid'
@@ -173,5 +174,32 @@ describe('buildInterestReport', () => {
       { month: '2027-04', total: 4500 },
     ])
     expect(report.deltaPct).toBe(73.8)
+  })
+})
+
+describe('estorno de cartão (crédito INCOME no cartão)', () => {
+  const lazer = category('lazer', 'WANT')
+  const card = { account: 'CREDIT_CARD', category: lazer }
+  const txns = [
+    txn('2027-03-05', -10_000, card),
+    txn('2027-03-20', 4_000, card),
+    txn('2027-03-25', 7_000, { account: 'CREDIT_CARD', kind: 'CARD_PAYMENT' }),
+    txn('2027-03-25', 1_000, { kind: 'INCOME' }),
+  ]
+
+  it('abate categorias e Must/Need/Want', () => {
+    expect(buildCategoryBreakdown(txns, PERIOD, PREVIOUS).total).toBe(6_000)
+    const split = buildNatureSplit(txns, PERIOD)
+    expect(split.parts.find((part) => part.key === 'WANT')!.total).toBe(6_000)
+  })
+
+  it('abate o gasto no relatório base e não vira renda', () => {
+    const report = analyze(txns, PERIOD)
+    expect(report.totals).toMatchObject({ income: 1_000, expense: 6_000, refunds: 4_000 })
+    expect(report.byCategory[0]!.total).toBe(6_000)
+  })
+
+  it('não mexe no caixa', () => {
+    expect(buildCashflow(txns, PERIOD).totals).toMatchObject({ inflow: 1_000, outflow: 0 })
   })
 })
