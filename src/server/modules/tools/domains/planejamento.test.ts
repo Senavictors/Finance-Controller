@@ -14,6 +14,12 @@ import { createInMemoryAvailableReader } from '@/server/modules/budget/infra/in-
 import { createInMemoryBudgetRepository } from '@/server/modules/budget/infra/in-memory-budget-repository'
 import { GoalError } from '@/server/modules/goals'
 import { createInMemoryIdempotencyRepository, createRunOnce } from '@/server/modules/idempotency'
+import { createSeries, listSeries, updateSeries } from '@/server/modules/recurring'
+import { runDailyJob } from '@/server/modules/recurring/application/run-daily-job'
+import {
+  makeRecurringEnv,
+  USER as RECURRING_USER,
+} from '@/server/modules/recurring/application/test-helpers'
 
 import { ToolError } from '../kit'
 import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './planejamento'
@@ -54,6 +60,7 @@ function setup(overrides: Partial<PlanejamentoDeps> = {}) {
     updateSeries: unused,
     deactivateSeries: async () => ({ removed: 3 }),
     listOutstanding: unused,
+    runDailyJob: unused,
     confirmPlanned: unused,
     listGoals: unused,
     createGoal: unused,
@@ -218,5 +225,88 @@ describe('idempotência por clientRequestId (planejamento)', () => {
     const again = await call('aportar_na_meta', args)
     expect(addContribution).toHaveBeenCalledTimes(1)
     expect(again).toEqual({ ...first, jaExistia: true })
+  })
+})
+
+describe('disponível e recorrências completos', () => {
+  const emptyAvailable = (): AvailableDeps => ({
+    budget: {
+      repo: createInMemoryBudgetRepository({}).repo,
+      income: { listIncomeRules: async () => [] },
+    },
+    reader: createInMemoryAvailableReader({}).reader,
+    listDebtObligations: async () => [],
+  })
+
+  it('consultar_disponivel traz ids, série de caixa, piso e cheque especial em reais', async () => {
+    const { call } = setup({
+      listAccounts: async () => [{ id: 'acc-1', name: 'sintetico-conta', isArchived: false }],
+      getAvailable: async (userId, today) => {
+        const base = await getAvailable(userId, { today }, emptyAvailable())
+        const item = {
+          id: 'sintetico-previsto',
+          date: today,
+          label: 'sintetico-luz',
+          kind: 'OUTFLOW',
+          source: 'PLANNED_TX',
+          amountCents: 1_000,
+          isOverdue: false,
+        } as (typeof base.dueItems)[number]
+        return {
+          ...base,
+          dueItems: [item],
+          cashSeries: [{ date: today, balanceCents: 5_000, events: [item] }],
+          floorCents: -20_000,
+          overdraftUse: [{ accountId: 'acc-1', usedCents: 500, limitCents: 20_000 }],
+        }
+      },
+    })
+    expect(await call('consultar_disponivel')).toMatchObject({
+      obrigacoes: [{ id: 'sintetico-previsto' }],
+      cashSeries: [{ saldo: 50, eventos: [{ id: 'sintetico-previsto', valor: 10 }] }],
+      floorCents: -200,
+      overdraftUse: [{ conta: 'sintetico-conta', usado: 5, limite: 200 }],
+    })
+  })
+
+  it('recorrência leva tolerâncias e estabelecimento, e a rotina não duplica', async () => {
+    const { deps: recurringDeps, ledger } = makeRecurringEnv()
+    const { call } = setup({
+      listAccounts: async () => [{ id: 'acc-a', name: 'sintetico-conta', isArchived: false }],
+      createSeries: (_userId, input) => createSeries(RECURRING_USER, input, recurringDeps),
+      updateSeries: (_userId, id, input) => updateSeries(RECURRING_USER, id, input, recurringDeps),
+      listSeries: (_userId, activeOnly) =>
+        listSeries(RECURRING_USER, { activeOnly }, recurringDeps),
+      runDailyJob: () => runDailyJob(recurringDeps, { userId: RECURRING_USER }),
+    })
+    const created = await call('criar_recorrencia', {
+      kind: 'BILL',
+      name: 'sintetico-luz',
+      amountCents: 1_000,
+      account: 'sintetico-conta',
+      dayOfMonth: 8,
+      startDate: '2026-10-08',
+      amountTolerancePct: 15,
+      dayTolerance: 4,
+      merchantId: 'sintetico-loja',
+    })
+    expect(created).toMatchObject({
+      recorrencia: {
+        toleranciaDeValorPct: 15,
+        toleranciaDeDias: 4,
+        estabelecimentoId: 'sintetico-loja',
+      },
+    })
+    const { id } = (created as unknown as { recorrencia: { id: string } }).recorrencia
+    await call('atualizar_recorrencia', { id, dayTolerance: 2, merchantId: null })
+    expect(await call('listar_recorrencias')).toMatchObject({
+      recorrencias: [{ toleranciaDeDias: 2, estabelecimentoId: null }],
+    })
+    const before = ledger.repo.txnsOf('acc-a').length
+    const first = await call('executar_rotina_de_recorrencias')
+    const again = await call('executar_rotina_de_recorrencias')
+    expect(again).toMatchObject({ recorrencias: 1, previstosCriados: 0, falhas: 0 })
+    expect(first).toMatchObject({ falhas: 0 })
+    expect(ledger.repo.txnsOf('acc-a')).toHaveLength(before)
   })
 })

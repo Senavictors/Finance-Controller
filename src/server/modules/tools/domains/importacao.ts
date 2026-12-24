@@ -6,6 +6,12 @@ import { z } from 'zod'
 
 import { isImportError } from '@/server/modules/imports'
 import type {
+  ImportFileInput,
+  ImportFileResult,
+} from '@/server/modules/imports/application/import-file'
+import { csvMappingSchema } from '@/server/modules/imports/domain/file/csv-mapping'
+import { IMPORT_FILE_KINDS, isFileImportError } from '@/server/modules/imports/domain/file/types'
+import type {
   ImportBatchSummary,
   SavedCsvMapping,
 } from '@/server/modules/imports/application/ports'
@@ -15,6 +21,9 @@ import { ToolError, defineTool, norm, reais } from '../kit'
 import type { DomainTool } from '../kit'
 
 export interface ImportacaoDeps {
+  /** Só as contas ativas. */
+  listAccounts(userId: string): Promise<Array<{ id: string; name: string }>>
+  importFile(userId: string, input: ImportFileInput): Promise<ImportFileResult>
   listBatches(userId: string, limit: number): Promise<ImportBatchSummary[]>
   undoBatch(userId: string, input: { batchId: string; dryRun: boolean }): Promise<UndoImportResult>
   listCsvMappings(userId: string): Promise<SavedCsvMapping[]>
@@ -28,7 +37,110 @@ const item = ({ transactionId, date, amountCents, description }: UndoItem) => ({
   descricao: description,
 })
 
+/** O corpo do MCP é limitado a 4 MB e o base64 cresce um terço. */
+export const MAX_TOOL_FILE_BYTES = 3_000_000
+
+const PDF_PASSWORD_MESSAGE =
+  'PDF protegido por senha só pode ser importado pela tela (Mais > Importar). O conector não recebe senhas.'
+
+function decodeFile(content: string): Uint8Array {
+  const text = content.replace(/^data:[^,]*;base64,/, '').replace(/\s+/g, '')
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
+    throw new ToolError('contentBase64 não é um base64 válido.')
+  }
+  const bytes = Buffer.from(text, 'base64')
+  if (bytes.byteLength > MAX_TOOL_FILE_BYTES) {
+    throw new ToolError(
+      'Arquivo maior que 3 MB, o limite pelo conector. Exporte um período menor ou use a tela.',
+    )
+  }
+  return new Uint8Array(bytes)
+}
+
+const importFileSchema = z.object({
+  account: z.string().min(1).max(60).describe('Nome da conta ou cartão de destino.'),
+  contentBase64: z.string().min(1).describe('Conteúdo do arquivo em base64 (até 3 MB).'),
+  filename: z.string().max(200).optional().describe('Só informativo; o formato vem do conteúdo.'),
+  kind: z.enum(IMPORT_FILE_KINDS).optional().describe('Sem ele o formato é detectado.'),
+  mapping: csvMappingSchema.optional().describe('Colunas do CSV, índices a partir de 0.'),
+  saveMapping: z
+    .boolean()
+    .optional()
+    .describe('Guarda o mapping informado para a conta ao gravar (padrão true).'),
+  dryRun: z.boolean().default(true).describe('true: só a prévia, nada é gravado.'),
+})
+
+const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
+  name: 'importar_arquivo',
+  title: 'Importar extrato ou fatura por arquivo',
+  description: [
+    'Importa um arquivo OFX, CSV ou PDF sem senha para uma conta, igual à tela Importar. Comece com dryRun=true (padrão), mostre a prévia ao dono e só então chame com dryRun=false.',
+    'Reenviar o mesmo arquivo não duplica. ATENÇÃO: a deduplicação não é compartilhada com importar_lancamentos; importar o mesmo extrato pelos dois caminhos duplica os lançamentos.',
+    'CSV com colunas não reconhecidas devolve precisaDeMapeamento com os cabeçalhos: repita com mapping. PDF protegido por senha não é aceito.',
+  ].join(' '),
+  write: true,
+  schema: importFileSchema,
+  async run(deps, ctx, args) {
+    const account = (await deps.listAccounts(ctx.userId)).find(
+      (candidate) => norm(candidate.name) === norm(args.account),
+    )
+    if (!account) throw new ToolError(`Conta não encontrada: ${args.account}.`)
+    try {
+      const result = await deps.importFile(ctx.userId, {
+        bytes: decodeFile(args.contentBase64),
+        accountId: account.id,
+        kind: args.kind,
+        mapping: args.mapping,
+        saveMapping: args.saveMapping,
+        dryRun: args.dryRun,
+      })
+      return {
+        previa: result.dryRun,
+        formato: result.kind,
+        conta: account.name,
+        loteId: result.batchId,
+        linhas: result.counts.total,
+        novos: result.counts.new,
+        jaExistentes: result.counts.duplicate,
+        ignorados: result.counts.ignored,
+        comErro: result.counts.error,
+        semCategoria: result.counts.uncategorized,
+        periodo: result.period,
+        avisos: result.warnings.map((warning) => warning.message),
+        previstosConfirmados: result.matchedPlanned,
+        previstosPossiveis: result.pendingMatches.map((pending) => ({
+          lancamentoId: pending.transactionId,
+          candidatos: pending.candidates.map((candidate) => ({
+            id: candidate.id,
+            nome: candidate.name,
+            data: candidate.date,
+            valor: reais(candidate.amount),
+          })),
+        })),
+        fatura: result.statement && {
+          vencimento: result.statement.dueDate,
+          fechamento: result.statement.closingDate,
+          total: result.statement.totalCents === null ? null : reais(result.statement.totalCents),
+        },
+        usouMapeamentoSalvo: result.savedMapping,
+      }
+    } catch (error) {
+      if (isFileImportError(error)) {
+        if (error.code.startsWith('PDF_PASSWORD')) throw new ToolError(PDF_PASSWORD_MESSAGE)
+        if (error.code === 'MAPPING_REQUIRED') {
+          return { precisaDeMapeamento: true, mensagem: error.message, arquivo: error.details }
+        }
+        throw new ToolError(error.message)
+      }
+      if (isImportError(error)) throw new ToolError(error.message)
+      throw error
+    }
+  },
+})
+
 export const IMPORTACAO_TOOLS: DomainTool<ImportacaoDeps>[] = [
+  importFileTool,
+
   defineTool<ImportacaoDeps, z.ZodObject<{ limite: z.ZodOptional<z.ZodNumber> }>>({
     name: 'listar_importacoes',
     title: 'Listar importações',

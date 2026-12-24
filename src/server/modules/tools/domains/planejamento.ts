@@ -37,6 +37,7 @@ import {
   isRecurringError,
   type ConfirmPlannedInput,
   type CreateSeriesInput,
+  type DailyJobResult,
   type OutstandingItem,
   type SeriesResult,
   type SeriesView,
@@ -89,6 +90,8 @@ export interface PlanejamentoDeps {
   updateSeries(userId: string, id: string, input: UpdateSeriesInput): Promise<SeriesResult>
   deactivateSeries(userId: string, id: string): Promise<{ removed: number }>
   listOutstanding(userId: string, today: string): Promise<OutstandingItem[]>
+  /** Job diário de recorrências, só para este usuário. */
+  runDailyJob(userId: string): Promise<DailyJobResult>
   confirmPlanned(
     userId: string,
     input: ConfirmPlannedInput,
@@ -142,6 +145,13 @@ const budgetCents = z.number().int().min(0).max(MAX_BUDGET_CENTS)
 const accountName = z.string().min(1).describe('Nome exato de uma conta existente.')
 const categoryName = z.string().min(1).describe('Chave ou nome de uma categoria existente.')
 const debtName = z.string().min(1).describe('Nome de uma dívida ativa.')
+const tolerancePct = z
+  .number()
+  .int()
+  .min(0)
+  .max(100)
+  .describe('Variação de valor aceita para casar o lançamento com o previsto, em %.')
+const toleranceDays = z.number().int().min(0).max(30).describe('Variação de data aceita, em dias.')
 
 // ---- apoio -----------------------------------------------------------------------------
 
@@ -236,6 +246,9 @@ function seriesOut(series: SeriesView | SeriesResult['series'], name: Names) {
     proximaData: 'nextDate' in series ? series.nextDate : undefined,
     ativa: series.isActive,
     confirmaSozinha: series.autoConfirm,
+    toleranciaDeValorPct: series.amountTolerancePct,
+    toleranciaDeDias: series.dayTolerance,
+    estabelecimentoId: series.merchantId,
   }
 }
 
@@ -269,6 +282,7 @@ async function goalResult(deps: PlanejamentoDeps, userId: string, goal: GoalView
 }
 
 const dueOut = (item: AvailableView['dueItems'][number]) => ({
+  id: item.id,
   data: item.date,
   descricao: item.label,
   sentido: item.kind === 'INFLOW' ? 'entrada' : 'saída',
@@ -299,13 +313,14 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
     name: 'consultar_disponivel',
     title: 'Quanto posso gastar (Disponível)',
     description:
-      'Quanto o dono ainda pode gastar no ciclo e por dia, a próxima renda, as obrigações já consideradas (previstos, faturas, parcelas), o modo Aperto e os atrasados. É a resposta para "posso gastar?". Valores em reais.',
+      'Quanto o dono ainda pode gastar no ciclo e por dia, a próxima renda, as obrigações já consideradas (previstos, faturas, parcelas), o modo Aperto e os atrasados, a série de caixa dia a dia, o piso do cheque especial e o uso dele. O id dos itens previstos serve para confirmar_previsto (não o de fatura, origem STATEMENT, nem o de parcela calculada, com "#"). É a resposta para "posso gastar?". Valores em reais.',
     write: false,
     schema: z.object({}),
     run: (deps: PlanejamentoDeps, ctx) =>
       guard(async () => {
         const view = await deps.getAvailable(ctx.userId, deps.today())
         const cash = view.cashBreakdown
+        const name = await names(deps, ctx.userId)
         return {
           hoje: view.today,
           modo: view.mode === 'APERTO' ? 'Aperto' : 'Normal',
@@ -354,6 +369,17 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
           menorSaldoProjetado: reais(view.minBalanceCents),
           primeiraDataAbaixoDoLimite: view.firstBelowFloorDate,
           premissas: view.budget.assumptions.map((a) => a.message),
+          cashSeries: view.cashSeries.map((point) => ({
+            data: point.date,
+            saldo: reais(point.balanceCents),
+            eventos: point.events.map(dueOut),
+          })),
+          floorCents: reais(view.floorCents),
+          overdraftUse: view.overdraftUse.map((use) => ({
+            conta: name.account(use.accountId),
+            usado: reais(use.usedCents),
+            limite: reais(use.limitCents),
+          })),
         }
       }),
   }),
@@ -401,6 +427,9 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
       startDate: day.describe('Primeira data a partir da qual vale, AAAA-MM-DD'),
       endDate: day.optional().describe('Última data, AAAA-MM-DD'),
       autoConfirm: z.boolean().optional().describe('Confirma sozinha na data.'),
+      amountTolerancePct: tolerancePct.optional(),
+      dayTolerance: toleranceDays.optional(),
+      merchantId: id.optional().describe('Id do estabelecimento.'),
       clientRequestId: operationKey,
     }),
     run: (deps: PlanejamentoDeps, ctx, args) =>
@@ -420,6 +449,9 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
           dtstart: args.startDate,
           until: args.endDate,
           autoConfirm: args.autoConfirm,
+          amountTolerancePct: args.amountTolerancePct,
+          dayTolerance: args.dayTolerance,
+          merchantId: args.merchantId,
         })
         const { value: result, tag } = await once(
           deps.runOnce,
@@ -453,6 +485,9 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
       startDate: day.optional(),
       endDate: day.nullable().optional(),
       autoConfirm: z.boolean().optional(),
+      amountTolerancePct: tolerancePct.optional(),
+      dayTolerance: toleranceDays.optional(),
+      merchantId: id.nullable().optional().describe('null remove.'),
       reactivate: z.literal(true).optional().describe('true: reativa uma desativada.'),
     }),
     run: (deps: PlanejamentoDeps, ctx, args) =>
@@ -472,6 +507,9 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
             dtstart: args.startDate,
             until: args.endDate,
             autoConfirm: args.autoConfirm,
+            amountTolerancePct: args.amountTolerancePct,
+            dayTolerance: args.dayTolerance,
+            merchantId: args.merchantId,
             isActive: args.reactivate,
           }),
         )
@@ -497,6 +535,25 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
       guard(async () => {
         const { removed } = await deps.deactivateSeries(ctx.userId, args.id)
         return { ok: true, id: args.id, previstosRemovidos: removed }
+      }),
+  }),
+  defineTool({
+    name: 'executar_rotina_de_recorrencias',
+    title: 'Executar rotina de recorrências',
+    description:
+      'Gera os previstos das recorrências ativas (próximos 90 dias) e confirma as que confirmam sozinhas, como o job diário. Repetir é seguro: nada é duplicado.',
+    write: true,
+    schema: z.object({}),
+    run: (deps: PlanejamentoDeps, ctx) =>
+      guard(async () => {
+        const result = await deps.runDailyJob(ctx.userId)
+        return {
+          recorrencias: result.series,
+          previstosCriados: result.created,
+          confirmados: result.confirmed,
+          atrasados: result.outstanding,
+          falhas: result.failed,
+        }
       }),
   }),
   defineTool({

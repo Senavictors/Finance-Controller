@@ -305,6 +305,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
       description: description.describe('Estabelecimento ou descrição curta.'),
       category: z.string().min(1).optional().describe('Chave ou nome de uma categoria de gasto.'),
       notes: z.string().trim().max(2000).optional(),
+      merchantId: id.optional().describe('Id do estabelecimento.'),
       clientRequestId: operationKey,
     }),
     run: (deps: CartoesDeps, ctx, args) =>
@@ -333,6 +334,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
               description: args.description,
               categoryId,
               notes: args.notes,
+              ...(args.merchantId ? { merchantId: args.merchantId } : {}),
             }),
         )
         return {

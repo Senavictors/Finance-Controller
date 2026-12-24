@@ -51,6 +51,8 @@ export interface ImportFileInput {
   password?: string
   /** Só lê e conta, sem gravar nada (a prévia da tela). */
   dryRun?: boolean
+  /** `false`: não guarda o mapeamento informado. Padrão: guarda, como a tela. */
+  saveMapping?: boolean
 }
 
 export interface ImportFileResult {
@@ -293,7 +295,8 @@ export async function importFile(
   result.pendingMatches = imported.pendingMatches
 
   // Confirmado: guarda as colunas que o dono indicou. Falha aqui não desfaz a importação.
-  if (!dryRun && parsed.kind === 'CSV' && input.mapping && deps.mappings) {
+  const keepMapping = input.saveMapping !== false
+  if (!dryRun && keepMapping && parsed.kind === 'CSV' && input.mapping && deps.mappings) {
     try {
       await saveCsvMapping(deps.mappings, ctx.userId, account.id, input.mapping, input.bytes)
     } catch (error) {

@@ -22,6 +22,7 @@ import {
   type BalanceAsOf,
   type CreateTransactionInput,
   type CreateTransferInput,
+  isReservedTag,
   type LedgerTxn,
   type ReconcileAccountInput,
   type ReconciliationPreview,
@@ -59,12 +60,17 @@ export type CategoryPatch = {
   icon?: string
   colorKey?: string
   isArchived?: boolean
+  sortOrder?: number
 }
 
 export interface ContasDeps {
   runOnce: RunOnce
   /** Inclui as arquivadas. */
-  listAccounts(userId: string): Promise<{ accounts: AccountView[]; totals: AccountTotals }>
+  listAccounts(
+    userId: string,
+    opts?: { excludeBusiness?: boolean },
+  ): Promise<{ accounts: AccountView[]; totals: AccountTotals }>
+  reorderAccounts(userId: string, ids: string[]): Promise<void>
   createAccount(userId: string, input: CreateAccountInput): Promise<CreateAccountResult>
   updateAccount(userId: string, id: string, patch: UpdateAccountInput): Promise<UpdateAccountResult>
   setAccountArchived(userId: string, id: string, archived: boolean): Promise<{ warnings: string[] }>
@@ -181,17 +187,38 @@ const clientRequestId = z
   .describe(
     'Identificador único deste pedido. Repetir a chamada com o mesmo valor não grava de novo.',
   )
+const assetKey = z.string().min(1).max(40)
+const tags = z
+  .array(z.string().trim().min(1).max(40))
+  .max(20)
+  .optional()
+  .describe('A tag reservada "saldo-inicial" é ignorada.')
+const reservedTagWarning = (values: string[] | undefined) =>
+  values?.some(isReservedTag)
+    ? { avisos: ['A tag "saldo-inicial" é reservada pelo sistema e foi ignorada.'] }
+    : {}
+const TXN_KIND_BY_INPUT = {
+  expense: 'EXPENSE',
+  income: 'INCOME',
+  fee: 'FEE',
+  interest: 'INTEREST',
+  adjustment: 'ADJUSTMENT',
+} as const
 const nature = z
   .enum(['MUST', 'NEED', 'WANT'])
   .describe('MUST: obrigatório. NEED: necessário. WANT: desejo. Só em despesa.')
 
 const accountSummary = (account: AccountView) => ({
+  id: account.id,
   nome: account.name,
   tipo: account.type,
   saldo: reais(account.balance.current),
   saldoPrevisto: reais(account.balance.projected),
   arquivada: account.isArchived,
   emissor: account.issuerKey,
+  bandeira: account.networkKey,
+  cor: account.colorKey,
+  icone: account.icon,
   ...(account.type === 'CREDIT_CARD'
     ? {
         limite: reais(account.creditLimit ?? 0),
@@ -208,12 +235,22 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'listar_contas',
     title: 'Contas e saldos',
     description:
-      'Contas com tipo, saldo atual e previsto em reais; cartões trazem limite, limiteDisponivel (limite menos o limite usado: faturas em aberto e parcelas futuras, que pode diferir do saldo devido), fechamento e vencimento. Arquivadas só com includeArchived.',
+      'Contas com tipo, saldo atual e previsto em reais; cartões trazem limite, limiteDisponivel (limite menos o limite usado: faturas em aberto e parcelas futuras, que pode diferir do saldo devido), fechamento e vencimento. Arquivadas só com includeArchived. excludeBusiness tira as contas PJ do total caixa (a lista continua completa).',
     write: false,
-    schema: z.object({ includeArchived: z.boolean().optional() }),
+    schema: z.object({
+      includeArchived: z.boolean().optional(),
+      excludeBusiness: z.boolean().optional(),
+    }),
     async run(deps, ctx, args) {
-      const { accounts } = await deps.listAccounts(ctx.userId)
+      const { accounts, totals } = await deps.listAccounts(ctx.userId, {
+        excludeBusiness: args.excludeBusiness,
+      })
       return {
+        totais: {
+          caixa: reais(totals.cash),
+          investimentos: reais(totals.investments),
+          dividaDeCartoes: reais(totals.cardDebt),
+        },
         contas: accounts
           .filter((account) => args.includeArchived || !account.isArchived)
           .map(accountSummary),
@@ -231,6 +268,9 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       name: accountName,
       type: z.enum(ACCOUNT_TYPES),
       issuerKey: z.string().optional().describe('Chave do banco emissor.'),
+      networkKey: assetKey.optional().describe('Chave da bandeira do cartão.'),
+      colorKey: assetKey.optional().describe('Chave da cor.'),
+      icon: assetKey.optional().describe('Chave do ícone.'),
       creditLimitCents: cents.optional(),
       closingDay: day.optional(),
       dueDay: day.optional(),
@@ -254,6 +294,9 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
             name: args.name,
             type: args.type,
             issuerKey: args.issuerKey,
+            networkKey: args.networkKey,
+            colorKey: args.colorKey,
+            icon: args.icon,
             creditLimit: args.creditLimitCents,
             closingDay: args.closingDay,
             dueDay: args.dueDay,
@@ -269,13 +312,16 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'atualizar_conta',
     title: 'Atualizar conta',
     description:
-      'Altera nome, tipo (só sem lançamentos), emissor (null remove), limite, cheque especial, fechamento e vencimento. reativar true desarquiva.',
+      'Altera nome, tipo (só sem lançamentos), emissor, bandeira, cor e ícone (null remove), limite, cheque especial, fechamento e vencimento. reativar true desarquiva.',
     write: true,
     schema: z.object({
       account: accountName,
       newName: z.string().min(1).max(60).optional(),
       type: z.enum(ACCOUNT_TYPES).optional(),
       issuerKey: z.string().nullish(),
+      networkKey: assetKey.nullish(),
+      colorKey: assetKey.nullish(),
+      icon: assetKey.nullish(),
       creditLimitCents: cents.optional(),
       closingDay: day.optional(),
       dueDay: day.optional(),
@@ -288,6 +334,9 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
         ...(args.newName !== undefined ? { name: args.newName } : {}),
         ...(args.type !== undefined ? { type: args.type } : {}),
         ...(args.issuerKey !== undefined ? { issuerKey: args.issuerKey } : {}),
+        ...(args.networkKey !== undefined ? { networkKey: args.networkKey } : {}),
+        ...(args.colorKey !== undefined ? { colorKey: args.colorKey } : {}),
+        ...(args.icon !== undefined ? { icon: args.icon } : {}),
         ...(args.creditLimitCents !== undefined ? { creditLimit: args.creditLimitCents } : {}),
         ...(args.closingDay !== undefined ? { closingDay: args.closingDay } : {}),
         ...(args.dueDay !== undefined ? { dueDay: args.dueDay } : {}),
@@ -301,6 +350,29 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       if (!hasPatch) return { ok: true, conta: current.name, reativada: true }
       const { account, warnings } = await deps.updateAccount(ctx.userId, current.id, patch)
       return { conta: accountSummary(account), avisos: warnings }
+    },
+  }),
+  tool({
+    name: 'reordenar_contas',
+    title: 'Reordenar contas',
+    description:
+      'Define a ordem de exibição das contas. Informe nomes ou ids na ordem desejada; as não citadas seguem depois, na ordem atual.',
+    write: true,
+    schema: z.object({ accounts: z.array(z.string().min(1).max(64)).min(1).max(100) }),
+    async run(deps, ctx, args) {
+      const { accounts } = await deps.listAccounts(ctx.userId)
+      const ordered = args.accounts.map((reference) => {
+        const found =
+          accounts.find((account) => account.id === reference) ??
+          accounts.find((account) => collapse(account.name) === collapse(reference))
+        if (!found) throw new ToolError(`Conta não encontrada: ${reference}.`)
+        return found
+      })
+      await deps.reorderAccounts(
+        ctx.userId,
+        ordered.map((account) => account.id),
+      )
+      return { ok: true, ordem: ordered.map((account) => account.name) }
     },
   }),
   tool({
@@ -363,7 +435,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'atualizar_categoria',
     title: 'Atualizar ou arquivar categoria',
     description:
-      'Renomeia, muda natureza, ícone ou cor e arquiva (archived true) ou reativa (false). Categorias não são excluídas.',
+      'Renomeia, muda natureza, ícone, cor ou posição (sortOrder) e arquiva (archived true) ou reativa (false). Categorias não são excluídas.',
     write: true,
     schema: z.object({
       category: z.string().min(1).describe('Chave ou nome da categoria.'),
@@ -372,6 +444,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       icon: z.string().optional(),
       colorKey: z.string().optional().describe('cat-1 a cat-10.'),
       archived: z.boolean().optional(),
+      sortOrder: z.number().int().min(0).optional().describe('Posição na lista.'),
     }),
     async run(deps, ctx, args) {
       const { category, archived, ...rest } = args
@@ -391,17 +464,22 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'criar_lancamento',
     title: 'Criar lançamento avulso',
     description:
-      'Grava um gasto (expense) ou uma entrada (income) em conta que não é cartão de crédito. Compras no cartão usam criar_compra_no_cartao; dinheiro entre contas próprias usa criar_transferencia. Com data futura, informe status PLANNED, senão o valor já entra no saldo atual. Um previsto correspondente é confirmado em vez de duplicado; em caso ambíguo a resposta traz previstosPossiveis e você decide com casar_lancamento_com_previsto.',
+      'Grava um gasto (expense), entrada (income), tarifa (fee), juros (interest) ou ajuste manual (adjustment, com sinal) em conta que não é cartão de crédito. Compras no cartão usam criar_compra_no_cartao; dinheiro entre contas próprias usa criar_transferencia. Com data futura, informe status PLANNED, senão o valor já entra no saldo atual. Um previsto correspondente é confirmado em vez de duplicado; em caso ambíguo a resposta traz previstosPossiveis e você decide com casar_lancamento_com_previsto.',
     write: true,
     schema: z.object({
       date: dateString,
-      amountCents: cents.describe('Centavos, positivo (R$ 12,50 = 1250).'),
-      kind: z.enum(['expense', 'income']),
+      amountCents: signedCents
+        .refine((value) => value !== 0, 'O valor não pode ser zero')
+        .describe('Centavos, positivo (R$ 12,50 = 1250). Só adjustment aceita negativo.'),
+      kind: z.enum(['expense', 'income', 'fee', 'interest', 'adjustment']),
       account: accountName,
       category: z.string().optional().describe('Chave ou nome da categoria.'),
       description: z.string().min(1).max(200),
       status,
-      notes: z.string().max(1000).optional(),
+      notes: z.string().max(2000).optional(),
+      tags,
+      postedDate: dateString.optional().describe('Data de lançamento no banco.'),
+      merchantId: id.optional().describe('Id do estabelecimento.'),
       clientRequestId,
     }),
     async run(deps, ctx, args) {
@@ -414,15 +492,18 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
         ctx.userId,
         {
           accountId: account.id,
-          kind: args.kind === 'expense' ? 'EXPENSE' : 'INCOME',
+          kind: TXN_KIND_BY_INPUT[args.kind],
           amount: args.amountCents,
           date: toNoonUtc(args.date),
           description: args.description,
           categoryId,
           status: args.status,
           notes: args.notes,
-          // Sem categoria espera na fila de revisão, como os importados.
-          review: categoryId ? 'REVIEWED' : 'NEEDS_REVIEW',
+          ...(args.tags ? { tags: args.tags } : {}),
+          ...(args.postedDate ? { postedDate: toNoonUtc(args.postedDate) } : {}),
+          ...(args.merchantId ? { merchantId: args.merchantId } : {}),
+          // Sem categoria espera na fila de revisão, como os importados; ajuste não tem categoria.
+          review: categoryId || args.kind === 'adjustment' ? 'REVIEWED' : 'NEEDS_REVIEW',
         },
         args.clientRequestId,
       )
@@ -433,6 +514,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
         conta: account.name,
         situacao: transaction.status,
         jaExistia: duplicate,
+        ...reservedTagWarning(args.tags),
         ...(match?.applied ? { confirmouPrevisto: true } : {}),
         ...(match?.status === 'AMBIGUOUS'
           ? {
@@ -444,6 +526,48 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
               })),
             }
           : {}),
+      }
+    },
+  }),
+  tool({
+    name: 'detalhar_lancamento',
+    title: 'Detalhar um lançamento',
+    description:
+      'Tudo sobre um lançamento (id de listar_lancamentos): valor, datas, tipo, situação, estado de revisão, notas, tags, estabelecimento, fatura, série e vínculo de transferência.',
+    write: false,
+    schema: z.object({ id }),
+    async run(deps, ctx, args) {
+      const txn = await deps.getTransaction(ctx.userId, args.id)
+      const [{ accounts }, categories] = await Promise.all([
+        deps.listAccounts(ctx.userId),
+        deps.listCategories(ctx.userId),
+      ])
+      return {
+        id: txn.id,
+        data: toDay(txn.date),
+        dataDeLancamento: txn.postedDate ? toDay(txn.postedDate) : null,
+        descricao: txn.description,
+        valor: reais(txn.amount),
+        tipo: txn.kind,
+        situacao: txn.status,
+        revisao: txn.review,
+        origem: txn.source,
+        contaId: txn.accountId,
+        conta: accounts.find((account) => account.id === txn.accountId)?.name ?? null,
+        categoriaId: txn.categoryId,
+        categoria: categories.find((category) => category.id === txn.categoryId)?.name ?? null,
+        estabelecimentoId: txn.merchantId,
+        notas: txn.notes,
+        tags: txn.tags,
+        foraDoOrcamento: txn.excludeFromBudget,
+        transferenciaId: txn.transferId,
+        faturaId: txn.statementId,
+        fatura: txn.statementKey,
+        serieId: txn.seriesId,
+        estornoDe: txn.refundOfId,
+        camposEditadosAMao: Object.keys(txn.userLocked ?? {}),
+        criadoEm: txn.createdAt?.toISOString() ?? null,
+        atualizadoEm: txn.updatedAt?.toISOString() ?? null,
       }
     },
   }),
@@ -481,7 +605,8 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       date: dateString,
       description: z.string().min(1).max(200).optional(),
       status,
-      notes: z.string().max(1000).optional(),
+      notes: z.string().max(2000).optional(),
+      tags,
       clientRequestId,
     }),
     async run(deps, ctx, args) {
@@ -502,10 +627,12 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
           description: args.description ?? `Transferência para ${destination.name}`,
           status: args.status,
           notes: args.notes,
+          ...(args.tags ? { tags: args.tags } : {}),
         },
         args.clientRequestId,
       )
       return {
+        ...reservedTagWarning(args.tags),
         idSaida: result.outgoingId,
         idEntrada: result.incomingId,
         valor: reais(args.amountCents),

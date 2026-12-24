@@ -235,3 +235,12 @@ describe('idempotência por clientRequestId (cartão)', () => {
     expect(await buy(retry)).toMatchObject({ jaExistia: false })
   })
 })
+
+describe('estabelecimento na compra', () => {
+  it('criar_compra_no_cartao grava o merchantId nas parcelas', async () => {
+    const { env, buy } = setup()
+    const { parcelas } = await buy({ merchantId: 'sintetico-loja' })
+    const txn = await env.ledger.getTransaction({ userId: USER }, parcelas[0]!.lancamentoId)
+    expect(txn.merchantId).toBe('sintetico-loja')
+  })
+})
