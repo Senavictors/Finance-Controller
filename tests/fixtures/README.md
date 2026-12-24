@@ -24,7 +24,8 @@ Esta pasta é pública (repositório aberto). **Tudo aqui é inventado.** Arquiv
 2. Substitua titular, banco, agência, conta e documento pelos textos sintéticos acima.
 3. Salve como `tests/fixtures/<tipo>/sintetico-<assunto>.<ext>`.
 4. Rode `npm run guard:data` e `npm test`. Se o guard falhar, corrija o dado.
-5. PDFs: serão gerados por script na task F4-02 (pasta `pdf/` só tem `.gitkeep` por enquanto).
+5. PDFs: os testes guardam só as linhas de texto (`pdf/sintetico-*.txt`); o arquivo PDF é gerado em
+   memória por `tests/helpers/make-pdf.ts`.
 
 ## Arquivos
 
@@ -32,8 +33,16 @@ Esta pasta é pública (repositório aberto). **Tudo aqui é inventado.** Arquiv
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `ofx/sintetico-conta-corrente.ofx`        | OFX 1.x, 12 lançamentos (3 créditos, 9 débitos), 1 `FITID` duplicado, 1 par de transferência, acentos e `&amp;`           |
 | `csv/sintetico-extrato.csv`               | `;` como separador, vírgula decimal, cabeçalho `Data;Descrição;Valor`, 10 linhas, negativo, `31/12/2026`, `;` entre aspas |
+| `ofx/sintetico-conta-sgml-par.ofx`        | OFX 1.x, 3 lançamentos, par do XML abaixo                                                                                 |
+| `ofx/sintetico-conta-xml.ofx`             | OFX 2.x (XML) com os mesmos lançamentos do par SGML                                                                       |
+| `ofx/sintetico-cartao.ofx`                | OFX de cartão (`CCSTMTTRNRS`), 3 lançamentos, `NAME`/`MEMO`, um sem `FITID`                                               |
+| `csv/sintetico-debito-credito.csv`        | Colunas separadas de débito e crédito                                                                                     |
+| `csv/sintetico-virgula-en.csv`            | `,` como separador, ponto decimal, datas ISO, aspas com vírgula                                                           |
 | `telegram/sintetico-update-texto.json`    | Update de texto mínimo, `chat.id` 1, texto `uber 18 nubank`                                                               |
 | `openai/sintetico-resposta-categoria.json`| Resposta de categorização mínima para o mesmo texto                                                                       |
-| `pdf/.gitkeep`                            | Reservado para PDFs sintéticos (F4-02)                                                                                    |
+| `pdf/sintetico-itau-extrato.txt`          | Linhas de um extrato Itaú em PDF, com saldos do dia fechando                                                              |
+| `pdf/sintetico-itau-fatura.txt`           | Linhas de uma fatura Itaú, todas as seções, total fechando                                                                |
+| `pdf/sintetico-nubank-extrato.txt`        | Linhas de um extrato Nubank, três dias, totais fechando                                                                   |
+| `pdf/sintetico-nubank-fatura.txt`         | Linhas de uma fatura Nubank, parcela, pagamento e Pix no crédito                                                          |
 
 `tests/helpers/fixtures.test.ts` valida a estrutura destes arquivos (CA-05).

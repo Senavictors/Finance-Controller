@@ -3,7 +3,8 @@ import { getAccountsService } from '@/server/modules/accounts/service'
 import { createCategory, createPrismaCategoryRepository } from '@/server/modules/categories'
 import { getLedgerService } from '@/server/modules/ledger/service'
 
-import type { ImportCategoryRef, ImportDeps } from '../application/ports'
+import type { FileImportDeps, ImportCategoryRef, ImportDeps } from '../application/ports'
+import { pdfReader } from './pdf-reader'
 import { createPrismaImportBatchRepository } from './prisma-import-batch-repository'
 
 let deps: ImportDeps | undefined
@@ -43,6 +44,7 @@ export function getImportDeps(): ImportDeps {
           id: account.id,
           name: account.name,
           isArchived: account.isArchived,
+          type: account.type,
         }))
       },
       async create(userId, input) {
@@ -80,4 +82,9 @@ export function getImportDeps(): ImportDeps {
     },
   }
   return deps
+}
+
+/** Dependências da importação de arquivo (tela Importar): as do lote mais a leitura de PDF. */
+export function getFileImportDeps(): FileImportDeps {
+  return { ...getImportDeps(), pdf: pdfReader }
 }

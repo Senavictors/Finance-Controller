@@ -1,0 +1,26 @@
+BANCO EXEMPLO - fatura do cartão
+TITULAR EXEMPLO
+Resumo da fatura
+Saldo da fatura anterior R$ 500,00
+Total desta fatura R$ 244,65
+Vencimento 15/10/2026
+Fechamento 08/10/2026
+Pagamento mínimo R$ 36,70
+Limite total R$ 3.000,00   Limite disponível R$ 2.000,00
+Pagamentos efetuados
+10/09 PAGAMENTO EFETUADO -500,00
+Lançamentos: compras e saques
+12/09 MERCADO EXEMPLO 03/10 120,00
+ALIMENTACAO .SAO PAULO
+15/09 LOJA EXEMPLO 50,00
+VESTUARIO .CAMPINAS
+Lançamentos internacionais
+18/09 SERVICO EXEMPLO USD 10,00 cotação 5,00 50,00
+IOF internacional 1,75
+Lançamentos: produtos e serviços
+20/09 SEGURO EXEMPLO 02/12 19,90
+Encargos financeiros
+JUROS DE MORA 3,00
+Compras parceladas - próximas faturas
+12/09 MERCADO EXEMPLO 04/10 120,00
+Total para próximas faturas R$ 840,00

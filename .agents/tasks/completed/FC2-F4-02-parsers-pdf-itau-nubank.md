@@ -1,14 +1,14 @@
 ---
 id: FC2-F4-02
 title: Parsers PDF Itaú/Nubank (extrato e fatura)
-status: backlog
+status: completed
 type: feature
 phase: F4
 wave: 2
 owner: ia-integracoes
 depends_on: [FC2-F4-01]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [imports, cards]
 related_use_cases: []
 related_adrs: [ADR-023, ADR-002, ADR-008, ADR-028]
@@ -246,11 +246,32 @@ PDF só em memória; senha efêmera; sanitização de CPF/agência/conta/cartão
 
 ## Registro de execução
 ### Alterações realizadas
+- `extractPdfLines` (`infra/pdf-text.ts`): texto do PDF agrupado em linhas, com senha opcional, limite de 30 páginas e erro claro para PDF sem texto (digitalizado).
+- Quatro parsers puros sobre linhas de texto: extrato Itaú, fatura Itaú, extrato Nubank e fatura Nubank. `parsePdfLines` escolhe pelo conteúdo ou pelo tipo informado; quando nenhum layout bate, erro em português sugerindo OFX ou CSV.
+- `pdfReader` (`infra/pdf-reader.ts`) liga os parsers ao `importFile`: o PDF entra pelo mesmo caminho de OFX/CSV e grava só por `importEntries`.
+- Fatura: vencimento, fechamento e total vão para a prévia; a parcela N listada com a data da compra é gravada dentro do ciclo da fatura do documento, e a chave de dedupe guarda a data do arquivo.
+- Extrato Nubank calibrado com um documento real (só em memória): continuação quebrada dos dados do Pix, cabeçalho e rodapé repetidos por página deixam de contar como linha não entendida; valor sozinho, valor fora do fim da linha e movimento desconhecido continuam sendo acusados; a raiz de CNPJ antes do nome sai da descrição.
 ### Arquivos principais
+- `src/server/modules/imports/domain/file/pdf/`: `shared.ts`, `itau-extrato.ts`, `itau-fatura.ts`, `nubank-extrato.ts`, `nubank-fatura.ts`, `index.ts` (+ testes).
+- `src/server/modules/imports/infra/pdf-text.ts`, `pdf-reader.ts` (+ testes), `infra/default-deps.ts`.
+- `tests/helpers/make-pdf.ts`, `tests/fixtures/pdf/sintetico-*.txt`, `docs/integrations/importacao-pdf.md`.
 ### Decisões
+- Biblioteca: `unpdf` (`^3.1.0`, runtime; pdf.js empacotado para servidor, sem binário nativo, funciona no `next build`). `pdf-lib` (`^1.17.1`, dev) só gera PDFs sintéticos nos testes.
+- Fixtures em texto (`.txt`) com as linhas já extraídas, mais PDFs gerados em memória no teste: nenhum PDF binário versionado.
+- No extrato Nubank, linha sem valor nenhum não é lançamento; a conferência dos totais do dia acusa o que se perder.
 ### Divergências
+- Só o extrato Nubank viu um documento real. Fatura Nubank, extrato Itaú e fatura Itaú seguem a especificação e estão marcados como **experimentais** na doc e na tela, com OFX/CSV como caminho recomendado.
+- Senha de PDF testada só com simulação.
+- CA-09: dedupe coberta no use-case (PDF sintético -> `importFile` duas vezes), não pela rota HTTP.
+- O `package-lock.json` regenerado também perdeu a entrada `magicast` e trocou uma marca `dev` por `devOptional`.
 ### Pendências
+- FC2-F4-07: calibrar os três layouts restantes e um PDF com senha de verdade; ciclo de fatura com fechamento nos dias 29 a 31 (o começo calculado pode errar em até 3 dias; usar o dia de fechamento da conta); fatura Nubank sem linha de período fica sem ciclo; estorno de cartão ainda não entra na fatura.
 
 ## Validação
+- Em 2026-12-24, com as três tasks juntas no worktree: `npx tsc --noEmit` ok; `npm run lint` ok; `npx vitest run` 125 arquivos e 1959 testes passaram (11 arquivos e 104 testes pulados, os que pedem banco); `npm run guard:data` 195 testes; `npx next build` ok, com `/mais/importar` e `/api/imports` gerados; `prettier --check` nos arquivos alterados ok.
+- `qa-revisor`: três rodadas. As duas primeiras vetaram FC2-F4-01 e FC2-F4-02; a terceira deu "aprovado com ressalvas" às três tasks, sem bloqueante. Os achados da terceira rodada foram corrigidos com testes ou registrados na FC2-F4-07.
+- Critérios: CA-01 a CA-08 cobertos por teste (CA-02 com senha simulada); CA-09 no use-case; CA-10 pelo `next build`.
+- Calibração local em 2026-12-23: o PDF e o CSV reais do mesmo extrato Nubank deram o mesmo resultado (mesma quantidade de linhas, mesmos tipos, mesmas somas por tipo e por dia), sem linha não entendida e sem documento nas descrições. Os arquivos reais não foram copiados para o repositório.
 
 ## Handoff
+- Ver `.agents/tasks/backlog/FC2-F4-07-desfazer-lote-mapeamento-salvo.md` para o que ficou adiado.

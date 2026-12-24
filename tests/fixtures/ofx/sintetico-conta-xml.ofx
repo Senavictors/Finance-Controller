@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?OFX OFXHEADER="200" VERSION="211" SECURITY="NONE"?>
+<OFX>
+  <BANKMSGSRSV1>
+    <STMTTRNRS>
+      <STMTRS>
+        <CURDEF>BRL</CURDEF>
+        <BANKACCTFROM>
+          <BANKID>0000</BANKID>
+          <BRANCHID>AGENCIA-EXEMPLO</BRANCHID>
+          <ACCTID>CONTA-EXEMPLO</ACCTID>
+          <ACCTTYPE>CHECKING</ACCTTYPE>
+        </BANKACCTFROM>
+        <BANKTRANLIST>
+          <STMTTRN>
+            <TRNTYPE>DEBIT</TRNTYPE>
+            <DTPOSTED>20261001120000[-3:BRT]</DTPOSTED>
+            <TRNAMT>-45.90</TRNAMT>
+            <FITID>SINT-2026-0001</FITID>
+            <MEMO>MERCADO EXEMPLO</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>CREDIT</TRNTYPE>
+            <DTPOSTED>20261002120000[-3:BRT]</DTPOSTED>
+            <TRNAMT>3500.00</TRNAMT>
+            <FITID>SINT-2026-0003</FITID>
+            <MEMO>CREDITO EXEMPLO TITULAR EXEMPLO DOC-OMITIDO</MEMO>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>DEBIT</TRNTYPE>
+            <DTPOSTED>20261004120000[-3:BRT]</DTPOSTED>
+            <TRNAMT>-18.00</TRNAMT>
+            <FITID>SINT-2026-0008</FITID>
+            <MEMO>CAFÉ AÇAÍ &amp; CIA</MEMO>
+          </STMTTRN>
+        </BANKTRANLIST>
+        <LEDGERBAL>
+          <BALAMT>1000.00</BALAMT>
+          <DTASOF>20261005120000[-3:BRT]</DTASOF>
+        </LEDGERBAL>
+      </STMTRS>
+    </STMTTRNRS>
+  </BANKMSGSRSV1>
+</OFX>

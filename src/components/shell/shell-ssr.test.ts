@@ -106,7 +106,7 @@ describe('páginas (CA-01, RN-06)', () => {
     expect(html).not.toMatch(/R\$/)
   })
 
-  it('Mais: lista os 7 destinos; Análise e Contas têm rota, os outros 5 seguem "Em breve"', () => {
+  it('Mais: lista os 7 destinos; Análise, Contas e Importar têm rota, os outros 4 seguem "Em breve"', () => {
     const html = render(createElement(MaisPage))
     for (const label of [
       'Análise',
@@ -119,10 +119,11 @@ describe('páginas (CA-01, RN-06)', () => {
     ]) {
       expect(html).toContain(`>${label}<`)
     }
-    expect(html.match(/Em breve/g)).toHaveLength(5)
+    expect(html.match(/Em breve/g)).toHaveLength(4)
     expect(html.match(/href="\/mais[^"]*"/g)).toEqual([
       'href="/mais/analise"',
       'href="/mais/contas"',
+      'href="/mais/importar"',
     ])
   })
 })

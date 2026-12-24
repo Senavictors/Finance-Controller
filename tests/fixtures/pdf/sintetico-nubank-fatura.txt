@@ -1,0 +1,13 @@
+BANCO EXEMPLO
+TITULAR EXEMPLO
+Fatura fechada Período vigente: 08 SET a 07 OUT
+Data de vencimento: 15 OUT 2026
+Total a pagar R$ 148,90
+Fatura anterior R$ 300,00
+Limite total R$ 2.000,00 Limite disponível R$ 1.000,00
+TRANSAÇÕES
+08 SET •••• 0000 Mercado Exemplo R$ 42,90
+12 SET •••• 0000 Loja Exemplo - Parcela 1/2 R$ 100,00
+15 SET Pagamento em 15 SET -R$ 300,00
+20 SET IOF de Pix no Crédito R$ 1,00
+20 SET Juros de Pix no Crédito R$ 5,00

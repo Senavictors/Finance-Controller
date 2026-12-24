@@ -24,7 +24,7 @@ const MORE_DESTINATIONS: ReadonlyArray<{ label: string; icon: LucideIcon; href?:
   { label: 'Contas', icon: Wallet, href: '/mais/contas' },
   { label: 'Categorias', icon: Tags },
   { label: 'Regras', icon: SlidersHorizontal },
-  { label: 'Importar', icon: FileUp },
+  { label: 'Importar', icon: FileUp, href: '/mais/importar' },
   { label: 'Integrações', icon: Plug },
   { label: 'Conta', icon: UserRound },
 ]

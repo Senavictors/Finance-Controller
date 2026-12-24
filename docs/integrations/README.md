@@ -12,6 +12,7 @@ Credenciais (somente nomes de variáveis), limites, retry, idempotência e indis
 | Telegram Bot API | Captura, consultas, alertas por webhook | 027 | F5 |
 | MCP | Tools para o Claude: leitura sempre, escrita com `MCP_WRITE_ENABLED` ([`mcp.md`](mcp.md)) | 025, 033 | FC2-EX-01 |
 | Railway (hosting + Postgres) | Deploy escolhido pelo dono em 2026-12-23 | 033 | FC2-EX-01 |
+| PDF de extrato e fatura (`unpdf`) | Itaú e Nubank, em memória, sem rede ([`importacao-pdf.md`](importacao-pdf.md)) | 023 | F4 |
 | Open Finance (Pluggy) | Futuro | — | F7 |
 
 ## Planejados do 2.0 (nascem sob demanda)
@@ -19,7 +20,7 @@ Credenciais (somente nomes de variáveis), limites, retry, idempotência e indis
 - `openai.md` — orçamento, redaction, modelos, registro em `AiUsage` (F5-02)
 - `telegram.md` — webhook, secret token, `chatId` único (F5-04)
 - `vercel-cron.md` — agenda, `CRON_SECRET`, idempotência (F3-01)
-- `importacao-bancos.md` — formatos PDF/OFX/CSV de Itaú e Nubank, sempre com fixtures sintéticas (F4-02)
+- `importacao-bancos.md` — formatos OFX/CSV de Itaú e Nubank, sempre com fixtures sintéticas (os de PDF já estão em `importacao-pdf.md`)
 
 ## Template por integração
 
