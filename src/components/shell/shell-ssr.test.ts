@@ -93,10 +93,11 @@ describe('ShellAura', () => {
 })
 
 describe('páginas (CA-01, RN-06)', () => {
-  it('Mais: lista os 7 destinos; Análise, Contas e Importar têm rota, os outros 4 seguem "Em breve"', () => {
+  it('Mais: lista os 8 destinos; Análise, Relatórios, Contas e Importar têm rota, os outros 4 seguem "Em breve"', () => {
     const html = render(createElement(MaisPage))
     for (const label of [
       'Análise',
+      'Relatórios',
       'Contas',
       'Categorias',
       'Regras',
@@ -109,6 +110,7 @@ describe('páginas (CA-01, RN-06)', () => {
     expect(html.match(/Em breve/g)).toHaveLength(4)
     expect(html.match(/href="\/mais[^"]*"/g)).toEqual([
       'href="/mais/analise"',
+      'href="/mais/relatorios"',
       'href="/mais/contas"',
       'href="/mais/importar"',
     ])

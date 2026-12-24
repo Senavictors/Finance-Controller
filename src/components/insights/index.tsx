@@ -84,15 +84,23 @@ export function Stat({
 
 // ---------- Entradas x gastos por mês ----------
 
-export function MonthBars({ points, current }: { points: MonthPoint[]; current?: string }) {
+export function MonthBars({
+  points,
+  current,
+  labels = {
+    title: 'Entradas e gastos por mês',
+    expense: 'Gastos',
+    over: 'Gastos acima da renda',
+  },
+}: {
+  points: MonthPoint[]
+  current?: string
+  labels?: { title: string; expense: string; over: string }
+}) {
   const peak = Math.max(1, ...points.flatMap((point) => [point.income, point.expense]))
   return (
     <figure className="flex flex-col gap-3">
-      <div
-        className="flex h-44 items-end gap-1.5"
-        role="img"
-        aria-label="Entradas e gastos por mês"
-      >
+      <div className="flex h-44 items-end gap-1.5" role="img" aria-label={labels.title}>
         {points.map((point) => (
           <div
             key={point.month}
@@ -125,11 +133,11 @@ export function MonthBars({ points, current }: { points: MonthPoint[]; current?:
       </div>
       <figcaption className="fc-text-sub text-fc-text-2 flex flex-wrap gap-x-4 gap-y-1">
         <Legend className="bg-fc-in" label="Entradas" />
-        <Legend className="bg-fc-iris" label="Gastos" />
-        <Legend className="bg-fc-out" label="Gastos acima da renda" />
+        <Legend className="bg-fc-iris" label={labels.expense} />
+        <Legend className="bg-fc-out" label={labels.over} />
       </figcaption>
       <table className="sr-only">
-        <caption>Entradas e gastos por mês</caption>
+        <caption>{labels.title}</caption>
         <tbody>
           {points.map((point) => (
             <tr key={point.month}>
