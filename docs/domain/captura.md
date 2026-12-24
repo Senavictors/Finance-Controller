@@ -57,3 +57,31 @@ A ordem das palavras é livre. O que não é reconhecido vira a descrição, com
 
 ## Limites
 Só os primeiros 500 caracteres são lidos, sem partir a última palavra (`TEXT_TRUNCATED`). `spans` devolve a posição de cada trecho no texto original, para os chips da UI.
+
+## Do rascunho ao ledger
+
+`createFromDraft` (`application/`, FC2-F2-03) grava o rascunho confirmado. Contratos HTTP em [`docs/api/capture.md`](../api/capture.md).
+
+| Caso | O que grava |
+|---|---|
+| Despesa ou entrada em conta de caixa | um lançamento, `review: REVIEWED`; `CLEARED` se a data é até hoje, senão `PLANNED` |
+| Despesa em cartão | compra pelo módulo de cartões (1 a 24 parcelas); `statement` é a fatura da 1ª |
+| Estorno em conta | `ADJUSTMENT` positivo com a tag `estorno`, a mesma convenção da importação: a Análise abate do gasto |
+| Transferência | par ligado pelo ledger; categoria ignorada; destino cartão é pagamento de fatura, não entra aqui |
+| Entrada ou estorno em cartão | recusado |
+
+Categoria, quando informada, precisa ser do usuário e do tipo certo (estorno usa categoria de despesa). Conta arquivada é recusada. Em despesa e entrada, a porta `CaptureMerchantsPort` resolve o estabelecimento antes de gravar; falha ali não impede o lançamento. Depois do commit rodam os ganchos de `after-create-hooks.ts`; falha num gancho é registrada e não desfaz nada.
+
+### Idempotência
+
+A chave `capture:<clientRequestId>` vai na coluna `occurrenceKey` (única por usuário): no lançamento, na perna de saída ou na 1ª parcela. Um reenvio encontra a chave e devolve o resultado com `duplicate: true`. Em corrida, quem perde recebe a recusa de chave repetida do ledger e devolve o resultado do vencedor.
+
+No cartão a chave é gravada depois da compra. Se essa gravação falha (inclusive por corrida), a compra é apagada. Se o processo morrer entre os dois passos, fica uma compra sem chave: um reenvio a duplica e ela não pode ser desfeita pela captura. A chave também some ao desfazer ou excluir o lançamento, então um reenvio posterior grava de novo.
+
+### Desfazer
+
+O token é o próprio `clientRequestId`. Vale por 10 minutos desde a criação e é recusado se algum lançamento da captura (parcela ou perna) foi conciliado ou editado à mão (`userLocked`). Compra no cartão é apagada pelo módulo de cartões, que recusa fatura paga e compra com estorno. A conferência e a exclusão são transações separadas.
+
+### Ciclo
+
+`getCycleBounds(today, settings)` (`domain/cycle.ts`): mês calendário, ou ciclo de renda do último dia de pagamento até a véspera do próximo (mês curto usa o último dia). O `payDay` vem da regra de renda ativa mais antiga; sem regra, mês calendário. Ajuste para dia útil não é aplicado. `impactsCycleCash` é verdadeiro em conta de caixa; no cartão, quando a fatura da 1ª parcela vence até o fim do ciclo.

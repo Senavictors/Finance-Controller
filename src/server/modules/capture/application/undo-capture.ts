@@ -1,0 +1,69 @@
+/**
+ * Desfaz uma captura recém-criada (FC2-F2-03). O token é o próprio `clientRequestId`, sempre
+ * consultado com o `userId`. Recusa depois de 10 minutos, após conciliação ou edição manual
+ * (`userLocked`); fatura paga é recusada pelo módulo de cartões. A conferência e a exclusão são
+ * transações separadas.
+ */
+import type { LedgerTxn } from '@/server/modules/ledger'
+import { CaptureError } from '../domain/errors'
+import { transferLegs } from './create-from-draft'
+import type { CaptureDeps } from './ports'
+import { findCaptured, logFailure } from './shared'
+
+export const UNDO_WINDOW_MS = 10 * 60 * 1000
+
+export interface UndoCaptureResult {
+  transactionIds: string[]
+}
+
+export async function undoCapture(
+  deps: CaptureDeps,
+  userId: string,
+  undoToken: string,
+): Promise<UndoCaptureResult> {
+  const first = await findCaptured(deps, userId, undoToken)
+  if (!first) {
+    throw new CaptureError('CAPTURE_NOT_FOUND', 'Lançamento da captura não encontrado.')
+  }
+  if (deps.clock().getTime() - first.createdAt.getTime() > UNDO_WINDOW_MS) {
+    throw new CaptureError(
+      'CAPTURE_UNDO_EXPIRED',
+      'O prazo para desfazer acabou. Exclua o lançamento pela tela Lançamentos.',
+    )
+  }
+
+  const ctx = { userId }
+  const purchase = first.transferId
+    ? null
+    : await deps.purchases.findByTransaction(userId, first.id)
+  let txns: LedgerTxn[] = [first]
+  if (first.transferId) txns = await transferLegs(deps, userId, first)
+  else if (purchase) {
+    txns = await Promise.all(
+      purchase.transactionIds.map((id) => deps.ledger.getTransaction(ctx, id)),
+    )
+  }
+
+  const changed = txns.some(
+    (txn) => txn.status === 'RECONCILED' || Object.values(txn.userLocked).some(Boolean),
+  )
+  if (changed) {
+    throw new CaptureError(
+      'CAPTURE_UNDO_NOT_ALLOWED',
+      'O lançamento já foi editado ou conciliado e não pode ser desfeito.',
+    )
+  }
+
+  const deletedIds = purchase
+    ? (await deps.cards.deleteCardPurchase(ctx, purchase.purchaseId)).deletedTransactionIds
+    : (await deps.ledger.deleteTransaction(ctx, first.id)).deletedIds
+
+  if (first.merchantId) {
+    try {
+      await deps.merchants.refresh(userId, first.merchantId)
+    } catch (error) {
+      logFailure('atualização do estabelecimento', error)
+    }
+  }
+  return { transactionIds: deletedIds }
+}
