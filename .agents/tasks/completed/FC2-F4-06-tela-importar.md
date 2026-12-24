@@ -1,14 +1,14 @@
 ---
 id: FC2-F4-06
 title: Tela Importar
-status: backlog
+status: completed
 type: feature
 phase: F4
 wave: 3
 owner: telas-produto
 depends_on: [FC2-F4-02]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [imports, ui]
 related_use_cases: []
 related_adrs: [ADR-017, ADR-018, ADR-023]
@@ -126,11 +126,29 @@ Arquivo e senha efêmeros no cliente; HTTPS; nada em URL/query; sem log de conte
 
 ## Registro de execução
 ### Alterações realizadas
+- Mais > Importar (`/mais/importar`): conta -> arquivo (até 4 MB, conferido antes do envio) -> senha quando o PDF pede -> mapeador de CSV quando o servidor não reconhece o cabeçalho -> prévia (novos, já existentes, ignorados, com erro, sem categoria, período, avisos; vencimento, fechamento e total em fatura) -> confirmação -> conclusão e histórico dos últimos lotes.
+- O mapeador usa o separador, o cabeçalho e as linhas de preâmbulo que o servidor detecta.
+- Aviso de PDF experimental no passo do arquivo e na prévia, com OFX/CSV como caminho recomendado.
+- Conclusão distingue "nada foi importado" e linhas que não puderam ser lidas ou gravadas.
+- O link em Mais saiu de "Em breve".
 ### Arquivos principais
+- `src/app/(app)/mais/importar/page.tsx`, `src/app/(app)/mais/page.tsx`.
+- `src/components/importar/`: `import-wizard.tsx`, `use-import-flow.ts`, `import-api.ts`, `import-messages.ts`, `csv-mapping-form.ts`, `csv-mapper.tsx`, `import-preview.tsx`, `import-done.tsx`, `import-history.tsx`, passos e testes.
+- `src/components/shell/shell-ssr.test.ts`, `docs/ui/importar.md`.
 ### Decisões
+- Fluxo num reducer puro (`use-import-flow.ts`), testado sem navegador; o arquivo fica só na memória da página e nada vai para armazenamento local.
+- A prévia e a confirmação reenviam o mesmo arquivo (o servidor não guarda nada entre as duas chamadas).
 ### Divergências
+- `shell-ssr.test.ts` (área da sessão Captura) mudou só no caso de Mais: título, `toHaveLength(5)` -> `4` destinos "Em breve" e `href="/mais/importar"` na lista de rotas.
+- CA-03 parcial e CA-06 não atendido: mapeamento salvo e desfazer lote ficaram para a FC2-F4-07. CA-04 parcial: não há aviso de "arquivo já importado"; o reenvio aparece como "já existentes".
+- CA-08 e CA-10: sem verificação visual em 390×844, porque o worktree não tem `.env` e a tela exige sessão e banco.
 ### Pendências
+- FC2-F4-07: verificação visual, acessibilidade do mapeador, mapeamento salvo, desfazer lote, aviso de arquivo já importado.
 
 ## Validação
+- Em 2026-12-24, com as três tasks juntas no worktree: `npx tsc --noEmit` ok; `npm run lint` ok; `npx vitest run` 125 arquivos e 1959 testes passaram (11 arquivos e 104 testes pulados, os que pedem banco); `npm run guard:data` 195 testes; `npx next build` ok, com `/mais/importar` e `/api/imports` gerados; `prettier --check` nos arquivos alterados ok.
+- `qa-revisor`: três rodadas. As duas primeiras vetaram FC2-F4-01 e FC2-F4-02; a terceira deu "aprovado com ressalvas" às três tasks, sem bloqueante. Os achados da terceira rodada foram corrigidos com testes ou registrados na FC2-F4-07.
+- Critérios: CA-01, 02, 05, 07 e 09 cobertos por teste ou guard; CA-03, 04, 06, 08 e 10 conforme as divergências.
 
 ## Handoff
+- Ver `.agents/tasks/backlog/FC2-F4-07-desfazer-lote-mapeamento-salvo.md` para o que ficou adiado.
