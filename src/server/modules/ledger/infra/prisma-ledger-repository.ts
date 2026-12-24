@@ -251,6 +251,7 @@ class PrismaLedgerReader implements LedgerReader {
         ...(filter.occurrenceKeyPrefix
           ? { occurrenceKey: { startsWith: escapeLike(filter.occurrenceKeyPrefix) } }
           : {}),
+        ...(filter.importHash ? { importHash: filter.importHash } : {}),
         ...(filter.kind ? { kind: filter.kind } : {}),
         ...(filter.statementId ? { statementId: filter.statementId } : {}),
         ...(filter.seriesId ? { seriesId: filter.seriesId } : {}),

@@ -74,7 +74,12 @@ export type {
 export { mapErrorToHttp, type HttpErrorMapping } from './http/error-response'
 
 // ---- domínio: tipos, erros e códigos estáveis ----------------------------------------
-export { STATEMENT_KEY_PATTERN, type TxnLinksInput } from './domain/links'
+export {
+  STATEMENT_KEY_PATTERN,
+  isRequestKey,
+  requestAlias,
+  type TxnLinksInput,
+} from './domain/links'
 export {
   LEDGER_ERROR_CODES,
   LedgerError,

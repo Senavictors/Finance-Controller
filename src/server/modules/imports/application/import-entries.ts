@@ -51,6 +51,15 @@ export interface ImportEntriesResult {
   unknownAccounts: string[]
   unknownCategories: string[]
   period: { from: string; to: string } | null
+  /** Lançamentos que confirmaram um previsto em vez de duplicar. */
+  matchedPlanned: number
+  /** Casos ambíguos: o dono escolhe com `casar_lancamento_com_previsto`. */
+  pendingMatches: PendingMatch[]
+}
+
+export interface PendingMatch {
+  transactionId: string
+  candidates: Array<{ id: string; name: string; date: string; amount: number }>
 }
 
 function resolveCategory(
@@ -79,6 +88,35 @@ function periodOf(planned: readonly PlannedEntry[]) {
   if (planned.length === 0) return null
   const times = planned.map((entry) => entry.date.getTime())
   return { from: new Date(Math.min(...times)), to: new Date(Math.max(...times)) }
+}
+
+/** Pós-gravação: previstos absorvem os lançamentos reais. Falha não desfaz o que entrou. */
+async function matchCreated(
+  deps: ImportDeps,
+  userId: string,
+  ids: readonly string[],
+  result: ImportEntriesResult,
+): Promise<void> {
+  if (!deps.matchPlanned) return
+  for (const id of ids) {
+    try {
+      const outcome = await deps.matchPlanned(userId, id)
+      if (outcome.applied) result.matchedPlanned += 1
+      else if (outcome.status === 'AMBIGUOUS') {
+        result.pendingMatches.push({
+          transactionId: outcome.transactionId,
+          candidates: outcome.candidates.map(({ id, name, date, amount }) => ({
+            id,
+            name,
+            date,
+            amount,
+          })),
+        })
+      }
+    } catch (error) {
+      console.error('[imports] matching de previsto falhou', (error as Error).name)
+    }
+  }
 }
 
 /**
@@ -124,6 +162,8 @@ export async function importEntries(
     createdCategories: [],
     unknownAccounts: [],
     unknownCategories: [],
+    matchedPlanned: 0,
+    pendingMatches: [],
     period: period
       ? { from: period.from.toISOString().slice(0, 10), to: period.to.toISOString().slice(0, 10) }
       : null,
@@ -231,6 +271,7 @@ export async function importEntries(
   result.batchId = batch.id
 
   const failures: EntryIssue[] = []
+  const createdIds: string[] = []
   for (const entry of planned) {
     if (existing.has(entry.importHash)) {
       result.duplicates += 1
@@ -242,7 +283,7 @@ export async function importEntries(
       ? resolveCategory(categoryIndex.byKey, categoryIndex.byName, entry.categoryRef, wanted)
       : null
     try {
-      await deps.ledger.createTransaction(
+      const saved = await deps.ledger.createTransaction(
         { userId: ctx.userId },
         {
           accountId: account.id,
@@ -263,6 +304,7 @@ export async function importEntries(
         },
       )
       result.imported += 1
+      if (entry.status !== 'PLANNED' && saved?.transaction) createdIds.push(saved.transaction.id)
       if (!category) result.uncategorized += 1
     } catch (error) {
       if (isLedgerError(error) && error.code === 'LEDGER_DUPLICATE_KEY') {
@@ -276,6 +318,8 @@ export async function importEntries(
       })
     }
   }
+
+  await matchCreated(deps, ctx.userId, createdIds, result)
 
   result.issues = [...issues, ...failures]
   await deps.batches.finish(ctx.userId, batch.id, 'PROCESSED', {

@@ -293,6 +293,7 @@ export class InMemoryLedgerRepository implements LedgerRepository {
           !filter.occurrenceKeyPrefix ||
           (t.occurrenceKey !== null && t.occurrenceKey.startsWith(filter.occurrenceKeyPrefix)),
       )
+      .filter((t) => !filter.importHash || t.importHash === filter.importHash)
       .filter((t) => !filter.kind || t.kind === filter.kind)
       .filter((t) => !filter.statementId || t.statementId === filter.statementId)
       .filter((t) => !filter.seriesId || t.seriesId === filter.seriesId)

@@ -1,4 +1,10 @@
-import type { LedgerTxn, LedgerUnitOfWork, TxnLinks } from '@/server/modules/ledger'
+import {
+  isRequestKey,
+  requestAlias,
+  type LedgerTxn,
+  type LedgerUnitOfWork,
+  type TxnLinks,
+} from '@/server/modules/ledger'
 import { RecurringError } from '../domain/errors'
 import type { RecurringDeps } from './ports'
 import { isOriginLeg, lockPlanned, requireTxn } from './shared'
@@ -75,7 +81,10 @@ export async function applyMatchInUow(
   if (incoming.status === 'PLANNED' || incoming.status === 'RECONCILED') {
     notAllowed('Só um lançamento efetivado e não conciliado pode ser casado.')
   }
-  if (incoming.seriesId !== null || incoming.occurrenceKey !== null) {
+  if (
+    incoming.seriesId !== null ||
+    (incoming.occurrenceKey !== null && !isRequestKey(incoming.occurrenceKey))
+  ) {
     notAllowed('O lançamento real já pertence a uma ocorrência.')
   }
   const plannedLegs = await legsOf(uow, planned)
@@ -126,6 +135,8 @@ export async function applyMatchInUow(
   let transaction = updated.transaction
   for (const [index, real] of realLegs.entries()) {
     const links = realLinks(real, keepCategory)
+    // Preserva o pedido (captura/conector): idempotência e desfazer continuam achando.
+    if (isRequestKey(real.occurrenceKey)) links.importHash = requestAlias(real.occurrenceKey)
     if (Object.keys(links).length === 0) continue
     const linked = await uow.setTransactionLinks(plannedLegs[index]!.id, links, { actor: 'SYSTEM' })
     if (index === 0) {

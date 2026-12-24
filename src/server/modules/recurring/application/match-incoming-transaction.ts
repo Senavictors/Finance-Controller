@@ -1,4 +1,4 @@
-import type { LedgerTxn, LedgerUnitOfWork } from '@/server/modules/ledger'
+import { isRequestKey, type LedgerTxn, type LedgerUnitOfWork } from '@/server/modules/ledger'
 import { addDays, fromIsoDate, toIsoDate } from '../domain/dates'
 import {
   DEFAULT_AMOUNT_TOLERANCE_PCT,
@@ -43,7 +43,7 @@ function isEligible(txn: LedgerTxn): boolean {
   return (
     (txn.status === 'CLEARED' || txn.status === 'PENDING') &&
     txn.seriesId === null &&
-    txn.occurrenceKey === null &&
+    (txn.occurrenceKey === null || isRequestKey(txn.occurrenceKey)) &&
     txn.kind !== 'ADJUSTMENT'
   )
 }
@@ -108,6 +108,8 @@ async function markForReview(
   txn: LedgerTxn,
 ): Promise<{ id: string; marked: boolean }> {
   if (txn.review === 'NEEDS_REVIEW') return { id: txn.id, marked: true }
+  // Recriar perderia a chave de pedido e trocaria o id que a captura/conector já devolveu.
+  if (txn.occurrenceKey !== null) return { id: txn.id, marked: false }
   if (txn.transferId !== null || Object.values(txn.userLocked).some(Boolean)) {
     return { id: txn.id, marked: false }
   }
