@@ -6,7 +6,7 @@
  * envio reexibe a linha.
  */
 
-export const UNDO_WINDOW_MS = 6000
+export const UNDO_WINDOW_MS = 10_000
 
 export type DeleteOutcome = { ok: true } | { ok: false; error: string }
 
