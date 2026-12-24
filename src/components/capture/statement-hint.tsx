@@ -1,6 +1,7 @@
+import { Money } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 
-import { Banner, formatAmountText } from '@/components/fc'
+import { Banner } from '@/components/fc'
 import type { CapturePreview } from '@/server/modules/capture/domain/preview'
 
 import { shortDate } from './capture-state'
@@ -31,7 +32,7 @@ export function StatementHint({ preview, cardNotConfigured }: StatementHintProps
     <div data-slot="statement-hint" aria-live="polite" className="flex flex-col gap-1">
       {schedule.length > 1 ? (
         <p className="fc-text-label text-fc-text">
-          {schedule.length}x de {formatAmountText(schedule[0]!.amountCents)}
+          {schedule.length}x de <Money cents={schedule[0]!.amountCents} />
         </p>
       ) : null}
       <p className="fc-text-sub text-fc-text-2">

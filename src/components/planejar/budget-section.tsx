@@ -1,3 +1,4 @@
+import { Money, Sensitive } from '@/components/fc/privacy/sensitive'
 import { PiggyBank } from 'lucide-react'
 
 import {
@@ -8,10 +9,10 @@ import {
   EmptyState,
   GlassCard,
   ProgressBar,
+  formatAmountText,
   type ProgressTone,
 } from '@/components/fc'
 import { Section } from '@/components/insights'
-import { formatCurrency } from '@/lib/format'
 import { shortDay } from '@/lib/period'
 import { cn } from '@/lib/utils'
 import type { PlanFlex, PlanView } from '@/server/modules/budget'
@@ -83,16 +84,18 @@ export function BudgetSection({
             tone={overallTone(flex)}
           />
           <p className="fc-text-sub text-fc-text-2">
-            {formatCurrency(flex.spentCents)} de {formatCurrency(flex.flexCents)} · ideal até hoje{' '}
-            {formatCurrency(flex.idealSpentTodayCents)}
+            <Money cents={flex.spentCents} /> de <Money cents={flex.flexCents} /> · ideal até hoje{' '}
+            <Money cents={flex.idealSpentTodayCents} />
           </p>
-          <p className="fc-text-sub text-fc-text-2">Colchão {formatCurrency(flex.cushionCents)}</p>
+          <p className="fc-text-sub text-fc-text-2">
+            Colchão <Money cents={flex.cushionCents} />
+          </p>
         </GlassCard>
       ) : (
         <EmptyState
           icon={<PiggyBank />}
           title="Defina o flex deste ciclo"
-          description={`Quanto você pode gastar no dia a dia. Já foram ${formatCurrency(flex.spentCents)}.`}
+          description={`Quanto você pode gastar no dia a dia. Já foram ${formatAmountText(flex.spentCents)}.`}
           action={<Button onClick={onEdit}>Definir flex</Button>}
         />
       )}
@@ -100,7 +103,7 @@ export function BudgetSection({
       {suggestion && suggestion.flexCents !== flex.flexCents ? (
         <GlassCard className="flex flex-wrap items-center justify-between gap-2">
           <p className="fc-text-sub text-fc-text-2">
-            Sugerido: {formatCurrency(suggestion.flexCents)}
+            Sugerido: <Money cents={suggestion.flexCents} />
           </p>
           <Button
             variant="glass"
@@ -142,10 +145,10 @@ export function BudgetSection({
                     />
                     {planned !== null ? (
                       <span className="fc-text-sub text-fc-text-2">
-                        de {formatCurrency(planned)} · ideal até hoje{' '}
-                        {formatCurrency(
-                          markerAmountCents(planned, cycle.dayIndex, cycle.daysInCycle),
-                        )}
+                        de <Money cents={planned} /> · ideal até hoje{' '}
+                        <Money
+                          cents={markerAmountCents(planned, cycle.dayIndex, cycle.daysInCycle)}
+                        />
                       </span>
                     ) : null}
                   </div>
@@ -164,8 +167,8 @@ export function BudgetSection({
               <li key={watch.categoryId} className="flex items-baseline justify-between gap-3">
                 <span className="fc-text-body text-fc-text min-w-0 truncate">{watch.name}</span>
                 <span className={cn('fc-text-label shrink-0', STATUS[watch.status].text)}>
-                  {STATUS[watch.status].label} · {Math.round(watch.pct)}% de{' '}
-                  {formatCurrency(watch.limitCents)}
+                  {STATUS[watch.status].label} · <Sensitive>{Math.round(watch.pct)}%</Sensitive> de{' '}
+                  <Money cents={watch.limitCents} />
                 </span>
               </li>
             ))}

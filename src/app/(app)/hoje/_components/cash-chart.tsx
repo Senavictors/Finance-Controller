@@ -1,7 +1,8 @@
 /** Caixa projetado dia a dia (`cashSeries`), com a faixa do limite do cheque especial. */
+import { Money, Sensitive, SensitiveElement } from '@/components/fc/privacy/sensitive'
 import { AmountText, GlassCard } from '@/components/fc'
 import { Section } from '@/components/insights'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountText } from '@/components/fc/lib/amount'
 import type { AvailableView } from '@/server/modules/budget'
 
 import { chartScale } from './chart-scale'
@@ -29,7 +30,7 @@ export function CashChart({ view }: { view: AvailableView }) {
   const floorY = scale.y(floorCents)
   const zeroY = scale.y(0)
   const summary = [
-    `Menor saldo: ${formatCurrency(minBalanceCents)}${minDate ? ` em ${shortDate(minDate)}` : ''}`,
+    `Menor saldo: ${formatAmountText(minBalanceCents)}${minDate ? ` em ${shortDate(minDate)}` : ''}`,
     firstBelowFloorDate ? `Passa do limite em ${shortDate(firstBelowFloorDate)}` : null,
   ]
     .filter(Boolean)
@@ -48,7 +49,8 @@ export function CashChart({ view }: { view: AvailableView }) {
               Passa do limite em {shortDate(firstBelowFloorDate)}
             </p>
           ) : null}
-          <svg
+          <SensitiveElement
+            as="svg"
             viewBox={`0 ${-PAD} ${WIDTH} ${HEIGHT + PAD * 2}`}
             preserveAspectRatio="none"
             role="img"
@@ -104,7 +106,7 @@ export function CashChart({ view }: { view: AvailableView }) {
                 className="stroke-fc-iris-hi"
               />
             ))}
-          </svg>
+          </SensitiveElement>
           <div className="fc-text-caption text-fc-text-3 flex justify-between">
             <span>hoje</span>
             <span>{series.length > 0 ? shortDate(series[series.length - 1]!.date) : ''}</span>
@@ -118,8 +120,12 @@ export function CashChart({ view }: { view: AvailableView }) {
               {events.map((p) => (
                 <tr key={p.date}>
                   <th scope="row">{shortDate(p.date)}</th>
-                  <td>{formatCurrency(p.balanceCents)}</td>
-                  <td>{p.events.map((event) => event.label).join(', ')}</td>
+                  <td>
+                    <Money cents={p.balanceCents} />
+                  </td>
+                  <td>
+                    <Sensitive>{p.events.map((event) => event.label).join(', ')}</Sensitive>
+                  </td>
                 </tr>
               ))}
             </tbody>

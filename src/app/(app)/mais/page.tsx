@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 
 import { Chip, GlassCard, ListRow } from '@/components/fc'
+import { PreferenceSettings } from '@/components/fc/privacy/preference-settings'
 import { ScreenHeader } from '@/components/shell'
 
 export const metadata: Metadata = { title: 'Mais' }
@@ -65,6 +66,7 @@ export default function MaisPage() {
           )
         })}
       </GlassCard>
+      <PreferenceSettings />
     </>
   )
 }

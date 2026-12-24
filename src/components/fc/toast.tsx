@@ -1,5 +1,6 @@
 'use client'
 
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 import { X } from 'lucide-react'
 
@@ -116,7 +117,9 @@ function ToastItem({ entry }: { entry: ToastEntry }) {
         aria-hidden="true"
         className={cn('rounded-fc-pill size-2 shrink-0', TONE_DOT[entry.tone])}
       />
-      <p className="fc-text-body text-fc-text min-w-0 flex-1 py-3">{entry.message}</p>
+      <p className="fc-text-body text-fc-text min-w-0 flex-1 py-3">
+        <Sensitive>{entry.message}</Sensitive>
+      </p>
       {entry.action ? (
         <Button
           variant="ghost"

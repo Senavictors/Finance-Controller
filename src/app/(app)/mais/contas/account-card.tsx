@@ -1,5 +1,6 @@
 'use client'
 
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import { useState } from 'react'
 
 import { AmountText, Button, ListRow, ProgressBar } from '@/components/fc'
@@ -79,10 +80,12 @@ export function AccountCard({
       {usage ? (
         <div className="flex flex-col gap-1 pb-2">
           <ProgressBar value={usage.ratio} tone={usage.tone} label={usage.label} />
-          <p className="fc-text-sub text-fc-text-2">{usage.text}</p>
+          <p className="fc-text-sub text-fc-text-2">
+            <Sensitive>{usage.text}</Sensitive>
+          </p>
           {usage.excessText ? (
             <p role="status" className="fc-text-sub text-fc-out">
-              {usage.excessText}
+              <Sensitive>{usage.excessText}</Sensitive>
             </p>
           ) : null}
         </div>

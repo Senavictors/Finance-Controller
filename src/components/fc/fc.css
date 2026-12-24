@@ -205,3 +205,16 @@
     display: none;
   }
 }
+
+/* ---------- Modo privacidade (FC2-F6-02) ---------- */
+html[data-privacy] input[inputmode='decimal']:not(:focus) {
+  -webkit-text-security: disc;
+}
+
+html[data-masked] body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: var(--fc-ink);
+  z-index: calc(var(--fc-z-toast) + 1);
+}

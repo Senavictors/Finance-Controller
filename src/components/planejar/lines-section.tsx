@@ -1,8 +1,15 @@
 import { ListChecks, Trash2 } from 'lucide-react'
 
-import { AmountText, Button, EmptyState, GlassCard, IconButton, ListRow } from '@/components/fc'
+import {
+  AmountText,
+  Button,
+  EmptyState,
+  GlassCard,
+  IconButton,
+  ListRow,
+  formatAmountText,
+} from '@/components/fc'
 import { Section } from '@/components/insights'
-import { formatCurrency } from '@/lib/format'
 import type { BudgetBucket, BudgetCycleView, BudgetLineView } from '@/server/modules/budget'
 
 import { BUCKET_LABEL } from './ui'
@@ -53,7 +60,7 @@ export function LinesSection({
                         title={line.label}
                         subtitle={
                           bucket === 'NON_MONTHLY'
-                            ? `por ano · ${formatCurrency(line.cyclePlannedCents)} no ciclo`
+                            ? `por ano · ${formatAmountText(line.cyclePlannedCents)} no ciclo`
                             : undefined
                         }
                         trailing={<AmountText cents={line.plannedCents} tone="neutral" />}

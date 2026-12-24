@@ -1,3 +1,4 @@
+import { Money, Sensitive, SensitiveElement } from '@/components/fc/privacy/sensitive'
 import Link from 'next/link'
 import { Wallet } from 'lucide-react'
 
@@ -11,7 +12,6 @@ import {
   type ProgressTone,
 } from '@/components/fc'
 import { Section } from '@/components/insights'
-import { formatCurrency } from '@/lib/format'
 import { shortDay } from '@/lib/period'
 import type { AllocationResult, PlanView } from '@/server/modules/budget'
 
@@ -27,7 +27,7 @@ export function AllocationBar({ allocation }: { allocation: AllocationResult }) 
 
   return (
     <div className="flex flex-col gap-3">
-      <div
+      <SensitiveElement
         role="img"
         aria-label={legend
           .map((s) => `${ALLOCATION_STYLE[s.key].label} ${decimal1(s.pct)}%`)
@@ -48,7 +48,7 @@ export function AllocationBar({ allocation }: { allocation: AllocationResult }) 
             style={{ width: `${fillPercent(shortfallCents, committed)}%` }}
           />
         ) : null}
-      </div>
+      </SensitiveElement>
       <ul className="grid grid-cols-2 gap-x-4 gap-y-2">
         {legend.map((segment) => (
           <li key={segment.key} className="flex min-w-0 flex-col gap-0.5">
@@ -61,15 +61,18 @@ export function AllocationBar({ allocation }: { allocation: AllocationResult }) 
               <span className="truncate">{ALLOCATION_STYLE[segment.key].label}</span>
             </span>
             <span className="fc-text-label text-fc-text fc-tabular">
-              {formatCurrency(segment.cents)}
-              <span className="text-fc-text-2"> · {decimal1(segment.pct)}%</span>
+              <Money cents={segment.cents} />
+              <span className="text-fc-text-2">
+                {' '}
+                · <Sensitive>{decimal1(segment.pct)}%</Sensitive>
+              </span>
             </span>
           </li>
         ))}
       </ul>
       {overflow ? (
         <p className="fc-text-label text-fc-out">
-          falta {formatCurrency(shortfallCents)} para sair do vermelho
+          falta <Money cents={shortfallCents} /> para sair do vermelho
         </p>
       ) : null}
     </div>
@@ -114,16 +117,16 @@ export function IncomeSection({ plan }: { plan: PlanView }) {
                     {shortDay(event.paymentDate)}
                   </span>
                   <span className="fc-text-sub text-fc-text-2">
-                    Base {formatCurrency(event.baseCents)}
+                    Base <Money cents={event.baseCents} />
                   </span>
                   {event.presentialDays > 0 ? (
                     <span className="fc-text-sub text-fc-text-2">
-                      {event.presentialDays} dias presenciais × {formatCurrency(event.perDayCents)}{' '}
-                      = {formatCurrency(event.additionalCents)}
+                      {event.presentialDays} dias presenciais × <Money cents={event.perDayCents} />{' '}
+                      = <Money cents={event.additionalCents} />
                     </span>
                   ) : null}
                   <span className="fc-text-sub text-fc-text">
-                    Total {formatCurrency(event.totalCents)}
+                    Total <Money cents={event.totalCents} />
                   </span>
                 </li>
               ))}
@@ -143,15 +146,15 @@ export function IncomeSection({ plan }: { plan: PlanView }) {
           {das ? (
             <div>
               <Chip tone="info">
-                DAS {formatCurrency(das.amountCents)} · vence {shortDay(das.dueDate)}
+                DAS <Money cents={das.amountCents} /> · vence {shortDay(das.dueDate)}
               </Chip>
             </div>
           ) : null}
           {mei ? (
             <>
               <p className="fc-text-sub text-fc-text-2">
-                Teto anual do MEI: {formatCurrency(mei.accumulatedCents)} de{' '}
-                {formatCurrency(mei.ceilingCents)} ({decimal1(mei.pct)}%)
+                Teto anual do MEI: <Money cents={mei.accumulatedCents} /> de{' '}
+                <Money cents={mei.ceilingCents} /> (<Sensitive>{decimal1(mei.pct)}%</Sensitive>)
               </p>
               <ProgressBar
                 label="Teto anual do MEI"

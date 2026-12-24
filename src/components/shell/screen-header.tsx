@@ -2,6 +2,7 @@ import * as React from 'react'
 import Link from 'next/link'
 
 import { Button } from '@/components/fc'
+import { PrivacyToggle } from '@/components/fc/privacy/privacy-toggle'
 
 import { NavIcon } from './nav-icons'
 import { MORE_ITEM } from './nav-items'
@@ -23,6 +24,7 @@ export function ScreenHeader({ title, actions, showMore = true }: ScreenHeaderPr
     <header data-slot="screen-header" className="pt-safe flex items-center gap-3 pb-4">
       <h1 className="fc-text-title text-fc-text min-w-0 flex-1 truncate">{title}</h1>
       {actions}
+      <PrivacyToggle />
       {showMore ? (
         <Button asChild variant="glass" size="icon">
           <Link href={MORE_ITEM.href} aria-label={MORE_ITEM.label}>

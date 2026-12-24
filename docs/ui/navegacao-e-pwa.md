@@ -61,3 +61,10 @@ Fonte única: `src/components/shell/nav-items.ts`.
 3. Abra pelo ícone: tela cheia, sem barra do Safari; status bar translucent com o título abaixo dela (não sob o relógio) e a aba Hoje ativa.
 4. Alterne as quatro abas e o `+` (abre o sheet em todas), role `/mais` até o fim (a barra não cobre o último item), volte do app switcher.
 5. A PWA instalada guarda cookies separados do Safari: será preciso entrar de novo dentro dela. Para ver um ícone novo, remova e reinstale.
+
+## Modo privacidade e ritual (FC2-F6-02)
+
+- Olho no `ScreenHeader` e opções em Mais (ocultar valores, ocultar ao sair do app, celebrações). Cookies `fc-privacy`, `fc-privacy-bg`, `fc-celebrations`, por dispositivo, lidos no layout `(app)`.
+- Todo valor novo na tela usa `AmountText`, `Money` ou `Sensitive`; `title` e `aria-label` com valores usam `SensitiveElement`. Há teste de varredura em `src/components/fc/privacy/privacy.test.ts`.
+- A máscara em segundo plano é melhor esforço: o iOS não garante que o instantâneo espere a renderização.
+- Sequência na Hoje: derivada dos lançamentos, com uma folga a cada 7 dias e sem textos de perda.

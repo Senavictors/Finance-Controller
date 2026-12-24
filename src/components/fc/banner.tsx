@@ -1,3 +1,4 @@
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 import { CircleCheck, Info, OctagonAlert, TriangleAlert } from 'lucide-react'
 
@@ -36,8 +37,14 @@ export function Banner({ tone = 'info', title, children, icon, className }: Bann
         {icon ?? config.icon}
       </span>
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="fc-text-label text-fc-text">{title}</p>
-        {children ? <div className="fc-text-sub text-fc-text-2">{children}</div> : null}
+        <p className="fc-text-label text-fc-text">
+          <Sensitive>{title}</Sensitive>
+        </p>
+        {children ? (
+          <div className="fc-text-sub text-fc-text-2">
+            <Sensitive>{children}</Sensitive>
+          </div>
+        ) : null}
       </div>
     </div>
   )

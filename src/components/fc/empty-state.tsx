@@ -1,3 +1,4 @@
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
@@ -29,7 +30,11 @@ export function EmptyState({ icon, title, description, action, className }: Empt
         </span>
       ) : null}
       <h3 className="fc-text-h2 text-fc-text">{title}</h3>
-      {description ? <p className="fc-text-sub text-fc-text-2 max-w-xs">{description}</p> : null}
+      {description ? (
+        <p className="fc-text-sub text-fc-text-2 max-w-xs">
+          <Sensitive>{description}</Sensitive>
+        </p>
+      ) : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </GlassCard>
   )

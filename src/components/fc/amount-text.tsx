@@ -3,6 +3,8 @@
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
+import { HIDDEN_LABEL, HIDDEN_MONEY } from '@/components/fc/privacy/mask'
+import { usePrivacy } from '@/components/fc/privacy/privacy-provider'
 import { describeAmount, formatAmountText, toneForCents } from '@/components/fc/lib/amount'
 
 export type AmountTone = 'auto' | 'in' | 'out' | 'pend' | 'debt' | 'neutral'
@@ -37,8 +39,6 @@ const SIZE_CLASS: Record<AmountSize, string> = {
   hero: 'fc-text-hero',
 }
 
-const MASKED_TEXT = 'R$ ••••'
-
 function resolveToneClass(tone: AmountTone, cents: number): string {
   if (tone === 'auto') {
     const auto = toneForCents(cents)
@@ -69,10 +69,11 @@ export function AmountText({
   tone = 'auto',
   size = 'amount',
   showSign = false,
-  hidden = false,
+  hidden: forceHidden = false,
   animate = false,
   className,
 }: AmountTextProps) {
+  const hidden = usePrivacy().hidden || forceHidden
   const visualRef = React.useRef<HTMLSpanElement>(null)
   const previousCents = React.useRef(0)
 
@@ -106,7 +107,7 @@ export function AmountText({
     }
   }, [cents, animate, hidden, showSign])
 
-  const text = hidden ? MASKED_TEXT : formatAmountText(cents, { showSign })
+  const text = hidden ? HIDDEN_MONEY : formatAmountText(cents, { showSign })
 
   return (
     <span
@@ -122,7 +123,7 @@ export function AmountText({
       <span ref={visualRef} aria-hidden="true">
         {text}
       </span>
-      <span className="sr-only">{hidden ? 'Valor oculto' : describeAmount(cents)}</span>
+      <span className="sr-only">{hidden ? HIDDEN_LABEL : describeAmount(cents)}</span>
     </span>
   )
 }

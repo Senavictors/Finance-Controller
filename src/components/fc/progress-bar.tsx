@@ -1,3 +1,7 @@
+'use client'
+
+import { HIDDEN_LABEL, speakMasked } from '@/components/fc/privacy/mask'
+import { usePrivacy } from '@/components/fc/privacy/privacy-provider'
 import { cn } from '@/lib/utils'
 import { clampProgress } from '@/components/fc/lib/amount'
 import { TONE_CLASS, type ProgressBaseProps } from '@/components/fc/progress-tone'
@@ -15,20 +19,23 @@ export function ProgressBar({
   label,
   className,
 }: ProgressBarProps) {
+  const { hidden } = usePrivacy()
   const progress = clampProgress(value)
   const marker = markerAt === undefined ? null : clampProgress(markerAt)
 
   return (
     <div
       role="progressbar"
-      aria-label={label}
+      aria-label={hidden && label ? speakMasked(label) : label}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(progress * 100)}
+      aria-valuenow={hidden ? undefined : Math.round(progress * 100)}
       aria-valuetext={
-        marker === null
-          ? undefined
-          : `${Math.round(progress * 100)}% usado; ritmo ideal ${Math.round(marker * 100)}%`
+        hidden
+          ? HIDDEN_LABEL
+          : marker === null
+            ? undefined
+            : `${Math.round(progress * 100)}% usado; ritmo ideal ${Math.round(marker * 100)}%`
       }
       data-slot="progress-bar"
       className={cn(

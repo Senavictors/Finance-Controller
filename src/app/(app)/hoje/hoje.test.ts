@@ -1,5 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { DEFAULT_PREFERENCES } from '@/components/fc/privacy/preferences'
+import { PrivacyProvider } from '@/components/fc/privacy/privacy-provider'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -150,5 +152,27 @@ describe('painel', () => {
     expect(scale.y(380_000)).toBe(0)
     expect(scale.y(-120_000)).toBe(100)
     expect(Number.isFinite(chartScale([0, 0], 0, 100).y(0))).toBe(true)
+  })
+})
+
+const hiddenHtml = (children: React.ReactNode) =>
+  renderToStaticMarkup(
+    createElement(
+      PrivacyProvider,
+      { initial: { ...DEFAULT_PREFERENCES, hidden: true } } as React.ComponentProps<
+        typeof PrivacyProvider
+      >,
+      children,
+    ),
+  )
+
+describe('privacidade', () => {
+  it('Hero e painel sem valores', () => {
+    for (const node of [
+      createElement(Hero, { view: squeezed }),
+      createElement(AvailablePanel, { view: squeezed }),
+    ]) {
+      expect(hiddenHtml(node)).not.toMatch(/R\$\s*-?\d/)
+    }
   })
 })
