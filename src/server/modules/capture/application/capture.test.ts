@@ -468,3 +468,42 @@ describe('getCaptureContext', () => {
     expect(context.categories.map((c) => c.id)).toEqual(['food', 'pay'])
   })
 })
+
+describe('desfazer captura que confirmou um previsto', () => {
+  it('conta o prazo desde a absorção, não desde a criação do previsto', async () => {
+    const env = makeCaptureEnv()
+    const { transaction: planned } = await env.ledger.createTransaction(env.ctx, {
+      accountId: 'chk',
+      kind: 'EXPENSE',
+      amount: 4290,
+      date: noon('2026-10-05'),
+      description: 'Compra de teste',
+      status: 'PLANNED',
+    })
+    // O previsto nasceu muito antes da captura.
+    env.ledgerRepo.txns.get(planned.id)!.createdAt = noon('2026-08-01')
+    env.deps.matchPlanned = async (_userId, id) => {
+      await env.ledger.runInTransaction(env.ctx, async (uow) => {
+        await uow.deleteTransaction(id)
+        await uow.updateTransaction(planned.id, { status: 'CLEARED' })
+        await uow.setTransactionLinks(planned.id, { importHash: `alias:capture:${REQUEST_ID}` })
+      })
+      return {
+        status: 'MATCHED',
+        applied: true,
+        transactionId: planned.id,
+        originalTransactionId: id,
+        plannedId: planned.id,
+        reviewMarked: false,
+        candidates: [],
+        reason: null,
+      }
+    }
+    await env.capture.createFromDraft(USER, draft())
+    env.advance(60_000)
+
+    await env.capture.undoCapture(USER, REQUEST_ID)
+
+    expect(txnsOf(env).map((t) => t.status)).toEqual(['PLANNED'])
+  })
+})

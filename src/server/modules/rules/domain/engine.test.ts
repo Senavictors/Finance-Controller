@@ -105,14 +105,33 @@ describe('runRules', () => {
 })
 
 describe('regex', () => {
-  it.each(['(a+)+$', '(.*)*', '(a|aa)+', '((ab)+c)*', 'a*b*c*d*', '(a)\\1', 'x'.repeat(201), '('])(
-    'recusa %s',
-    (pattern) => expect(regexProblem(pattern)).not.toBeNull(),
-  )
+  it.each([
+    '(a+)+$',
+    '(.*)*',
+    '(a|aa)+',
+    '((ab)+c)*',
+    'a*b*c*d*',
+    '(a)\\1',
+    'x'.repeat(201),
+    '(',
+    '(a?a?)+$',
+    'a*a*a*b',
+    '(a?){20}a{20}',
+    '(?:a??)*',
+    '((a?)b)+',
+    'a?'.repeat(20) + 'a'.repeat(20),
+    '(a|aa)'.repeat(12),
+  ])('recusa %s', (pattern) => expect(regexProblem(pattern)).not.toBeNull())
 
-  it.each(['uber|99', '^posto \\d+', '(?:loja )?exemplo', '[(a+)]+'])('aceita %s', (pattern) =>
-    expect(regexProblem(pattern)).toBeNull(),
-  )
+  it.each([
+    'uber|99',
+    '^posto \\d+',
+    'uber\\s*(eats)?\\s?trip',
+    '^pix .*?loja',
+    '\\d{2}/\\d{2}/\\d{4}',
+    '(?:loja )?exemplo',
+    '[(a+)]+',
+  ])('aceita %s', (pattern) => expect(regexProblem(pattern)).toBeNull())
 
   it('a validação da regra recusa regex perigosa', () => {
     const result = ruleDraftSchema.safeParse({

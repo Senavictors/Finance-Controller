@@ -57,6 +57,15 @@ export async function applyTransferSuggestion(
     ) {
       throw new MatchingError('Os dois lançamentos não formam uma transferência entre contas.')
     }
+    const accounts = await deps.cards.repo.listAccounts(userId)
+    const onCard = accounts.some(
+      (a) => a.type === 'CREDIT_CARD' && (a.id === out.accountId || a.id === into.accountId),
+    )
+    if (onCard) {
+      throw new MatchingError(
+        'Cartão de crédito não entra em transferência: use a sugestão de pagamento de fatura.',
+      )
+    }
     await uow.deleteTransaction(out.id)
     await uow.deleteTransaction(into.id)
     const pair = await uow.createTransfer({

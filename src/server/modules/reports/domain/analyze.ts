@@ -1,5 +1,6 @@
 import { buildInsights, median } from './insights'
 import { merchantKey, merchantName } from './merchant'
+import { isRefund, REFUND_TAG } from './shared'
 import type {
   CategorySlice,
   FinancialReport,
@@ -10,8 +11,7 @@ import type {
   TxnLine,
 } from './types'
 
-/** Tag que marca estornos importados (ver `imports`): abatem o gasto da categoria. */
-export const REFUND_TAG = 'estorno'
+export { REFUND_TAG }
 
 const UNCATEGORIZED = { key: 'sem-categoria', name: 'Sem categoria' }
 const METHOD_LABELS: Record<string, string> = { credito: 'Crédito', debito: 'Débito', pix: 'Pix' }
@@ -62,12 +62,12 @@ export function monthsBetween(from: string, to: string): string[] {
 export function expenseOf(txn: ReportTxn): number {
   if (txn.excludeFromBudget) return 0
   if (txn.kind === 'EXPENSE' || txn.kind === 'FEE' || txn.kind === 'INTEREST') return -txn.amount
-  if (txn.kind === 'ADJUSTMENT' && txn.tags.includes(REFUND_TAG)) return -txn.amount
+  if (isRefund(txn)) return -txn.amount
   return 0
 }
 
 export function incomeOf(txn: ReportTxn): number {
-  if (txn.excludeFromBudget || txn.kind !== 'INCOME') return 0
+  if (txn.excludeFromBudget || txn.kind !== 'INCOME' || isRefund(txn)) return 0
   return txn.amount
 }
 

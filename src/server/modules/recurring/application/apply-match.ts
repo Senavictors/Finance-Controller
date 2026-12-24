@@ -7,7 +7,7 @@ import {
 } from '@/server/modules/ledger'
 import { RecurringError } from '../domain/errors'
 import type { RecurringDeps } from './ports'
-import { isOriginLeg, lockPlanned, requireTxn } from './shared'
+import { isOriginLeg, isUnlinkedAutoConfirmed, lockPlanned, requireTxn } from './shared'
 
 export interface ApplyMatchResult {
   /** O previsto, agora `CLEARED` com os dados reais. */
@@ -75,7 +75,11 @@ export async function applyMatchInUow(
   const planned = await requireTxn(uow, input.plannedId)
   const incoming = await requireTxn(uow, input.incomingId)
 
-  if (planned.status !== 'PLANNED') {
+  const [series] = planned.seriesId
+    ? await deps.repo.findSeriesByIds(uow.ctx.userId, [planned.seriesId], uow.tx)
+    : []
+  // Confirmado sozinho (`autoConfirm`) ainda espera o lançamento real: também pode absorvê-lo.
+  if (planned.status !== 'PLANNED' && !isUnlinkedAutoConfirmed(planned, series)) {
     throw new RecurringError('RECURRING_NOT_PLANNED', 'O previsto já foi confirmado ou casado.')
   }
   if (incoming.status === 'PLANNED' || incoming.status === 'RECONCILED') {
@@ -98,10 +102,7 @@ export async function applyMatchInUow(
   if (Math.sign(planned.amount) !== Math.sign(incoming.amount) || incoming.kind === 'ADJUSTMENT') {
     notAllowed('Tipo ou sinal incompatível com o previsto.')
   }
-  if (planned.seriesId) {
-    const [series] = await deps.repo.findSeriesByIds(uow.ctx.userId, [planned.seriesId], uow.tx)
-    if (series && !series.isActive) notAllowed('A série do previsto está inativa.')
-  }
+  if (series && !series.isActive) notAllowed('A série do previsto está inativa.')
   if (planned.seriesId === null && (await deps.repo.hasDependents([planned.id], uow.tx))) {
     notAllowed('Parcelas de cartão ou empréstimo não são previstos casáveis.')
   }
@@ -113,7 +114,11 @@ export async function applyMatchInUow(
   await uow.deleteTransaction(incoming.id)
 
   const pair = planned.transferId !== null
-  const keepCategory = planned.userLocked.categoryId === true || incoming.categoryId === null
+  // Categoria de regra é palpite: não vence a que o dono informou no previsto.
+  const keepCategory =
+    planned.userLocked.categoryId === true ||
+    incoming.categoryId === null ||
+    (incoming.categorySource === 'RULE' && planned.categoryId !== null)
   const updated = await uow.updateTransaction(planned.id, {
     amount: Math.abs(incoming.amount),
     date: incoming.date,

@@ -106,3 +106,18 @@ describe('conciliação', () => {
     env.expectConsistent()
   })
 })
+
+describe('transferência e cartão', () => {
+  it.each([
+    ['card', 'chk'],
+    ['chk', 'card'],
+  ])('recusa %s -> %s: pagamento de fatura tem fluxo próprio', async (from, to) => {
+    const { env, deps, add } = setup()
+    const out = await add(from, 'EXPENSE', 50_000, '2026-10-01', 'sintetico', 'h-out')
+    const into = await add(to, 'INCOME', 50_000, '2026-10-01', 'sintetico', 'h-in')
+    await expect(
+      applyTransferSuggestion(deps, env.ctx.userId, { outgoingId: out.id, incomingId: into.id }),
+    ).rejects.toThrow('Cartão de crédito')
+    env.expectConsistent()
+  })
+})

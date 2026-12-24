@@ -25,7 +25,10 @@ export async function undoCapture(
   if (!first) {
     throw new CaptureError('CAPTURE_NOT_FOUND', 'Lançamento da captura não encontrado.')
   }
-  if (deps.clock().getTime() - first.createdAt.getTime() > UNDO_WINDOW_MS) {
+  const absorbed = first.importHash === requestAlias(captureKey(undoToken))
+  // Absorvido por um previsto: a linha é antiga; o instante da captura é o da absorção.
+  const capturedAt = absorbed ? first.updatedAt : first.createdAt
+  if (deps.clock().getTime() - capturedAt.getTime() > UNDO_WINDOW_MS) {
     throw new CaptureError(
       'CAPTURE_UNDO_EXPIRED',
       'O prazo para desfazer acabou. Exclua o lançamento pela tela Lançamentos.',
@@ -33,7 +36,7 @@ export async function undoCapture(
   }
 
   const ctx = { userId }
-  if (first.importHash === requestAlias(captureKey(undoToken))) {
+  if (absorbed) {
     return undoAbsorbed(deps, userId, first)
   }
   const purchase = first.transferId

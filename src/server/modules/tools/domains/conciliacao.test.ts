@@ -22,6 +22,14 @@ describe('tools de conciliação', () => {
     ])
   })
 
+  it('ações que apagam lançamento são destrutivas', () => {
+    expect(CONCILIACAO_TOOLS.filter((t) => t.destructive).map((t) => t.name)).toEqual([
+      'aplicar_sugestao_de_transferencia',
+      'aplicar_sugestao_de_pagamento_de_fatura',
+      'casar_lancamento_com_previsto',
+    ])
+  })
+
   it('casar_lancamento_com_previsto repassa os ids e devolve reais', async () => {
     const applyMatch = vi.fn(async () => ({
       transaction: {
