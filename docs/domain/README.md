@@ -25,6 +25,7 @@ Documentos do 1.x movidos para cá; descrevem o comportamento antigo e serão re
 - [`dividas.md`](dividas.md) — Price, juros de atraso, cheque especial, rotativo, ordem por taxa e pagamento de parcela (F1-05)
 - [`cartoes.md`](cartoes.md) — ciclo de fatura, `statementKey`, parcelas, pagamento, estorno e mover (F1-03)
 - [`captura.md`](captura.md) — sintaxe do quick-add, valor, data, conta e confiança (F2-01)
+- [`merchants.md`](merchants.md) — chave de estabelecimento, memória de categoria e conta, sugestões (F2-02)
 
 ## Planejados do 2.0 (nascem sob demanda, por módulo)
 

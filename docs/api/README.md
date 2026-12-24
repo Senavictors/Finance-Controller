@@ -10,6 +10,10 @@ Contratos das interfaces públicas do 2.0: Route Handlers finos em `src/app/api/
 - Erros em JSON com código estável e mensagem; mutações de importação e cron são idempotentes (`importHash`, chave por série e data).
 - Toda query filtra por `userId`.
 
+## Implementados do 2.0
+
+- [`merchants.md`](merchants.md) — `GET /api/merchants/memory` (F2-02)
+
 ## Legado 1.x (referência)
 
 Contratos do 1.x movidos para cá; as rotas serão reescritas conforme a fase de cada módulo:
