@@ -47,6 +47,8 @@ export interface CartoesDeps {
     userId: string,
     input: Parameters<CardsService['createCardPurchase']>[1],
   ): ReturnType<CardsService['createCardPurchase']>
+  /** Compra à vista assume a ocorrência da assinatura, em vez de somar (FC2-EX-13). */
+  adoptOccurrence?(userId: string, transactionId: string): Promise<void>
   deleteCardPurchase(
     userId: string,
     purchaseId: string,
@@ -324,8 +326,8 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
           ctx.userId,
           'criar_compra_no_cartao',
           args.clientRequestId,
-          () =>
-            deps.createCardPurchase(ctx.userId, {
+          async () => {
+            const created = await deps.createCardPurchase(ctx.userId, {
               accountId: card.id,
               amount: args.amountCents,
               installmentCount: args.installments ?? 1,
@@ -333,7 +335,17 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
               description: args.description,
               categoryId,
               notes: args.notes,
-            }),
+            })
+            if (created.installments.length === 1) {
+              try {
+                await deps.adoptOccurrence?.(ctx.userId, created.installments[0]!.transactionId)
+              } catch (error) {
+                // A compra já foi gravada: falha no matching não pode virar reenvio.
+                console.error('[tools] matching de previsto falhou', (error as Error).name)
+              }
+            }
+            return created
+          },
         )
         return {
           ...tag,

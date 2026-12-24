@@ -1,4 +1,9 @@
-import { isRequestKey, type LedgerTxn, type LedgerUnitOfWork } from '@/server/modules/ledger'
+import {
+  isRequestKey,
+  requestAlias,
+  type LedgerTxn,
+  type LedgerUnitOfWork,
+} from '@/server/modules/ledger'
 import { addDays, fromIsoDate, toIsoDate } from '../domain/dates'
 import {
   DEFAULT_AMOUNT_TOLERANCE_PCT,
@@ -11,7 +16,7 @@ import { DEFAULT_DAY_TOLERANCE } from '../domain/outstanding'
 import { MAX_DAY_TOLERANCE } from '../domain/series'
 import { applyMatchInUow, hasDependents, legsOf } from './apply-match'
 import type { RecurringDeps, SeriesRecord } from './ports'
-import { isOriginLeg, isUnlinkedAutoConfirmed, listAll, requireTxn } from './shared'
+import { isAwaitingRealCharge, isOriginLeg, listAll, lockPlanned, requireTxn } from './shared'
 
 export interface MatchCandidateView extends ScoredCandidate {
   name: string
@@ -54,7 +59,7 @@ async function loadCandidates(
   incoming: LedgerTxn,
 ): Promise<Array<MatchCandidate & { seriesId: string | null }>> {
   const day = toIsoDate(incoming.date)
-  const around = (status: 'PLANNED' | 'CLEARED') =>
+  const around = (status: 'PLANNED' | 'PENDING' | 'CLEARED') =>
     listAll((input) => uow.listTransactions(input), {
       accountId: incoming.accountId,
       status,
@@ -62,23 +67,26 @@ async function loadCandidates(
       to: fromIsoDate(addDays(day, MAX_DAY_TOLERANCE)),
     })
   const planned = (await around('PLANNED')).filter(isOriginLeg)
-  const confirmed = (await around('CLEARED')).filter((t) => t.seriesId !== null && isOriginLeg(t))
+  // Fora de `PLANNED` só ocorrência de série: promovida por data ou confirmada sozinha.
+  const promoted = [...(await around('PENDING')), ...(await around('CLEARED'))].filter(
+    (t) => t.seriesId !== null && isOriginLeg(t),
+  )
   // Sem série e com vínculo (parcela de cartão/empréstimo) não é previsto casável: casar
   // engoliria uma despesa real dentro da parcela de outra compra.
   const linked = await Promise.all(
     planned.map((t) => t.seriesId === null && deps.repo.hasDependents([t.id], uow.tx)),
   )
   const ids = [
-    ...new Set([...planned, ...confirmed].flatMap((t) => (t.seriesId ? [t.seriesId] : []))),
+    ...new Set([...planned, ...promoted].flatMap((t) => (t.seriesId ? [t.seriesId] : []))),
   ]
   const series = new Map<string, SeriesRecord>(
     (await deps.repo.findSeriesByIds(uow.ctx.userId, ids, uow.tx)).map((s) => [s.id, s]),
   )
 
-  // `autoConfirm` já efetivou a ocorrência, mas o movimento real ainda não chegou.
+  // A data chegou (ou o `autoConfirm` efetivou), mas o movimento real ainda não.
   const matchable = [
     ...planned.filter((_, i) => !linked[i]),
-    ...confirmed.filter((t) => isUnlinkedAutoConfirmed(t, series.get(t.seriesId!))),
+    ...promoted.filter((t) => isAwaitingRealCharge(t, series.get(t.seriesId!))),
   ]
 
   return Promise.all(
@@ -95,7 +103,7 @@ async function loadCandidates(
         name: own?.name ?? t.description,
         description: t.description,
         merchantId: t.merchantId,
-        // Para o score, o confirmado automático ainda é o previsto a ser substituído.
+        // Para o score, a ocorrência promovida ainda é o previsto a ser substituído.
         status: 'PLANNED',
         seriesActive: own?.isActive ?? true,
         dayTolerance: own?.dayTolerance ?? DEFAULT_DAY_TOLERANCE,
@@ -220,5 +228,101 @@ export async function matchIncomingTransaction(
     }
     const marked = await markForReview(uow, incoming)
     return { ...result, transactionId: marked.id, reviewMarked: marked.marked }
+  })
+}
+
+/**
+ * Compra à vista no cartão que corresponde a uma ocorrência (FC2-EX-13). A compra tem parcela
+ * ligada e não pode ser apagada: aqui o sobrevivente é o lançamento real, que herda a série e a
+ * chave da ocorrência, e o previsto é removido. Chame só para compra de UMA parcela, depois de
+ * criada. `AMBIGUOUS` não altera nada.
+ */
+export async function adoptOccurrence(
+  userId: string,
+  transactionId: string,
+  deps: RecurringDeps,
+): Promise<MatchIncomingResult> {
+  return deps.ledger.runInTransaction({ userId }, async (uow) => {
+    const real = await requireTxn(uow, transactionId)
+    const base: MatchIncomingResult = {
+      status: 'NO_MATCH',
+      transactionId,
+      originalTransactionId: transactionId,
+      plannedId: null,
+      applied: false,
+      reviewMarked: false,
+      candidates: [],
+      reason: null,
+    }
+    if (
+      (real.status !== 'PENDING' && real.status !== 'CLEARED') ||
+      real.kind !== 'EXPENSE' ||
+      real.seriesId !== null ||
+      (real.occurrenceKey !== null && !isRequestKey(real.occurrenceKey))
+    ) {
+      return { ...base, reason: 'NOT_ELIGIBLE' as const }
+    }
+    await uow.lockOccurrenceKeys([`match:${real.id}`])
+
+    const candidates = (await loadCandidates(deps, uow, real)).filter((c) => c.seriesId !== null)
+    const decision = matchPlanned(
+      {
+        id: real.id,
+        userId,
+        accountId: real.accountId,
+        date: toIsoDate(real.date),
+        amount: real.amount,
+        description: real.description,
+        merchantId: real.merchantId,
+      },
+      candidates,
+    )
+    const byId = new Map(candidates.map((c) => [c.id, c]))
+    const views = decision.candidates.map((s) => {
+      const c = byId.get(s.id)!
+      return { ...s, name: c.name, date: c.date, amount: c.amount, seriesId: c.seriesId }
+    })
+    const result = { ...base, status: decision.status, candidates: views }
+    if (decision.status !== 'MATCHED') return result
+
+    await lockPlanned(uow, [await requireTxn(uow, decision.plannedId)])
+    const planned = await requireTxn(uow, decision.plannedId)
+    const [series] = await deps.repo.findSeriesByIds(userId, [planned.seriesId!], uow.tx)
+    if (planned.status !== 'PLANNED' && !isAwaitingRealCharge(planned, series)) {
+      return { ...base, reason: 'NOT_ELIGIBLE' as const }
+    }
+    if (await hasDependents(deps, uow, [planned])) {
+      return { ...result, reason: 'HAS_DEPENDENTS' as const }
+    }
+
+    // Apaga primeiro: libera a `occurrenceKey` (única por usuário) para a compra.
+    await uow.deleteTransaction(planned.id)
+    const keepCategory =
+      planned.categoryId !== null &&
+      (planned.userLocked.categoryId === true || real.categoryId === null)
+    await uow.setTransactionLinks(
+      real.id,
+      {
+        seriesId: planned.seriesId,
+        occurrenceKey: planned.occurrenceKey,
+        ...(isRequestKey(real.occurrenceKey)
+          ? { importHash: requestAlias(real.occurrenceKey) }
+          : {}),
+        ...(keepCategory && planned.categorySource
+          ? { categorySource: planned.categorySource }
+          : {}),
+      },
+      { actor: 'SYSTEM' },
+    )
+    const inherited = {
+      ...(keepCategory ? { categoryId: planned.categoryId } : {}),
+      ...(!real.merchantId && planned.merchantId ? { merchantId: planned.merchantId } : {}),
+      ...(!real.notes && planned.notes ? { notes: planned.notes } : {}),
+      ...(planned.tags.length > 0 ? { tags: [...new Set([...real.tags, ...planned.tags])] } : {}),
+    }
+    if (Object.keys(inherited).length > 0) {
+      await uow.updateTransaction(real.id, inherited, { actor: 'SYSTEM' })
+    }
+    return { ...result, plannedId: planned.id, applied: true }
   })
 }

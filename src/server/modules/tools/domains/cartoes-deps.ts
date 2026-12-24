@@ -5,6 +5,8 @@ import { createPrismaIdempotencyRepository } from '@/server/modules/idempotency/
 import { PrismaCardsRepository } from '@/server/modules/cards/infra/prisma-cards-repository'
 import { getCardsService } from '@/server/modules/cards/service'
 import { createPrismaCategoryRepository } from '@/server/modules/categories'
+import { adoptOccurrence } from '@/server/modules/recurring'
+import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
 
 import type { CartoesDeps } from './cartoes'
 
@@ -27,6 +29,11 @@ export function getCartoesDeps(): CartoesDeps {
     getStatementDetail: (userId, statementId) => cards.getStatementDetail({ userId }, statementId),
     createCardPurchase: (userId, input) => cards.createCardPurchase({ userId }, input),
     deleteCardPurchase: (userId, purchaseId) => cards.deleteCardPurchase({ userId }, purchaseId),
+    async adoptOccurrence(userId, transactionId) {
+      const { applied } = await adoptOccurrence(userId, transactionId, getRecurringDeps())
+      // O previsto saiu da fatura: recalcula o cache que as projeções leem.
+      if (applied) await cards.syncCardStatuses({ userId })
+    },
     payStatement: (userId, input) => cards.payStatement({ userId }, input),
     moveTransactionToStatement: (userId, input) =>
       cards.moveTransactionToStatement({ userId }, input),

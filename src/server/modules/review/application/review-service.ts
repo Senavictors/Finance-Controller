@@ -4,7 +4,7 @@
  */
 import type { LedgerTxn, TxnListFilter } from '@/server/modules/ledger'
 import { normalizeMerchantKey } from '@/server/modules/merchants/domain/normalize-merchant'
-import { matchPlanned } from '@/server/modules/recurring'
+import { isAwaitingRealCharge, matchPlanned } from '@/server/modules/recurring'
 import { DEFAULT_AMOUNT_TOLERANCE_PCT } from '@/server/modules/recurring/domain/match-planned'
 import { DEFAULT_DAY_TOLERANCE } from '@/server/modules/recurring/domain/outstanding'
 import { merchantKeyOf } from '@/server/modules/rules'
@@ -215,7 +215,7 @@ export function createReviewService(deps: ReviewDeps) {
         to: new Date(Math.max(...times) + 2 * DAY_MS),
       }),
     ])
-    const planned = txns.filter((t) => t.status === 'PLANNED')
+    const planned = txns.filter((t) => t.status === 'PLANNED' || isAwaitingRealCharge(t))
     const accountNames = new Map(accounts.map((a) => [a.id, a.name]))
     const categoryNames = new Map(categories.map((c) => [c.id, c.name]))
     const keyOf = (t: LedgerTxn) => merchantKeyOf(rawOf(t))

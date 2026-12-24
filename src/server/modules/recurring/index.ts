@@ -14,10 +14,12 @@ export { materializeSeries } from './application/materialize-series'
 export { runDailyJob, type DailyJobResult } from './application/run-daily-job'
 export { applyMatch, type ApplyMatchResult } from './application/apply-match'
 export {
+  adoptOccurrence,
   matchIncomingTransaction,
   type MatchCandidateView,
   type MatchIncomingResult,
 } from './application/match-incoming-transaction'
+export { isAwaitingRealCharge } from './application/shared'
 export { listOutstanding, type OutstandingItem } from './application/list-outstanding'
 export { listSeries, type SeriesView } from './application/list-series'
 export { confirmPlanned, type ConfirmPlannedInput } from './application/confirm-planned'

@@ -7,7 +7,7 @@ import {
 } from '@/server/modules/ledger'
 import { RecurringError } from '../domain/errors'
 import type { RecurringDeps } from './ports'
-import { isOriginLeg, isUnlinkedAutoConfirmed, lockPlanned, requireTxn } from './shared'
+import { isAwaitingRealCharge, isOriginLeg, lockPlanned, requireTxn } from './shared'
 
 export interface ApplyMatchResult {
   /** O previsto, agora `CLEARED` com os dados reais. */
@@ -78,8 +78,8 @@ export async function applyMatchInUow(
   const [series] = planned.seriesId
     ? await deps.repo.findSeriesByIds(uow.ctx.userId, [planned.seriesId], uow.tx)
     : []
-  // Confirmado sozinho (`autoConfirm`) ainda espera o lançamento real: também pode absorvê-lo.
-  if (planned.status !== 'PLANNED' && !isUnlinkedAutoConfirmed(planned, series)) {
+  // Promovido por data ou confirmado sozinho ainda espera o lançamento real: também absorve.
+  if (planned.status !== 'PLANNED' && !isAwaitingRealCharge(planned, series)) {
     throw new RecurringError('RECURRING_NOT_PLANNED', 'O previsto já foi confirmado ou casado.')
   }
   if (incoming.status === 'PLANNED' || incoming.status === 'RECONCILED') {
