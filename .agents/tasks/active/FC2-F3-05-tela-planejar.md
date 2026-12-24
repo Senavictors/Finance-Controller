@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-05
 title: Tela Planejar (renda do ciclo, alocação, dívidas, Flex, custo de vida, metas)
-status: backlog
+status: active
 type: feature
 phase: F3
 wave: 2
 owner: telas-produto
 depends_on: [FC2-F3-03, FC2-F1-05]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [app-planejar, components-fc, budget, recurring, debts, income, goals]
 related_use_cases: []
 related_adrs: [ADR-017, ADR-018, ADR-020, ADR-022, ADR-028, ADR-029]
