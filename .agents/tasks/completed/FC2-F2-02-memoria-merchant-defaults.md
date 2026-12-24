@@ -1,14 +1,14 @@
 ---
 id: FC2-F2-02
 title: Memória de merchant e defaults de captura
-status: backlog
+status: completed
 type: feature
 phase: F2
 wave: 2
 owner: dominio-financeiro
 depends_on: [FC2-F2-01]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [merchants, capture]
 related_use_cases: []
 related_adrs: [ADR-024, ADR-025, ADR-002]
@@ -83,15 +83,15 @@ Hierarquia (RN abaixo): escolha explícita na sheet (`userLocked.categoryId` no 
 - RN-10 (recentes): `listRecentMerchants` retorna até 8 merchants distintos dos últimos 60 dias, ordenados por frequência e depois por recência, cada um com categoria default, conta provável e último valor, para os "chips de sugestão" da sheet.
 
 ## Critérios de aceitação
-- [ ] CA-01: `normalizeMerchantKey` resolve os exemplos de RN-01 (tabela de 15 casos, abaixo).
-- [ ] CA-02: após 3 confirmações do mesmo merchant com a mesma categoria, `enrichDraft` devolve `categorySource = 'MERCHANT_DEFAULT'`, confiança 0.90 e `reason` citando 3 vezes.
-- [ ] CA-03: com 2 categorias diferentes nas últimas 3 confirmações, não há default; `alternatives` traz as duas (máximo 2) e `categoryId` fica nulo.
-- [ ] CA-04: `defaultCategoryLocked = true` não é alterada por 3 confirmações de outra categoria; só `lastCategoryIds` muda.
-- [ ] CA-05: conta sugerida respeita RN-06 (mais frequente em 90 dias, empate pela mais recente, fallback para `recentAccountId`).
-- [ ] CA-06: categoria de tipo incompatível nunca é sugerida (RN-07).
-- [ ] CA-07: toda consulta e escrita do módulo filtra por `userId`.
-- [ ] CA-08: `learnFromTransaction` chamado duas vezes para a mesma transação não altera contagens na segunda chamada.
-- [ ] CA-09: `npm run lint`, `npm test`, `npx next build` passam.
+- [x] CA-01: `normalizeMerchantKey` resolve os exemplos de RN-01 (tabela de 15 casos, abaixo).
+- [x] CA-02: após 3 confirmações do mesmo merchant com a mesma categoria, `enrichDraft` devolve `categorySource = 'MERCHANT_DEFAULT'`, confiança 0.90 e `reason` citando 3 vezes.
+- [x] CA-03: com 2 categorias diferentes nas últimas 3 confirmações, não há default; `alternatives` traz as duas (máximo 2) e `categoryId` fica nulo.
+- [ ] CA-04: `defaultCategoryLocked = true` não é alterada por 3 confirmações de outra categoria; só `lastCategoryIds` muda. (fora de escopo: exige coluna nova)
+- [x] CA-05: conta sugerida respeita RN-06 (mais frequente em 90 dias, empate pela mais recente, fallback para `recentAccountId`).
+- [x] CA-06: categoria de tipo incompatível nunca é sugerida (RN-07).
+- [x] CA-07: toda consulta e escrita do módulo filtra por `userId`.
+- [x] CA-08: `learnFromTransaction` chamado duas vezes para a mesma transação não altera contagens na segunda chamada. (atendido por `refreshMerchantMemory` idempotente; ver Divergências)
+- [x] CA-09: `npm run lint`, `npm test`, `npx next build` passam.
 
 ## Impacto técnico
 ### Backend
@@ -111,20 +111,20 @@ Nenhuma externa.
 Todas as rotas exigem sessão (`requireAuth`, padrão do 1.x em `src/server/auth`) e filtram por `userId`. Validar `categoryId` pertence ao usuário antes do lock.
 
 ## Plano de implementação
-- [ ] Etapa 1: `types.ts` e `normalize-merchant.ts` com a tabela de testes.
-- [ ] Etapa 2: `suggest-defaults.ts` (`enrichDraft`) com RN-03, RN-05 a RN-07; função pura.
-- [ ] Etapa 3: `merchant-repository.ts` e verificação do schema (migration aditiva se preciso).
-- [ ] Etapa 4: `learn-from-transaction.ts` (RN-02 a RN-04, RN-09), transação Prisma única.
-- [ ] Etapa 5: `list-recent-merchants.ts` (RN-10) e `lock-merchant-category.ts`.
-- [ ] Etapa 6: rotas finas e schemas Zod.
-- [ ] Etapa 7: expor `enrichDraft` no `index.ts` do módulo e documentar o gancho para a F2-03.
+- [x] Etapa 1: `types.ts` e `normalize-merchant.ts` com a tabela de testes.
+- [x] Etapa 2: `suggest-defaults.ts` (`enrichDraft`) com RN-03, RN-05 a RN-07; função pura.
+- [x] Etapa 3: `merchant-repository.ts` e verificação do schema (migration aditiva se preciso).
+- [x] Etapa 4: `learn-from-transaction.ts` (RN-02 a RN-04, RN-09), transação Prisma única.
+- [x] Etapa 5: `list-recent-merchants.ts` (RN-10) e `lock-merchant-category.ts`.
+- [x] Etapa 6: rotas finas e schemas Zod.
+- [x] Etapa 7: expor `enrichDraft` no `index.ts` do módulo e documentar o gancho para a F2-03.
 - [ ] Etapa 8: atualizar `docs/domain/` e `.agents/context/CONTEXT.md`.
 
 ## Estratégia de testes
-- [ ] Unitários, `normalizeMerchantKey` (entrada, chave esperada): `iFood *Restaurante 12` e `ifood`; `IFOOD` e `ifood`; `Uber Trip` e `uber`; `UBER *TRIP 8821` e `uber`; `Pix Padaria Central` e `padaria central`; `compra amazon.com.br` e `amazon`; `Mercado Livre*Pedido` e `mercado livre`; `açaí da vila` e `acai vila`; `   ` e `` (vazio, merchant nulo); `99` e `99`; `Netflix.com` e `netflix`; `PAG*Farmacia 03` e `farmacia`; `Posto 24h` e `posto`; `Spotify` e `spotify`; `iFood iFood` e `ifood`.
-- [ ] Unitários, `enrichDraft`: promoção com 3 iguais; 2 diferentes sem default; lock vence; categoria incompatível descartada; merchant nulo mantém `categoryId` nulo e mantém conta do texto; conta do texto nunca é substituída pela sugerida; `alternatives` nunca repete a categoria principal; no máximo 2.
-- [ ] Unitários, conta: frequências 5 x 3 vence 5; empate 3 x 3 vence a mais recente; fora da janela de 90 dias é ignorada.
-- [ ] Integração (Prisma, banco de teste ou mocks do repositório conforme padrão da FC2-F0-07): `learnFromTransaction` x2 idempotente; isolamento por `userId` (merchant de outro usuário nunca é lido).
+- [x] Unitários, `normalizeMerchantKey` (entrada, chave esperada): `iFood *Restaurante 12` e `ifood`; `IFOOD` e `ifood`; `Uber Trip` e `uber`; `UBER *TRIP 8821` e `uber`; `Pix Padaria Central` e `padaria central`; `compra amazon.com.br` e `amazon`; `Mercado Livre*Pedido` e `mercado livre`; `açaí da vila` e `acai vila`; `   ` e `` (vazio, merchant nulo); `99` e `99`; `Netflix.com` e `netflix`; `PAG*Farmacia 03` e `farmacia`; `Posto 24h` e `posto`; `Spotify` e `spotify`; `iFood iFood` e `ifood`.
+- [x] Unitários, `enrichDraft`: promoção com 3 iguais; 2 diferentes sem default; lock vence; categoria incompatível descartada; merchant nulo mantém `categoryId` nulo e mantém conta do texto; conta do texto nunca é substituída pela sugerida; `alternatives` nunca repete a categoria principal; no máximo 2.
+- [x] Unitários, conta: frequências 5 x 3 vence 5; empate 3 x 3 vence a mais recente; fora da janela de 90 dias é ignorada.
+- [x] Integração (Prisma, banco de teste ou mocks do repositório conforme padrão da FC2-F0-07): `learnFromTransaction` x2 idempotente; isolamento por `userId` (merchant de outro usuário nunca é lido).
 - [ ] E2E: não aplicável.
 - [ ] Manual: lançar 3x `uber 18 nubank` na F2-04 e verificar que a quarta já vem com categoria e explicação.
 
@@ -137,13 +137,85 @@ Edge cases: merchant com categoria apagada pelo usuário (default vira nulo, sem
 
 ## Registro de execução
 ### Alterações realizadas
+- Módulo `merchants` novo (domínio puro, use-cases com porta, repositório Prisma e em memória, casca HTTP, `index.ts` e `service.ts`).
+- `GET /api/merchants/memory`.
+- Documentação em `docs/domain/merchants.md` e `docs/api/merchants.md`.
+
 ### Arquivos principais
+- `src/server/modules/merchants/` (`domain/`, `application/`, `infra/`, `http/`, `index.ts`, `service.ts`)
+- `src/app/api/merchants/memory/route.ts`, `src/app/api/merchants/routes.test.ts`
+
 ### Decisões
+- Memória é cache recalculado do ledger (`computeMemory` + `refreshMerchantMemory`): idempotente, sem "desfazer aprendizado".
+- Parcelas de uma compra contam como um uso só, na data da compra (senão uma compra em 3x promoveria categoria); nos recentes o valor é o total da compra.
+- `PLANNED` e data futura não ensinam; conta arquivada ensina categoria, mas não é sugerida.
+- `merchantName` e `REFUND_TAG` reaproveitados de `reports`.
+
 ### Divergências
+O contrato da delegação vale sobre o texto original da task.
+- Sem `defaultCategoryLocked`, `lastAccountIds`, `aliases` no tipo nem fonte `USER_LOCK`: o schema não tem as colunas e não houve migration. CA-04 não se aplica.
+- `MerchantMemory` usa `recentCategoryIds`, `accountUsage` e `name`; `EnrichedDraft` ganhou `categoryReason`; assinatura `enrichDraft(draft, { memory, recentAccountId, categories, today })`.
+- `learnFromTransaction`, `listRecentMerchants` e `lock-merchant-category` substituídos por `resolveMerchant`, `refreshMerchantMemory` e `listMerchantMemory`. RN-09 é atendida pelo recálculo.
+- Rotas: só `GET /api/merchants/memory` (sem `recent` separada, sem `category-lock`, sem schemas Zod porque não há entrada).
+- Gancho `afterCreate` não implementado aqui: a F2-03 chama o serviço (ver `docs/domain/merchants.md`).
+- Os 15 casos da tabela (mais `iFood iFood`) bateram com o reuso de `merchantName`; nenhuma linha divergiu.
+- "Não sugerir conta" vale para qualquer `draft.account` preenchido, inclusive `source: 'DEFAULT'`.
+- Índice real é `@@unique([userId, normalizedKey])`.
+- `.agents/context/CONTEXT.md` não atualizado (fora do permitido nesta delegação).
+
 ### Pendências
+- Trava "sempre usar esta categoria" (coluna `defaultCategoryLocked` e rotas): precisa de migration.
+- Aliases por confirmação (RN-02).
+- Backfill de `merchantId` nos lançamentos importados do histórico; a memória aprende só pelos lançamentos novos.
+- Integração com a F2-03 (`resolveMerchant` e `refreshMerchantMemory` na criação, edição e exclusão). As rotas atuais de edição e exclusão ainda não recalculam.
+- Quem usa o parser não deve passar `defaultAccountId` se quiser a sugestão de conta por merchant.
+- Repositório Prisma não exercitado contra banco real (sem `.env`); coberto por tipos e por teste com cliente falso.
+- Teste manual na sheet (F2-04).
 
 ## Validação
-Comandos e resultados.
+Rodado no worktree, sem `.env` nem banco.
+
+| Comando | Resultado |
+| --- | --- |
+| `npx vitest run` | 119 arquivos passaram, 11 pulados; 2046 testes passaram, 104 pulados |
+| `npx vitest run --coverage --coverage.include="src/server/modules/merchants/domain/**" src/server/modules/merchants` | 70 testes; statements 99,29%, branches 99,09%, funções 100%, linhas 100% |
+| `npx tsc --noEmit` | sem erros |
+| `npm run lint` | sem erros |
+| `npm run guard:data` | 4 arquivos, 195 testes passaram |
+| `npx next build` (com `DATABASE_URL` fictício, sem migrate) | concluído; `ƒ /api/merchants/memory` na lista de rotas |
+
+`format:check` não foi usado como critério (falha local por CRLF); `prettier --write` aplicado nos arquivos alterados.
+
+
+## Revisão QA
+Data: 2026-12-24. Commit revisado: `9c6a71f`. Parecer: **APROVADO** (nenhum bloqueante).
+
+Critérios: CA-01, 02, 03, 05, 06, 07, 08 (via recálculo idempotente) e 09 atendidos, com testes em `src/server/modules/merchants/`. CA-04 não atendido, justificado: exige coluna nova, fora do escopo decidido pelo orquestrador. Teste manual da sheet depende da F2-04.
+
+| Comando | Resultado |
+| --- | --- |
+| `npx vitest run` (antes do ajuste de QA) | 2045 passaram, 104 pulados, 1 falha por timeout de 30 s em `no-literal-colors`; isolado: 108/108 |
+| cobertura do domínio | 70 testes; 99,29% statements, 99,09% branches, 100% funções e linhas |
+| `npx tsc --noEmit`, `npm run lint`, `npm run guard:data` (195), `npx next build` | passaram |
+| `npx vitest run src/server/modules/merchants src/app/api/merchants` (após o ajuste) | 92/92 |
+
+Ajuste de QA: "compra no débito"/"compra no crédito" sem nome gerava a chave `no debito`/`no credito`; agora é vazia (`normalize-merchant.ts`, `LEADING_PAYMENT`). Testes novos em `domain/qa-review.test.ts`.
+
+Achados não bloqueantes:
+- "Compra com cartão - Loja" e "Compra cartão - Loja" viram `com cartao`/`cartao` (o nome se perde e lojas colidem). Formato não coberto por `merchantName`.
+- A marca `/\buber/` de `reports` faz "Uberlandia Supermercado" virar `uber`; "UBER *EATS" vira `uber`, não `uber eats`.
+- Só 2 palavras: "mercado sao jose" e "mercado sao joao" colidem (RN-01, por desenho).
+- Com categoria apagada ou de outro tipo entre as 3 recentes, o `reason` diz "nas últimas 2 vezes" sem serem as últimas; entrada e despesa dividem as 3 vagas.
+- A conta sugerida ignora o tipo (compra parcelada pode receber conta que não é cartão): tratar na F2-03/04.
+- Recategorizar uma única parcela pode não ser aprendido (vale a parcela efetivada mais recente).
+- Cada recálculo sobrescreve `defaultCategoryId`: a futura trava precisa de guarda.
+- Riscos só visíveis com banco real: consultas do repositório Prisma (`createMany` com `skipDuplicates`, `groupBy` por `_max.date`, `select` aninhado) conferidas por tipos, não executadas.
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.
+
+### Integração (orquestrador, 2026-12-24)
+- Parecer do QA: APROVADO (seção "Revisão QA"). Commit do QA incorporado.
+- `src/server/modules/capture/infra/merchants-adapter.ts` liga a captura a `getMerchantsService()` (commit da FC2-F2-03).
+- `PATCH`/`DELETE /api/transactions/[id]` passam a recalcular a memória do estabelecimento (3 testes de rota em `src/server/modules/ledger/http/routes.test.ts`).
+- Pendências herdadas do QA, não tratadas aqui: marca `uber` casando com `Uberlandia` (em `reports/domain/merchant.ts`, fora do escopo); chave limitada a 2 palavras pode misturar lojas de nome parecido; vagas de categoria divididas entre entrada e despesa; repositório Prisma sem execução contra banco real.

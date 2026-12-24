@@ -15,6 +15,8 @@ import {
   todayInBusinessZone,
 } from '@/lib/period'
 import { validateSession } from '@/server/auth'
+import { listCategoryTree } from '@/server/modules/categories/application/list-category-tree'
+import { prismaCategoryRepository } from '@/server/modules/categories/infra/default-repository'
 import { analyze, toTxnLine } from '@/server/modules/reports'
 import { listReportTxns } from '@/server/modules/reports/service'
 
@@ -35,9 +37,12 @@ export default async function LancamentosPage({
   const currentMonth = todayInBusinessZone().slice(0, 7)
   const month = isMonthKey(mes) ? mes : currentMonth
   const bounds = monthBounds(month)
-  const txns = (await listReportTxns(session.userId, bounds)).filter(
-    (txn) => !txn.excludeFromBudget,
-  )
+  // Categorias vêm junto para o sheet de edição abrir sem espera.
+  const [allTxns, categories] = await Promise.all([
+    listReportTxns(session.userId, bounds),
+    listCategoryTree(session.userId, {}, { categories: prismaCategoryRepository }),
+  ])
+  const txns = allTxns.filter((txn) => !txn.excludeFromBudget)
   const { totals } = analyze(txns, bounds)
   const lines = txns.map(toTxnLine).reverse()
 
@@ -82,7 +87,7 @@ export default async function LancamentosPage({
           </div>
         </GlassCard>
 
-        <TxnListView lines={lines} />
+        <TxnListView lines={lines} categories={categories} />
       </div>
     </>
   )

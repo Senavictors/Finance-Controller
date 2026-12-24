@@ -7,6 +7,8 @@ Fonte de código: `src/styles/tokens.css` (tokens `--fc-*`) e `src/components/fc
 | [`design-system.md`](design-system.md) | Filosofia, tokens, tipografia, espaçamento, raios, vidro, cor semântica, aura, motion, acessibilidade e baseline do iPhone 13 Pro |
 | [`componentes.md`](componentes.md) | Catálogo dos primitivos `src/components/fc/`: props, estados, anatomia, do e don't |
 | [`padroes-de-tela.md`](padroes-de-tela.md) | Layout e hierarquia de Hoje, Lançamentos/Inbox, Captura, Planejar, Cartões e Mais |
+| [`lancamentos.md`](lancamentos.md) | Tela Lançamentos como está: lista, sheet de edição e exclusão com Desfazer |
+| [`captura.md`](captura.md) | Sheet de captura global: atalhos, chips, cartão, salvar e desfazer |
 | [`navegacao-e-pwa.md`](navegacao-e-pwa.md) | App shell, tab bar, safe areas, manifest, ícones e instalação como PWA no iPhone |
 | [`importar.md`](importar.md) | Tela Mais > Importar: fluxo, estados, mensagens e privacidade |
 | [`planejar.md`](planejar.md) | Tela Planejar: seções, composição dos dados, estados e pendências |

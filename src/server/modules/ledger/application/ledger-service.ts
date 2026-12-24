@@ -5,6 +5,7 @@ import { deleteTransaction } from './delete-transaction'
 import {
   getAccountPosition,
   listAccountPositions,
+  getTransaction,
   listTransactions,
   type ListTransactionsInput,
 } from './get-position'
@@ -47,6 +48,7 @@ export function createLedgerService(deps: LedgerDeps) {
       getAccountPosition(deps, ctx, accountId),
     listAccountPositions: (ctx: LedgerContext, opts?: { includeArchived?: boolean }) =>
       listAccountPositions(deps, ctx, opts),
+    getTransaction: (ctx: LedgerContext, id: string) => getTransaction(deps, ctx, id),
     listTransactions: (ctx: LedgerContext, input?: ListTransactionsInput) =>
       listTransactions(deps, ctx, input),
     setTransactionLinks: (

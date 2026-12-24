@@ -10,6 +10,11 @@ Contratos das interfaces públicas do 2.0: Route Handlers finos em `src/app/api/
 - Erros em JSON com código estável e mensagem; mutações de importação e cron são idempotentes (`importHash`, chave por série e data).
 - Toda query filtra por `userId`.
 
+## Contratos do 2.0
+
+- [`capture.md`](capture.md): criar, pré-visualizar, desfazer e contexto da captura
+- [`merchants.md`](merchants.md) — `GET /api/merchants/memory` (F2-02)
+
 ## Legado 1.x (referência)
 
 Contratos do 1.x movidos para cá; as rotas serão reescritas conforme a fase de cada módulo:
@@ -20,7 +25,6 @@ Contratos do 1.x movidos para cá; as rotas serão reescritas conforme a fase de
 
 ## Planejados do 2.0 (nascem sob demanda)
 
-- `captura.md` — `POST` de captura/draft (F2-03)
 - `lancamentos.md` — CRUD, transferência, inbox (F2-05, F4-05)
 - `contas-cartoes.md` — contas, saldo, faturas (F1-02, F1-03)
 - `cron.md` — jobs diários, autenticação e idempotência (F3-01, F5-05)

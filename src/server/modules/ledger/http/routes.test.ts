@@ -33,6 +33,20 @@ vi.mock('@/server/modules/ledger/infra/ledger-service', () => ({
   getLedgerService: () => createLedgerService(state.env.deps),
 }))
 
+const merchants = vi.hoisted(() => ({
+  refreshed: [] as Array<{ userId: string; merchantId: string }>,
+  fail: false,
+}))
+
+vi.mock('@/server/modules/merchants/service', () => ({
+  getMerchantsService: () => ({
+    refreshMerchantMemory: async (userId: string, merchantId: string) => {
+      if (merchants.fail) throw new Error('falha simulada')
+      merchants.refreshed.push({ userId, merchantId })
+    },
+  }),
+}))
+
 const transactions = await import('@/app/api/transactions/route')
 const transactionById = await import('@/app/api/transactions/[id]/route')
 const transactionStatus = await import('@/app/api/transactions/[id]/status/route')
@@ -50,6 +64,8 @@ const idParams = (id: string) => ({ params: Promise.resolve({ id }) })
 beforeEach(() => {
   state.env = makeLedgerEnv()
   state.userId = 'user-1'
+  merchants.refreshed = []
+  merchants.fail = false
 })
 
 describe('rotas do ledger', () => {
@@ -58,6 +74,7 @@ describe('rotas do ledger', () => {
     const responses = [
       await transactions.GET(json('/api/transactions', 'GET')),
       await transactions.POST(json('/api/transactions', 'POST', {})),
+      await transactionById.GET(json('/api/transactions/x', 'GET'), idParams('x')),
       await transactionById.PATCH(json('/api/transactions/x', 'PATCH', {}), idParams('x')),
       await transactionById.DELETE(json('/api/transactions/x', 'DELETE'), idParams('x')),
       await transactionStatus.POST(json('/api/transactions/x/status', 'POST', {}), idParams('x')),
@@ -85,6 +102,73 @@ describe('rotas do ledger', () => {
     expect(body.transaction).not.toHaveProperty('userId')
     expect(body.position.current).toBe(-30000)
     expect(body.warnings).toEqual([{ code: 'OVERDRAFT_USED', accountId: 'acc-a' }])
+  })
+
+  it('GET /api/transactions/[id]: detalhe com vínculos; 404 para outro usuário', async () => {
+    const created = await transactions.POST(
+      json('/api/transactions', 'POST', {
+        accountId: 'acc-a',
+        kind: 'EXPENSE',
+        amount: 4290,
+        date: '2026-10-05',
+        description: 'Compra',
+      }),
+    )
+    const { transaction } = await created.json()
+
+    const found = await transactionById.GET(
+      json(`/api/transactions/${transaction.id}`, 'GET'),
+      idParams(transaction.id),
+    )
+    expect(found.status).toBe(200)
+    const body = await found.json()
+    expect(body.transaction).toMatchObject({
+      id: transaction.id,
+      amount: -4290,
+      date: '2026-10-05',
+      statementId: null,
+      statementKey: null,
+      refundOfId: null,
+    })
+    expect(body.transaction).not.toHaveProperty('userId')
+
+    state.userId = 'user-2'
+    const other = await transactionById.GET(
+      json(`/api/transactions/${transaction.id}`, 'GET'),
+      idParams(transaction.id),
+    )
+    expect(other.status).toBe(404)
+    expect((await other.json()).code).toBe('LEDGER_TXN_NOT_FOUND')
+  })
+
+  it('PATCH muda valor, data e situação juntos e acerta o saldo', async () => {
+    const created = await transactions.POST(
+      json('/api/transactions', 'POST', {
+        accountId: 'acc-a',
+        kind: 'EXPENSE',
+        amount: 1800,
+        date: '2026-01-31',
+        status: 'CLEARED',
+        description: 'Compra',
+      }),
+    )
+    const { transaction } = await created.json()
+
+    const response = await transactionById.PATCH(
+      json(`/api/transactions/${transaction.id}`, 'PATCH', {
+        amount: 2000,
+        date: '2026-02-28',
+        status: 'PENDING',
+      }),
+      idParams(transaction.id),
+    )
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.transaction).toMatchObject({ amount: -2000, date: '2026-02-28', status: 'PENDING' })
+    expect(await state.env.deps.repo.findBalance('user-1', 'acc-a')).toMatchObject({
+      balanceCleared: 0,
+      balancePending: -2000,
+    })
   })
 
   it('400 de validação com detalhes; JSON inválido => 400 INVALID_JSON', async () => {
@@ -224,5 +308,62 @@ describe('mapErrorToHttp', () => {
     const mapped = mapErrorToHttp(result.error as ZodError)
     expect(mapped.status).toBe(400)
     expect(mapped.body.details?.a).toBeDefined()
+  })
+})
+
+describe('memória do estabelecimento (FC2-F2-02) nas rotas de edição e exclusão', () => {
+  async function createWithMerchant(merchantId?: string) {
+    const { transaction } = await createLedgerService(state.env.deps).createTransaction(
+      { userId: 'user-1' },
+      {
+        accountId: 'acc-a',
+        kind: 'EXPENSE',
+        amount: 1800,
+        date: new Date('2026-01-31T12:00:00.000Z'),
+        description: 'Compra',
+        merchantId,
+      },
+    )
+    return transaction
+  }
+
+  it('PATCH e DELETE recalculam a memória do estabelecimento do lançamento', async () => {
+    const txn = await createWithMerchant('merchant-1')
+    const patched = await transactionById.PATCH(
+      json('/api/transactions/' + txn.id, 'PATCH', { categoryId: 'cat-1' }),
+      idParams(txn.id),
+    )
+    expect(patched.status).toBe(200)
+    expect(merchants.refreshed).toEqual([{ userId: 'user-1', merchantId: 'merchant-1' }])
+
+    const removed = await transactionById.DELETE(
+      json('/api/transactions/' + txn.id, 'DELETE'),
+      idParams(txn.id),
+    )
+    expect(removed.status).toBe(200)
+    expect(merchants.refreshed).toHaveLength(2)
+  })
+
+  it('lançamento sem estabelecimento não recalcula nada', async () => {
+    const txn = await createWithMerchant()
+    await transactionById.PATCH(
+      json('/api/transactions/' + txn.id, 'PATCH', { description: 'Outra' }),
+      idParams(txn.id),
+    )
+    await transactionById.DELETE(json('/api/transactions/' + txn.id, 'DELETE'), idParams(txn.id))
+    expect(merchants.refreshed).toEqual([])
+  })
+
+  it('falha ao recalcular não desfaz nem quebra a edição', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    merchants.fail = true
+    const txn = await createWithMerchant('merchant-1')
+    const patched = await transactionById.PATCH(
+      json('/api/transactions/' + txn.id, 'PATCH', { description: 'Outra' }),
+      idParams(txn.id),
+    )
+    expect(patched.status).toBe(200)
+    expect((await patched.json()).transaction.description).toBe('Outra')
+    expect(errors).toHaveBeenCalledTimes(1)
   })
 })

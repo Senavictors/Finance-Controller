@@ -8,6 +8,20 @@ ultima-revisao: migrado de .docs/ em bootstrap-init 2026-10-05
 
 # Transactions API
 
+## FC 2.0: detalhe de um lançamento (FC2-F2-05)
+
+As rotas do 2.0 estão em [`../domain/ledger.md`](../domain/ledger.md#rotas); o restante deste documento é o 1.x.
+
+`GET /api/transactions/[id]` (sessão obrigatória) devolve `{ "transaction": TransactionDto }`. Id inexistente ou de outro usuário: `404 { "error", "code": "LEDGER_TXN_NOT_FOUND" }`; sem sessão: `401`.
+
+O `TransactionDto` (também em listagem, criação e edição) ganhou três campos aditivos:
+
+| campo | tipo | uso |
+| --- | --- | --- |
+| `statementId` | `string \| null` | fatura do cartão a que o lançamento pertence |
+| `statementKey` | `string \| null` | mês de vencimento da fatura (`AAAA-MM`) |
+| `refundOfId` | `string \| null` | lançamento original de um estorno |
+
 ## Status
 
 - [ ] Draft
