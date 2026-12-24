@@ -54,6 +54,15 @@ O "usado" do cartão (`cardUsage`, FC2-EX-08 e FC2-EX-09) é a dívida em aberto
 
 O mesmo número (`getCardUsage`) vai para Cartões, Contas (tela, rota e tools de contas, pelo porto `cardUsage` de `accounts`), `resumo_do_cartao` e o aviso `LIMIT_EXCEEDED` da compra (que **não bloqueia**). Seguem pelo saldo do ledger: o campo `position.usage` da resposta de criação de compra, o total `cardDebt` das contas e o aviso `CREDIT_LIMIT_EXCEEDED` do ledger.
 
+## Cobrado e previsto (`splitStatement`, FC2-EX-11)
+
+"Previsto" é a recorrência do cartão (`PLANNED` com `seriesId`) de data futura, ainda não cobrada (`isUpcomingRecurrence`, a mesma regra do limite usado). Parcela de compra já feita também é `PLANNED`, mas não tem série: fica no total da fatura dela.
+
+- O que o dono vê (total, em aberto, status, totais do detalhe, pagamento e bloqueios de fatura quitada) conta **só o cobrado**, lido ao vivo dos lançamentos. O previsto vai à parte em `predicted` ("Previsto até o fechamento" na tela, `previstoAteFechamento` nas tools) e em `predictedIds` no detalhe.
+- O cache `totalAmount`/`paidAmount`/`status` da fatura continua com **cobrado + previsto**: é o que as projeções de caixa (Disponível, fluxo de caixa, Hoje) leem, e elas seguem contando o previsto.
+- A assinatura sai do previsto quando a data chega (a sincronização a promove) ou quando casa com o lançamento real; nos dois casos conta uma vez só.
+- Limitação conhecida: depois de promovida por data, a assinatura deixa de ser `PLANNED` e o matching não a casa mais (salvo série com confirmação automática); um lançamento real importado depois pode ficar em duplicidade.
+
 ## Totais da fatura (`computeStatementTotals`)
 
 - `charges = -Σ amount` de `EXPENSE | FEE | INTEREST | ADJUSTMENT (negativo)`.

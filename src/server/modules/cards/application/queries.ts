@@ -1,16 +1,18 @@
 import type { AccountPosition, LedgerTxn } from '@/server/modules/ledger'
 import { cardUsage, type CardUsage } from '../domain/card-usage'
 import { CardsError } from '../domain/errors'
+import { isUpcomingRecurrence } from '../domain/statement-split'
 import { suggestPaymentAccount } from '../domain/payment'
 import { addMonthsToKey } from '../domain/calendar'
 import { getStatementCycle } from '../domain/statement-cycle'
 import type { StatementTotals } from '../domain/statement-totals'
 import type { CardsContext, CardsDeps, StatementRow } from './ports'
 import {
+  groupByStatement,
   listAllTransactions,
   liveTotals,
   loadCard,
-  toSummary,
+  summarize,
   todayOf,
   type StatementSummary,
 } from './shared'
@@ -34,8 +36,24 @@ export async function listStatements(
   await loadCard(deps, ctx, accountId)
   if (options.sync !== false) await syncCardStatuses(deps, ctx, { accountId })
   const rows = await deps.repo.listStatements(ctx.userId, accountId)
-  const now = deps.clock()
-  return rows.map((row) => toSummary(row, now, deps.timeZone))
+  return summarizeAll(deps, rows, await cardTransactions(deps, ctx, accountId))
+}
+
+function cardTransactions(
+  deps: CardsDeps,
+  ctx: CardsContext,
+  accountId: string,
+): Promise<LedgerTxn[]> {
+  return deps.ledger.runInTransaction(ctx, (uow) => listAllTransactions(uow, { accountId }))
+}
+
+function summarizeAll(
+  deps: CardsDeps,
+  rows: readonly StatementRow[],
+  transactions: readonly LedgerTxn[],
+): StatementSummary[] {
+  const grouped = groupByStatement(transactions)
+  return rows.map((row) => summarize(deps, row, grouped.get(row.id) ?? []))
 }
 
 export interface StatementDetail {
@@ -44,6 +62,8 @@ export interface StatementDetail {
   totals: StatementTotals
   /** Lançamentos da fatura (compras, estornos, pagamentos), por data. */
   items: LedgerTxn[]
+  /** Ids de `items` que são previstos (recorrência ainda não cobrada): fora dos totais. */
+  predictedIds: string[]
   card: { id: string; name: string }
   /** Conta sugerida para pagar (maior disponível); `null` sem candidata ou sem valor em aberto. */
   suggestedPaymentAccountId: string | null
@@ -65,8 +85,8 @@ export async function getStatementDetail(
     if (!card) throw new CardsError('CARD_NOT_FOUND', 'Cartão de crédito não encontrado.')
 
     const items = await listAllTransactions(uow, { statementId: row.id })
-    const { totals, status } = liveTotals(deps, row, items)
-    const live: StatementRow = { ...row, totalAmount: totals.net, paidAmount: totals.paid, status }
+    const { totals } = liveTotals(deps, row, items)
+    const today = todayOf(deps)
 
     let suggestedPaymentAccountId: string | null = null
     if (totals.open > 0) {
@@ -87,11 +107,12 @@ export async function getStatementDetail(
     }
 
     return {
-      statement: toSummary(live, deps.clock(), deps.timeZone),
+      statement: summarize(deps, row, items),
       totals,
       items: [...items].sort(
         (a, b) => a.date.getTime() - b.date.getTime() || (a.id < b.id ? -1 : 1),
       ),
+      predictedIds: items.filter((t) => isUpcomingRecurrence(t, today)).map((t) => t.id),
       card: { id: card.id, name: card.name },
       suggestedPaymentAccountId,
     }
@@ -141,9 +162,7 @@ export async function getCardUsage(
   accountId: string,
   limit: number,
 ): Promise<CardUsage> {
-  const transactions = await deps.ledger.runInTransaction(ctx, (uow) =>
-    listAllTransactions(uow, { accountId }),
-  )
+  const transactions = await cardTransactions(deps, ctx, accountId)
   return cardUsage({ limit, today: todayOf(deps), transactions })
 }
 
@@ -155,11 +174,11 @@ export async function getCardSummary(
 ): Promise<CardSummary> {
   const card = await loadCard(deps, ctx, accountId)
   const today = todayOf(deps)
-  const now = deps.clock()
   const position = await deps.ledger.getAccountPosition(ctx, accountId)
   const statements = await deps.repo.listStatements(ctx.userId, accountId)
-  const summaries = statements.map((row) => toSummary(row, now, deps.timeZone))
-  const usage = await getCardUsage(deps, ctx, accountId, position.usage.limit)
+  const transactions = await cardTransactions(deps, ctx, accountId)
+  const summaries = summarizeAll(deps, statements, transactions)
+  const usage = cardUsage({ limit: position.usage.limit, today, transactions })
 
   const currentKey = getStatementCycle({
     purchaseDate: today,

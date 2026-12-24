@@ -70,6 +70,40 @@ describe('tools de cartão', () => {
     ])
   })
 
+  it('separa cobrado de previsto nas três leituras', async () => {
+    const { env, call, buy } = setup()
+    await buy({ amountCents: 80_000 })
+    await env.ledger.createTransaction(
+      { userId: USER },
+      {
+        accountId: 'card',
+        kind: 'EXPENSE',
+        amount: 60_000,
+        date: new Date('2026-10-08T12:00:00.000Z'),
+        description: 'sintetico-assinatura',
+        status: 'PLANNED',
+        seriesId: 'sintetico-serie',
+      },
+    )
+    const expected = { total: 800, emAberto: 800, previstoAteFechamento: 600 }
+
+    const list = await call<{ faturas: Statement[] }>('listar_faturas', { card: CARD })
+    expect(list.faturas[0]).toMatchObject(expected)
+
+    const resumo = await call('resumo_do_cartao', { card: CARD })
+    expect(resumo).toMatchObject({ usado: 800, faturaAtual: expected })
+
+    const detail = await call<{ fatura: Statement; lancamentos: unknown[] }>('detalhar_fatura', {
+      card: CARD,
+      month: list.faturas[0]!.fatura,
+    })
+    expect(detail.fatura).toMatchObject(expected)
+    expect(detail.lancamentos).toEqual([
+      expect.objectContaining({ descricao: 'sintetico-compra', previsto: false }),
+      expect.objectContaining({ descricao: 'sintetico-assinatura', previsto: true }),
+    ])
+  })
+
   it('cria compra parcelada, resume, lista e detalha com o id da compra', async () => {
     const { call, buy } = setup()
     const created = await buy({ installments: 3, category: 'mercado' })

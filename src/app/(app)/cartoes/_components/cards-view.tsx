@@ -135,6 +135,17 @@ function StatementAmount({
   )
 }
 
+/** Recorrência ainda não cobrada: aparece à parte, fora do total e do em aberto. */
+function Predicted({ cents }: { cents: number }) {
+  if (cents <= 0) return null
+  return (
+    <p data-slot="predicted" className="fc-text-sub text-fc-text-2 flex justify-between gap-3">
+      <span>Previsto até o fechamento</span>
+      <AmountText cents={cents} tone="neutral" className="fc-text-sub" />
+    </p>
+  )
+}
+
 function StatementHero({ overview }: { overview: CardOverview }) {
   const statement = overview.current
   const selected = statement.statementKey === overview.selected.statement.statementKey
@@ -169,6 +180,7 @@ function StatementHero({ overview }: { overview: CardOverview }) {
           <Stat label="Em aberto" cents={statement.open} />
         </div>
       ) : null}
+      <Predicted cents={statement.predicted} />
       <dl className="fc-text-sub grid grid-cols-2 gap-4">
         <div>
           <dt className="text-fc-text-3">Fecha em</dt>
@@ -346,6 +358,16 @@ function Upcoming({ overview, selectedKey }: { overview: CardOverview; selectedK
             trailing={
               <span className="flex flex-col items-end">
                 <StatementAmount statement={statement} />
+                {statement.predicted > 0 ? (
+                  <span className="fc-text-caption text-fc-text-3 inline-flex gap-1">
+                    previsto
+                    <AmountText
+                      cents={statement.predicted}
+                      tone="neutral"
+                      className="fc-text-caption"
+                    />
+                  </span>
+                ) : null}
                 {statement.installmentsAmount > 0 ? (
                   <span className="fc-text-caption text-fc-debt inline-flex gap-1">
                     parcelas
@@ -464,6 +486,7 @@ function Entries({ overview, actions }: { overview: CardOverview; actions?: Acti
                 className="fc-text-label"
               />
             </div>
+            <Predicted cents={statement.predicted} />
           </GlassCard>
         )}
       </Section>

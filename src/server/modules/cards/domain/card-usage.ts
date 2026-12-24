@@ -5,7 +5,8 @@
  * sem a tag de estorno, nos dois sinais) e a assinatura prevista de data futura.
  */
 import { REFUND_TAG } from '@/server/modules/imports/domain/entries'
-import { computeStatementTotals, type StatementTxn } from './statement-totals'
+import { isUpcomingRecurrence, type SplitTxn } from './statement-split'
+import { computeStatementTotals } from './statement-totals'
 
 export interface CardUsage {
   used: number
@@ -13,18 +14,9 @@ export interface CardUsage {
   excess: number
 }
 
-export interface CardUsageTxn extends StatementTxn {
+export interface CardUsageTxn extends SplitTxn {
   statementId: string | null
-  status: string
-  /** Meio-dia UTC. */
-  date: Date
-  seriesId: string | null
   tags: readonly string[]
-}
-
-/** Previsto de recorrência que ainda não aconteceu: não ocupa limite. */
-function isUpcomingRecurrence(txn: CardUsageTxn, today: Date): boolean {
-  return txn.status === 'PLANNED' && txn.seriesId !== null && txn.date > today
 }
 
 /** Sem fatura: pagamento, transferência e acerto de saldo não são dívida nem crédito. */

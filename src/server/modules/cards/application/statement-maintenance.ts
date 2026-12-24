@@ -3,7 +3,7 @@ import { desiredCardTxnStatus, desiredPaymentStatus } from '../domain/card-statu
 import { getStatementStatus } from '../domain/statement-status'
 import { computeStatementTotals } from '../domain/statement-totals'
 import type { CardsContext, CardsDeps, StatementRow } from './ports'
-import { toSummary, type StatementSummary } from './shared'
+import { groupByStatement, summarize, type StatementSummary } from './shared'
 
 /**
  * Passos comuns a `syncCardStatuses` e `rebuildCardStatements`. Ambos exigem que as faturas do
@@ -75,13 +75,7 @@ export async function refreshAllStatements(
   rows: readonly StatementRow[],
   view: ReadonlyMap<string, LedgerTxn>,
 ): Promise<{ updatedIds: Set<string>; statements: StatementSummary[] }> {
-  const grouped = new Map<string, LedgerTxn[]>()
-  for (const txn of view.values()) {
-    if (!txn.statementId) continue
-    const list = grouped.get(txn.statementId) ?? []
-    list.push(txn)
-    grouped.set(txn.statementId, list)
-  }
+  const grouped = groupByStatement(view.values())
   const now = deps.clock()
   const updatedIds = new Set<string>()
   const statements: StatementSummary[] = []
@@ -105,7 +99,7 @@ export async function refreshAllStatements(
       )
       updatedIds.add(row.id)
     }
-    statements.push(toSummary(updated, now, deps.timeZone))
+    statements.push(summarize(deps, updated, grouped.get(row.id) ?? []))
   }
   return { updatedIds, statements }
 }

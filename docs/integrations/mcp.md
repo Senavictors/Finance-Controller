@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, FC2-EX-02 e FC2-EX-04); decisões em ADR-025 e ADR-033
-ultima-revisao: FC2-EX-04 2026-12-24
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, FC2-EX-02, FC2-EX-04 e FC2-EX-11); decisões em ADR-025 e ADR-033
+ultima-revisao: FC2-EX-11 2026-12-24
 ---
 
 # MCP (conector do Claude)
@@ -63,6 +63,8 @@ Como funciona (`src/server/modules/idempotency/`, tabela `idempotency_keys`, cha
 - Se a escrita falhar, a chave é liberada. Se o processo morrer no meio, a chave fica reservada e a repetição é recusada: confira pela listagem antes de usar outro valor.
 - A repetição devolve o retorno guardado no momento da criação, não o estado atual do registro, e não confere se os demais argumentos mudaram.
 - Operações que gravam em mais de um passo (recorrência, regra de renda) podem falhar depois de gravar parte; nesse caso a chave é liberada, então confira a listagem antes de repetir após um erro.
+
+**Fatura: cobrado e previsto (FC2-EX-11).** Em `resumo_do_cartao`, `listar_faturas`, `detalhar_fatura` e nas demais respostas com fatura, `total` e `emAberto` contam só o já cobrado (parcelas de compras feitas incluídas). O campo `previstoAteFechamento` soma as recorrências do cartão ainda não cobradas, que não entram neles nem no limite usado; em `detalhar_fatura` cada lançamento traz `previsto`. `pagar_fatura` aceita até o `emAberto`.
 
 **Outros.** Não há exclusão definitiva de categoria nem de regra de renda, só arquivamento. Conta com lançamentos só pode ser arquivada.
 

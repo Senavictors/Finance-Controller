@@ -10,6 +10,7 @@ import {
   type StatementCycle,
 } from '../domain/statement-cycle'
 import { getStatementStatus, type StatementStatus } from '../domain/statement-status'
+import { splitStatement } from '../domain/statement-split'
 import { computeStatementTotals, type StatementTotals } from '../domain/statement-totals'
 import type { CardAccountRow, CardsContext, CardsDeps, NewStatement, StatementRow } from './ports'
 
@@ -30,13 +31,15 @@ export interface StatementSummary {
   closingDate: Date
   dueDate: Date
   status: StatementStatus
-  /** Total líquido (cobranças - créditos); negativo = crédito a favor. */
+  /** Total já cobrado (cobranças - créditos); negativo = crédito a favor. */
   total: number
   paid: number
   /** `max(0, total - paid)`. */
   open: number
   /** `max(0, paid - total)`: crédito sobrando. */
   creditBalance: number
+  /** Previsto até o fechamento (recorrência ainda não cobrada); fora de `total` e `open`. */
+  predicted: number
   /** Dias de calendário até o vencimento (negativo = vencida). */
   daysToDue: number
 }
@@ -201,7 +204,13 @@ export async function listAllTransactions(
   return items
 }
 
-export function toSummary(row: StatementRow, now: Date, timeZone?: string): StatementSummary {
+/** Resumo a partir de uma linha cujos totais já são só do cobrado (ver `summarize`). */
+function toSummary(
+  row: StatementRow,
+  predicted: number,
+  now: Date,
+  timeZone?: string,
+): StatementSummary {
   const today = calendarDayInZone(now, timeZone ?? BUSINESS_TIME_ZONE)
   const balance = row.totalAmount - row.paidAmount
   return {
@@ -224,17 +233,43 @@ export function toSummary(row: StatementRow, now: Date, timeZone?: string): Stat
     paid: row.paidAmount,
     open: Math.max(0, balance),
     creditBalance: Math.max(0, -balance),
+    predicted,
     daysToDue: diffInDays(today, row.dueDate),
   }
 }
 
-/** Totais e status "ao vivo" de uma fatura, a partir dos lançamentos do ledger. */
+/**
+ * Resumo lido ao vivo dos lançamentos da fatura. O cache do banco guarda cobrado + previsto (as
+ * projeções de caixa contam os dois), por isso o que o dono vê não sai dele.
+ */
+export function summarize(
+  deps: Pick<CardsDeps, 'clock' | 'timeZone'>,
+  row: StatementRow,
+  txns: readonly LedgerTxn[],
+): StatementSummary {
+  const { billed, predicted } = splitStatement(txns, todayOf(deps))
+  const live = { ...row, totalAmount: billed.net, paidAmount: billed.paid }
+  return toSummary(live, predicted, deps.clock(), deps.timeZone)
+}
+
+export function groupByStatement(txns: Iterable<LedgerTxn>): Map<string, LedgerTxn[]> {
+  const grouped = new Map<string, LedgerTxn[]>()
+  for (const txn of txns) {
+    if (!txn.statementId) continue
+    const list = grouped.get(txn.statementId)
+    if (list) list.push(txn)
+    else grouped.set(txn.statementId, [txn])
+  }
+  return grouped
+}
+
+/** Totais e status "ao vivo" do que já foi cobrado na fatura (é o que se paga e se bloqueia). */
 export function liveTotals(
   deps: CardsDeps,
   row: StatementRow,
   txns: readonly LedgerTxn[],
 ): { totals: StatementTotals; status: StatementStatus } {
-  const totals = computeStatementTotals(txns)
+  const totals = splitStatement(txns, todayOf(deps)).billed
   const status = getStatementStatus({
     closingDate: row.closingDate,
     dueDate: row.dueDate,
@@ -258,7 +293,8 @@ export function isPaidOut(totals: Pick<StatementTotals, 'paid' | 'open'>): boole
 
 /**
  * Recalcula a fatura a partir do ledger (fonte de verdade) e grava o cache (`totalAmount`,
- * `paidAmount`, `status`) se mudou. A fatura deve estar travada pelo chamador.
+ * `paidAmount`, `status`) se mudou. O cache inclui o previsto; `totals` e `summary` devolvidos,
+ * só o cobrado. A fatura deve estar travada pelo chamador.
  */
 export async function refreshStatement(
   deps: CardsDeps,
@@ -268,17 +304,26 @@ export async function refreshStatement(
   txns?: readonly LedgerTxn[],
 ): Promise<{ row: StatementRow; totals: StatementTotals; summary: StatementSummary }> {
   const items = txns ?? (await listAllTransactions(uow, { statementId: row.id }))
-  const { totals, status } = liveTotals(deps, row, items)
+  const cached = computeStatementTotals(items)
+  const status = getStatementStatus({
+    closingDate: row.closingDate,
+    dueDate: row.dueDate,
+    totalAmount: cached.net,
+    paidAmount: cached.paid,
+    now: deps.clock(),
+    timeZone: deps.timeZone,
+  })
   let updated = row
-  if (row.totalAmount !== totals.net || row.paidAmount !== totals.paid || row.status !== status) {
+  if (row.totalAmount !== cached.net || row.paidAmount !== cached.paid || row.status !== status) {
     updated = await deps.repo.updateStatementTotals(
       ctx.userId,
       row.id,
-      { totalAmount: totals.net, paidAmount: totals.paid, status },
+      { totalAmount: cached.net, paidAmount: cached.paid, status },
       uow.tx,
     )
   }
-  return { row: updated, totals, summary: toSummary(updated, deps.clock(), deps.timeZone) }
+  const { totals } = liveTotals(deps, updated, items)
+  return { row: updated, totals, summary: summarize(deps, updated, items) }
 }
 
 /** Status que um lançamento do cartão deve ter na fatura (convenção do módulo). */

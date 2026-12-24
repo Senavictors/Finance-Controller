@@ -11,7 +11,8 @@ import {
   type InstallmentMonth,
 } from '../domain/installment-months'
 import { getStatementStatus } from '../domain/statement-status'
-import { computeStatementTotals, type StatementTotals } from '../domain/statement-totals'
+import { splitStatement } from '../domain/statement-split'
+import type { StatementTotals } from '../domain/statement-totals'
 import type { CardsContext, CardsDeps } from './ports'
 import { getCardSummary, listStatements, type CardSummary } from './queries'
 import { syncCardStatuses } from './sync-card-statuses'
@@ -123,7 +124,7 @@ export async function getCardOverview(
       installmentsAmount: monthByKey.get(s.statementKey)?.amount ?? 0,
       installmentsCount: monthByKey.get(s.statementKey)?.count ?? 0,
     }))
-    .filter((s) => s.total !== 0 || s.installmentsCount > 0)
+    .filter((s) => s.total !== 0 || s.predicted > 0 || s.installmentsCount > 0)
     .sort((a, b) => (a.statementKey < b.statementKey ? -1 : 1))
   const past = statements.filter((s) => s.statementKey < currentKey)
   const payableIds = new Set(summary.payable.map((s) => s.id))
@@ -186,7 +187,7 @@ export async function getCardOverview(
     activePurchases,
     selected: {
       statement: selected,
-      totals: computeStatementTotals(selectedTxns),
+      totals: splitStatement(selectedTxns, today).billed,
       items: selectedTxns
         .sort((a, b) => a.date.getTime() - b.date.getTime() || a.id.localeCompare(b.id))
         .map((txn) => ({ txn, installment: installmentByTxn.get(txn.id) ?? null })),
@@ -234,6 +235,7 @@ function emptyStatement(
     paid: 0,
     open: 0,
     creditBalance: 0,
+    predicted: 0,
     daysToDue: diffInDays(todayOf(deps), cycle.dueDate),
   }
 }

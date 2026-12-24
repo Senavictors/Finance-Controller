@@ -148,6 +148,7 @@ const statementOut = (s: Omit<StatementSummary, 'id' | 'accountId'> & { id: stri
   emAberto: reais(s.open),
   creditoAFavor: reais(s.creditBalance),
   situacao: s.status,
+  previstoAteFechamento: reais(s.predicted),
 })
 
 export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
@@ -155,7 +156,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'resumo_do_cartao',
     title: 'Resumo do cartão de crédito',
     description:
-      'Limite, usado, disponível, fatura atual, faturas anteriores em aberto, próximas faturas e parcelas futuras por mês de um cartão. Valores em reais. Situação: OPEN aberta, CLOSED fechada, PAID nada a pagar, OVERDUE vencida.',
+      'Limite, usado, disponível, fatura atual, faturas anteriores em aberto, próximas faturas e parcelas futuras por mês de um cartão. Valores em reais. Em cada fatura, total e emAberto contam só o que já foi cobrado (inclui parcelas de compras feitas); previstoAteFechamento é a assinatura ou recorrência ainda não cobrada, que não entra neles. Situação: OPEN aberta, CLOSED fechada, PAID nada a pagar, OVERDUE vencida.',
     write: false,
     schema: z.object({ card: cardName }),
     run: (deps: CartoesDeps, ctx, args) =>
@@ -188,7 +189,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'listar_faturas',
     title: 'Listar faturas do cartão',
     description:
-      'Todas as faturas de um cartão, da mais recente para a mais antiga, com id, período, vencimento, total, pago e situação. Valores em reais.',
+      'Todas as faturas de um cartão, da mais recente para a mais antiga, com id, período, vencimento, total, pago, emAberto e situação. total e emAberto contam só o já cobrado; previstoAteFechamento (assinaturas e recorrências ainda não cobradas) vem à parte. Valores em reais.',
     write: false,
     schema: z.object({ card: cardName }),
     run: (deps: CartoesDeps, ctx, args) =>
@@ -202,7 +203,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'detalhar_fatura',
     title: 'Detalhar uma fatura',
     description:
-      'Lançamentos de uma fatura (compras, parcelas, estornos e pagamentos) e os totais. Informe statementId, ou card e month. O id de cada lançamento serve para mover_lancamento_de_fatura e estornar_compra_no_cartao; compraId serve para excluir_compra_no_cartao. Valores em reais, assinados (negativo = cobrança).',
+      'Lançamentos de uma fatura (compras, parcelas, estornos e pagamentos) e os totais. Os totais contam só o já cobrado; previstoAteFechamento soma os lançamentos com previsto=true (recorrência ainda não cobrada). Informe statementId, ou card e month. O id de cada lançamento serve para mover_lancamento_de_fatura e estornar_compra_no_cartao; compraId serve para excluir_compra_no_cartao. Valores em reais, assinados (negativo = cobrança).',
     write: false,
     schema: z.object(statementRef),
     run: (deps: CartoesDeps, ctx, args) =>
@@ -225,6 +226,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
             ),
           ),
         )
+        const predicted = new Set(detail.predictedIds)
         return {
           cartao: detail.card.name,
           fatura: statementOut(detail.statement),
@@ -235,6 +237,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
             valor: reais(txn.amount),
             tipo: txn.kind,
             situacao: txn.status,
+            previsto: predicted.has(txn.id),
             categoria: txn.categoryId ? (categoryName.get(txn.categoryId) ?? null) : null,
             compraId: byTxn.get(txn.id)?.compraId ?? null,
             parcela: byTxn.get(txn.id)?.parcela ?? null,
@@ -371,7 +374,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'pagar_fatura',
     title: 'Pagar fatura do cartão',
     description:
-      'Paga uma fatura (total ou parcial, até o valor em aberto) a partir de uma conta que não seja cartão. Informe statementId, ou card e month. Cria uma transferência que não conta como gasto. Dois pagamentos parciais iguais de propósito exigem clientRequestId diferentes. ' +
+      'Paga uma fatura (total ou parcial, até o valor em aberto, que não inclui o previsto) a partir de uma conta que não seja cartão. Informe statementId, ou card e month. Cria uma transferência que não conta como gasto. Dois pagamentos parciais iguais de propósito exigem clientRequestId diferentes. ' +
       RETRY_HINT,
     write: true,
     schema: z.object({
