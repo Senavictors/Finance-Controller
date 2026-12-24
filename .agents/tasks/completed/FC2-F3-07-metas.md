@@ -1,7 +1,7 @@
 ---
 id: FC2-F3-07
 title: Metas (Reserva, Prioridade, Desejo, Quitação)
-status: active
+status: completed
 type: feature
 phase: F3
 wave: 1
@@ -73,14 +73,14 @@ export type GoalProgress = {
 - RN-09: sem dados reais em exemplos e testes.
 
 ## Critérios de aceitação
-- [ ] CA-01: criar metas dos 4 tipos; `DEBT_PAYOFF` sem `loanId` é rejeitada.
-- [ ] CA-02: aportes atualizam `savedCents`, `percent`, `remainingCents` e status ACHIEVED ao atingir a meta.
-- [ ] CA-03: `monthlyNeededCents` e `etaDate` corretos nos casos abaixo.
-- [ ] CA-04: `DEBT_PAYOFF` deriva o progresso do saldo devedor do `Loan`.
-- [ ] CA-05: `convertWishToPurchase` cria o lançamento (em conta ou cartão) e marca PURCHASED; repetir com o mesmo `clientRequestId` não duplica.
-- [ ] CA-06: `reorderPriorities` é atômico e sem ordens duplicadas.
-- [ ] CA-07: rotas exigem sessão e isolam por `userId`.
-- [ ] CA-08: `npm run lint`, `npm test`, `npx next build` passam; código antigo `finance/application/goals/**` e `wishlist/**` não é importado.
+- [x] CA-01: criar metas dos 4 tipos; `DEBT_PAYOFF` sem `loanId` é rejeitada.
+- [x] CA-02: aportes atualizam `savedCents`, `percent`, `remainingCents` e status ACHIEVED ao atingir a meta.
+- [x] CA-03: `monthlyNeededCents` e `etaDate` corretos nos casos abaixo.
+- [x] CA-04: `DEBT_PAYOFF` deriva o progresso do saldo devedor do `Loan`.
+- [x] CA-05: `convertWishToPurchase` cria o lançamento (em conta ou cartão) e marca PURCHASED; repetir com o mesmo `clientRequestId` não duplica.
+- [x] CA-06: `reorderPriorities` é atômico e sem ordens duplicadas.
+- [x] CA-07: rotas exigem sessão e isolam por `userId`.
+- [x] CA-08: `npm run lint`, `npm test`, `npx next build` passam; código antigo `finance/application/goals/**` e `wishlist/**` não é importado.
 
 ## Impacto técnico
 ### Backend
@@ -120,13 +120,52 @@ Edge cases: meta com `targetCents = 0` (rejeitar); `targetDate` no passado (`mon
 
 ## Registro de execução
 ### Alterações realizadas
+Módulo novo `goals` (domínio puro, use-cases, repositório Prisma e em memória, Zod, rotas) e documentação reescrita. `grep` em `src/` e `tests/` por goals/wishlist do 1.x: nada a remover.
+
 ### Arquivos principais
+- `src/server/modules/goals/{domain,application,infra,http}/**`, `src/server/modules/goals/index.ts`
+- `src/app/api/goals/**` (route, [id], [id]/contributions, [id]/purchase, reorder)
+- `docs/domain/goals.md`, `docs/api/goals.md`
+
 ### Decisões
+- Em `WISH`, `DONE` significa comprado: atingir o alvo por aportes não conclui (a meta segue `ACTIVE`, com `reached = true`); sem isso um desejo totalmente poupado não poderia ser comprado.
+- Conversão em cartão: `createCardsService` (API pública) com um ledger que reaproveita a unit of work aberta, para meta, compra e lançamentos saírem na mesma transação.
+- Retirada com `linkTransfer` faz a transferência inversa (conta da meta para `fromAccountId`).
+- Cartão de crédito não pode ser conta de reserva. Cheque especial e rotativo (sem principal) não viram meta de quitação.
+- Prioridades: ordem única entre todas as metas `PRIORITY`; concluídas e arquivadas vão para o fim no reorder.
+- Meses até a data: só meses completos (mínimo 1).
+
 ### Divergências
+- `type` -> `kind`; `savedCents` -> `currentCents`; `priorityOrder` -> `priority`; `ACHIEVED`/`PURCHASED` -> `DONE`; sem `url`/`imageUrl`.
+- Sem `GoalContribution`: sem histórico, sem `removeContribution` e sem ritmo médio (`etaDate`/`onTrack` nulos fora de quitação).
+- Sem `createFromDraft`: conversão direta pelas APIs de ledger e cartões.
+- Sem `clientRequestId` persistido: idempotência da conversão pelo estado da meta, com `occurrenceKey` `goal-purchase:<goalId>` de reforço; o campo é aceito e ignorado.
+- Sem coluna `transactionId`: vínculo por tag `meta:<goalId>`.
+- Sem migration: os índices são os do schema (`@@index([userId, status])`).
+
 ### Pendências
+- Histórico de aportes e idempotência de aportes exigem tabela nova (um duplo envio soma duas vezes).
+- `goals/infra/default-deps.ts` importa `PrismaCardsRepository` de `cards/infra` porque o módulo de cartões não expõe fábrica que receba o ledger; expor uma em `cards/service` numa task de cartões.
+- Repositório Prisma de metas sem teste de integração (sem banco neste ambiente).
+- Apagar a compra depois não reabre o desejo.
+- Teste manual via `curl` não executado (sem servidor/banco).
+- `.agents/context/CONTEXT.md` e `PLANS.md` ficam com o orquestrador.
 
 ## Validação
-Comandos e resultados.
+Executado em 2026-12-23 no worktree:
+- `npx vitest run`: 109 arquivos passaram, 11 pulados; 1726 testes passaram, 104 pulados.
+- `npx vitest run src/server/modules/goals --coverage`: 43 testes; `domain/` 100% (omitido do relatório por `skipFull`).
+- `npx tsc --noEmit`: sem erros.
+- `npm run lint`: 0 erros (1 aviso na rota de compra, corrigido; `eslint` de goals limpo depois).
+- `npm run guard:data`: 4 arquivos, 195 testes.
+- `npx next build`: OK, com as 5 rotas `/api/goals*`.
+- `npx prettier --check --end-of-line auto` nos arquivos da task: OK.
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.
+
+### Parecer qa-revisor: APROVADO (commit de origem 7158d54)
+- CA-01 a CA-08 atendidos (CA-03 sem ritmo persistido, divergência aprovada).
+- vitest 1726 passaram / 104 pulados no worktree de origem; tsc, lint, guard:data (195) e next build OK; cobertura de goals 92% statements, `domain/` 100%.
+- O revisor não pôde gravar no worktree revisado; o teste que ele propôs (`application/goals.qa.test.ts`: ordem trava/leitura/escrita, compra 3x no dia 31, fuso de São Paulo, isolamento na edição) foi aplicado e executado pelo orquestrador na integração: 49 testes de goals passando.
+- Pendências: aportes não idempotentes (a UI precisa bloquear reenvio); repositório Prisma e travas sem teste contra Postgres; `goals/infra/default-deps.ts` importa `cards/infra` (falta fábrica pública em cartões que receba o ledger); desejo já comprado ainda aceita alterar `targetCents`; `date` do aporte é descartada sem transferência; teste manual via curl não feito.
