@@ -78,7 +78,7 @@ export function TxnListView({
             key={option.key}
             selected={filter === option.key}
             onPress={() => setFilter(option.key)}
-            className="shrink-0"
+            className="[&>button]:min-w-fc-touch shrink-0 [&>button]:justify-center"
           >
             {option.label}
           </Chip>

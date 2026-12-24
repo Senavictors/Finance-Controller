@@ -4,6 +4,7 @@
  * entra no ledger como despesa cheia; multa e mora viram lançamentos próprios).
  */
 import { monthsBetween } from './analyze'
+import { classifyCharge } from './charge-description'
 import { deltaPct, isRefund, isSettled, isWithin, shareOf } from './shared'
 import type { ReportTxn } from './types'
 
@@ -44,8 +45,12 @@ function originOf(txn: ReportTxn): InterestOrigin | null {
   const isCharge = txn.kind === 'INTEREST' || txn.kind === 'FEE'
   const byCategory = key ? ORIGIN_BY_CATEGORY[key] : undefined
   const inScope = isCharge || byCategory !== undefined || key === INTEREST_CATEGORY
-  if (!inScope || !(isCharge || txn.kind === 'EXPENSE' || isRefund(txn))) return null
+  if (!(isCharge || txn.kind === 'EXPENSE' || isRefund(txn))) return null
+  // Sem categoria de custo, a descrição decide: encargo importado costuma cair em "Outros".
+  const described = inScope ? null : classifyCharge(txn.description)
+  if (!inScope && !described) return null
   if (byCategory) return byCategory
+  if (described && described !== 'interest') return described
   if (txn.kind === 'FEE') return 'fees'
   return txn.account.type === 'CREDIT_CARD' ? 'card' : 'account'
 }

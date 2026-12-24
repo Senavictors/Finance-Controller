@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/reports/ (task FC2-EX-01); decisão em ADR-033
-ultima-revisao: FC2-EX-01 2026-12-23
+ultima-revisao: FC2-EX-08 2026-12-24
 ---
 
 # Relatórios e diagnóstico
@@ -24,6 +24,6 @@ Funções puras em `reports/domain/`, compostas por `statements-service.ts` (tel
 
 - **Caixa** (`cashflow.ts`): só `CLEARED`/`RECONCILED` em `CHECKING`, `SAVINGS`, `WALLET` e `BUSINESS`; `INCOME`, `EXPENSE`, `FEE`, `INTEREST`, `CARD_PAYMENT` e estorno positivo. Compra no cartão, transferência, ajuste de saldo e conta de investimento ficam de fora. `excludeFromBudget` não se aplica ao caixa. `cumulative` soma os resultados do período; não é saldo.
 - **Consumo** (`nature-split.ts`, `by-category.ts`): `EXPENSE` e estornos pela data, inclusive cartão e parcelas; sem `FEE`, `INTEREST`, `excludeFromBudget` e `PLANNED` (`PENDING` entra). Natureza da categoria, herdada da raiz. A do estabelecimento não é considerada.
-- **Juros pagos** (`interest-paid.ts`): `INTEREST`, `FEE` e categorias `juros-encargos`, `iof`, `tarifas-bancarias`, `anuidade-cartao`, `multas-atrasos`, efetivados (no cartão, também `PENDING`), mais `interestCents` das parcelas pagas, pela data do pagamento. Origens: empréstimos, cartão, cheque especial e mora, IOF, tarifas e anuidade, multas.
+- **Juros pagos** (`interest-paid.ts`): `INTEREST`, `FEE` e categorias `juros-encargos`, `iof`, `tarifas-bancarias`, `anuidade-cartao`, `multas-atrasos`, efetivados (no cartão, também `PENDING`), despesas sem essas categorias cuja descrição indica encargo (`charge-description.ts`: juros, encargos, mora, saldo devedor, IOF, tarifa, anuidade, multa), mais `interestCents` das parcelas pagas, pela data do pagamento. Origens: empréstimos, cartão, cheque especial e mora, IOF, tarifas e anuidade, multas.
 
 Este relatório difere de `analyze` (Análise), que soma juros e tarifas no gasto e inclui o consumo por natureza deles.

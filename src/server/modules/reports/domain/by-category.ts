@@ -9,6 +9,7 @@ export interface CategoryLine {
   key: string
   name: string
   icon: string | null
+  colorKey: string | null
   total: number
   previous: number
   deltaPct: number | null
@@ -22,7 +23,14 @@ export interface CategoryBreakdown {
   lines: CategoryLine[]
 }
 
-type Sum = { key: string; name: string; icon: string | null; total: number; previous: number }
+type Sum = {
+  key: string
+  name: string
+  icon: string | null
+  colorKey: string | null
+  total: number
+  previous: number
+}
 
 export function buildCategoryBreakdown(
   txns: readonly ReportTxn[],
@@ -43,6 +51,7 @@ export function buildCategoryBreakdown(
       key,
       name: root?.name ?? 'Sem categoria',
       icon: root?.icon ?? null,
+      colorKey: root?.colorKey ?? null,
       total: 0,
       previous: 0,
     }
@@ -65,6 +74,7 @@ export function buildCategoryBreakdown(
       key: 'outros-agrupados',
       name: 'Outros',
       icon: null,
+      colorKey: null,
       total: rest.reduce((sum, item) => sum + item.total, 0),
       previous: rest.reduce((sum, item) => sum + item.previous, 0),
     })

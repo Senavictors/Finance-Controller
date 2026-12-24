@@ -51,7 +51,7 @@ export function CashChart({ view }: { view: AvailableView }) {
           ) : null}
           <SensitiveElement
             as="svg"
-            viewBox={`0 ${-PAD} ${WIDTH} ${HEIGHT + PAD * 2}`}
+            viewBox={`${-PAD} ${-PAD} ${WIDTH + PAD * 2} ${HEIGHT + PAD * 2}`}
             preserveAspectRatio="none"
             role="img"
             aria-label={`Caixa projetado. ${summary}.`}
@@ -111,9 +111,10 @@ export function CashChart({ view }: { view: AvailableView }) {
             <span>hoje</span>
             <span>{series.length > 0 ? shortDate(series[series.length - 1]!.date) : ''}</span>
           </div>
-          {floorCents < 0 ? (
-            <p className="fc-text-caption text-fc-text-3">Faixa destacada: cheque especial.</p>
-          ) : null}
+          <p className="fc-text-caption text-fc-text-3">
+            Linha horizontal: saldo zero.
+            {floorCents < 0 ? ' Faixa destacada: cheque especial.' : ''}
+          </p>
           <table className="sr-only">
             <caption>Dias com movimento previsto</caption>
             <tbody>

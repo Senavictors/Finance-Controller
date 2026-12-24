@@ -95,7 +95,9 @@ export function BudgetSection({
         <EmptyState
           icon={<PiggyBank />}
           title="Defina o flex deste ciclo"
-          description={`Quanto você pode gastar no dia a dia. Já foram ${formatAmountText(flex.spentCents)}.`}
+          description={`Quanto você pode gastar no dia a dia. Já foram ${formatAmountText(flex.spentCents)}${
+            flex.categories.length > 0 ? '; as barras abaixo mostram a parte de cada categoria' : ''
+          }.`}
           action={<Button onClick={onEdit}>Definir flex</Button>}
         />
       )}
@@ -120,7 +122,8 @@ export function BudgetSection({
           <ul className="flex flex-col gap-4">
             {flex.categories.map((category) => {
               const planned = category.plannedCents
-              const reference = planned ?? flex.flexCents
+              // Sem flex, a barra é a parte da categoria no total já gasto.
+              const reference = planned ?? (hasFlex ? flex.flexCents : flex.spentCents)
               return (
                 <li key={category.categoryId ?? 'none'} className="flex items-center gap-3">
                   <CategoryIcon
@@ -141,7 +144,7 @@ export function BudgetSection({
                       label={`Gasto em ${category.name}`}
                       value={fillPercent(category.spentCents, reference) / 100}
                       markerAt={planned === null ? undefined : marker / 100}
-                      tone={STATUS[category.status].tone}
+                      tone={hasFlex || planned !== null ? STATUS[category.status].tone : 'iris'}
                     />
                     {planned !== null ? (
                       <span className="fc-text-sub text-fc-text-2">

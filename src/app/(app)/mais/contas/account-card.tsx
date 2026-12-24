@@ -91,7 +91,7 @@ export function AccountCard({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {!account.isArchived ? (
           <Button variant="ghost" disabled={busy} onClick={() => onReconcile(account)}>
             Conferir saldo

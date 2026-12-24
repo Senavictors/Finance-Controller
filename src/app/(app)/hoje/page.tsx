@@ -13,7 +13,14 @@ import {
   GlassCard,
   ProgressBar,
 } from '@/components/fc'
-import { BarList, InsightCard, MonthBars, Section, Stat } from '@/components/insights'
+import {
+  BarList,
+  InsightCard,
+  MonthBars,
+  Section,
+  Stat,
+  categoryColorKey,
+} from '@/components/insights'
 import { TxnRow } from '@/components/insights/txn-row'
 import { ScreenHeader } from '@/components/shell'
 import { formatAmountText } from '@/components/fc/lib/amount'
@@ -134,8 +141,8 @@ export default async function HojePage() {
       {availablePanel}
       {ritual ? <RitualCard ritual={ritual} /> : null}
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-        <div className="flex min-w-0 flex-col gap-6">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:block lg:columns-2 lg:[&>*>*]:mb-6 lg:[&>*>*]:break-inside-avoid">
+        <div className="flex min-w-0 flex-col gap-6 lg:contents">
           <GlassCard as="section" variant="strong" padding="lg" className="flex flex-col gap-5">
             <div className="flex flex-col gap-1">
               <span className="fc-text-caption text-fc-text-2 uppercase">
@@ -189,7 +196,7 @@ export default async function HojePage() {
           ) : null}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-6 lg:contents">
           <Section title="Últimos 12 meses" href="/mais/analise" hrefLabel="Detalhar">
             <GlassCard>
               <MonthBars points={yearReport.byMonth} current={month} />
@@ -206,11 +213,11 @@ export default async function HojePage() {
                     cents: slice.total,
                     ratio: slice.total / Math.max(1, topCategories[0]!.total),
                     detail: `${Math.round(slice.share * 100)}% do mês · ${slice.count} lançamentos`,
-                    colorKey: slice.colorKey,
+                    colorKey: categoryColorKey(slice),
                     leading: (
                       <CategoryIcon
                         icon={slice.icon ?? undefined}
-                        colorKey={slice.colorKey}
+                        colorKey={categoryColorKey(slice)}
                         size="sm"
                       />
                     ),

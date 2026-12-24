@@ -1,7 +1,14 @@
 /** Blocos da tela de relatórios. Só apresentam: os números chegam prontos de `reports/domain`. */
 import { Money, Sensitive } from '@/components/fc/privacy/sensitive'
 import { AmountText, EmptyState, GlassCard } from '@/components/fc'
-import { BarList, MonthBars, Section, StackedBar, Stat } from '@/components/insights'
+import {
+  BarList,
+  MonthBars,
+  Section,
+  StackedBar,
+  Stat,
+  categoryColorKey,
+} from '@/components/insights'
 import { monthLabel } from '@/lib/period'
 import type { CategoryBreakdown } from '@/server/modules/reports/domain/by-category'
 import type { Cashflow } from '@/server/modules/reports/domain/cashflow'
@@ -114,13 +121,13 @@ export function CategorySection({ categories }: { categories: CategoryBreakdown 
             </span>
           </div>
           <BarList
-            rows={categories.lines.map((line, index) => ({
+            rows={categories.lines.map((line) => ({
               key: line.key,
               label: line.name,
               cents: line.total,
               ratio: line.total / peak,
               detail: `${Math.round(line.share * 100)}% · ${trend(line.deltaPct)}`,
-              colorKey: line.key === 'sem-categoria' ? 'cat-10' : `cat-${(index % 10) + 1}`,
+              colorKey: categoryColorKey(line),
             }))}
           />
         </GlassCard>

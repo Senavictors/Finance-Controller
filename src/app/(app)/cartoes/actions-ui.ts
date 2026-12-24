@@ -164,6 +164,17 @@ export function payBody(input: { sourceAccountId: string; amount: number; date: 
   return input.sourceAccountId && input.amount > 0 && isDay(input.date) ? input : null
 }
 
+/** A de maior saldo que cubra o valor (conta PJ só se nenhuma outra cobrir); senão a de maior saldo. */
+export function defaultSource(
+  sources: readonly PaymentSource[],
+  amount: number,
+): PaymentSource | undefined {
+  return (
+    sources.find((s) => s.current >= amount) ??
+    [...sources].sort((a, b) => b.current - a.current)[0]
+  )
+}
+
 /** Aviso e bloqueio do cheque especial (domínio `overdraftWarning`; a tela bloqueia o excesso). */
 export function payCheck(source: PaymentSource, amount: number) {
   const warning = overdraftWarning(source, amount)

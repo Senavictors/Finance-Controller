@@ -136,16 +136,23 @@ describe('sheets (SSR)', () => {
     }
   })
 
-  it('pagar pré-seleciona a conta de maior saldo e bloqueia acima do limite', async () => {
+  it('pagar pré-seleciona a conta de maior saldo e só mostra o erro depois da escolha', async () => {
     const { data, overview } = await setup()
     const statement = data.statements.find((s) => s.key === overview.current.statementKey)!
     const ok = html(createElement(PayForm, { data, statement, onDone }))
     expect(ok).toContain('value="maior" selected=""')
-    expect(ok).not.toContain('Excede o limite')
-    const blocked = html(
+    expect(ok).not.toContain('Saldo insuficiente')
+    // Só a conta PJ cobre: ela é a escolhida.
+    const pj = html(
       createElement(PayForm, { data, statement: { ...statement, open: 99_000 }, onDone }),
     )
-    expect(blocked).toContain('Excede o limite')
+    expect(pj).toContain('value="pj" selected=""')
+    const big = { data, statement: { ...statement, open: 2_000_000 }, onDone }
+    const blocked = html(createElement(PayForm, big))
+    expect(blocked).not.toContain('Saldo insuficiente')
+    expect(html(createElement(PayForm, { ...big, initialChosen: true }))).toContain(
+      'Saldo insuficiente',
+    )
     expect(blocked).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Pagar fatura/)
   })
 

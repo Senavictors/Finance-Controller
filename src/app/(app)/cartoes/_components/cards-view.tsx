@@ -513,8 +513,8 @@ function Past({ overview }: { overview: CardOverview }) {
 }
 
 /**
- * Uma coluna no celular (fatura atual, anteriores em aberto, limite, próximas, parcelas, compras); duas a partir de 1024px
- * (fatura e compras à esquerda; limite, próximas e parcelas à direita).
+ * Uma coluna no celular (fatura atual, anteriores em aberto, limite, próximas, parcelas, compras);
+ * a partir de 1024px os blocos se distribuem em duas colunas equilibradas, na mesma ordem.
  */
 export function CardOverviewView({
   overview,
@@ -524,20 +524,14 @@ export function CardOverviewView({
   actions?: ActionsData
 }) {
   const content = (
-    <div className="grid gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start">
-      <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-1">
-        <StatementHero overview={overview} />
-        <OpenPrevious overview={overview} />
-      </div>
-      <div className="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-        <LimitCard overview={overview} />
-        <Upcoming overview={overview} selectedKey={overview.selected.statement.statementKey} />
-        <Installments overview={overview} />
-      </div>
-      <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-2">
-        <Entries overview={overview} actions={actions} />
-        <Past overview={overview} />
-      </div>
+    <div className="grid gap-6 lg:block lg:columns-2 lg:[&>*]:mb-6 lg:[&>*]:break-inside-avoid">
+      <StatementHero overview={overview} />
+      <OpenPrevious overview={overview} />
+      <LimitCard overview={overview} />
+      <Upcoming overview={overview} selectedKey={overview.selected.statement.statementKey} />
+      <Installments overview={overview} />
+      <Entries overview={overview} actions={actions} />
+      <Past overview={overview} />
     </div>
   )
   return actions ? <CardActions data={actions}>{content}</CardActions> : content
