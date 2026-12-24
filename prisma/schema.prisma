@@ -285,6 +285,9 @@ model User {
   agentRuns           AgentRun[]
   aiUsages            AiUsage[]
   telegramLink        TelegramLink?
+  idempotencyKeys     IdempotencyKey[]
+  importMappings      ImportMapping[]
+  goalContributions   GoalContribution[]
 
   @@map("users")
 }
@@ -352,6 +355,7 @@ model Account {
   dueDay         Int?        @map("due_day") // 1-31, só CREDIT_CARD
   isArchived     Boolean     @default(false) @map("is_archived")
   sortOrder      Int         @default(0) @map("sort_order")
+  aliases        String[]    @default([]) // apelidos para o quick-add
   createdAt      DateTime    @default(now()) @map("created_at")
   updatedAt      DateTime    @updatedAt @map("updated_at")
 
@@ -371,6 +375,7 @@ model Account {
   merchantsDefault    Merchant[]
   importBatches       ImportBatch[]
   goals               Goal[]
+  importMapping       ImportMapping?
 
   @@unique([userId, name])
   @@index([userId, isArchived])
@@ -456,18 +461,19 @@ model Category {
 }
 
 model Merchant {
-  id                String   @id @default(cuid())
-  userId            String   @map("user_id")
-  name              String
-  normalizedKey     String   @map("normalized_key")
-  aliases           String[]
-  defaultCategoryId String?  @map("default_category_id")
-  recentCategoryIds String[] @map("recent_category_ids") // últimas 3
-  nature            Nature?
-  defaultAccountId  String?  @map("default_account_id")
-  brandKey          String?  @map("brand_key")
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  id                    String   @id @default(cuid())
+  userId                String   @map("user_id")
+  name                  String
+  normalizedKey         String   @map("normalized_key")
+  aliases               String[]
+  defaultCategoryId     String?  @map("default_category_id")
+  recentCategoryIds     String[] @map("recent_category_ids") // últimas 3
+  defaultCategoryLocked Boolean  @default(false) @map("default_category_locked") // "sempre usar esta categoria"
+  nature                Nature?
+  defaultAccountId      String?  @map("default_account_id")
+  brandKey              String?  @map("brand_key")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
 
   user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   defaultCategory Category?         @relation(fields: [defaultCategoryId], references: [id], onDelete: SetNull)
@@ -486,38 +492,42 @@ model Merchant {
 // ============================================================================
 
 model Transaction {
-  id                String          @id @default(cuid())
-  userId            String          @map("user_id")
-  accountId         String          @map("account_id")
-  categoryId        String?         @map("category_id")
-  merchantId        String?         @map("merchant_id")
-  kind              TxnKind
-  status            TxnStatus       @default(CLEARED)
-  review            ReviewState     @default(REVIEWED)
-  source            TxnSource       @default(MANUAL)
-  amount            Int // centavos, assinado: positivo entra, negativo sai; nunca zero (CHECK)
-  date              DateTime // meio-dia UTC
-  postedDate        DateTime?       @map("posted_date")
-  description       String
-  rawDescription    String?         @map("raw_description")
-  notes             String?
-  tags              String[]
-  transferId        String?         @map("transfer_id") // UUID do par (transferência / pagamento de fatura)
-  refundOfId        String?         @map("refund_of_id")
-  seriesId          String?         @map("series_id")
-  occurrenceKey     String?         @map("occurrence_key") // idempotência de previstos: "<seriesId>:<AAAA-MM-DD>"
-  statementId       String?         @map("statement_id")
-  statementKey      String?         @map("statement_key") // AAAA-MM do vencimento da fatura
-  importBatchId     String?         @map("import_batch_id")
-  importHash        String?         @map("import_hash")
-  categorySource    CategorySource? @map("category_source")
-  aiConfidence      Int?            @map("ai_confidence") // 0-100
-  userLocked        Json            @default("{}") @map("user_locked")
-  excludeFromBudget Boolean         @default(false) @map("exclude_from_budget")
-  originalCurrency  String?         @map("original_currency") @db.VarChar(3)
-  originalAmount    Int?            @map("original_amount")
-  createdAt         DateTime        @default(now()) @map("created_at")
-  updatedAt         DateTime        @updatedAt @map("updated_at")
+  id                 String          @id @default(cuid())
+  userId             String          @map("user_id")
+  accountId          String          @map("account_id")
+  categoryId         String?         @map("category_id")
+  merchantId         String?         @map("merchant_id")
+  kind               TxnKind
+  status             TxnStatus       @default(CLEARED)
+  review             ReviewState     @default(REVIEWED)
+  source             TxnSource       @default(MANUAL)
+  amount             Int // centavos, assinado: positivo entra, negativo sai; nunca zero (CHECK)
+  date               DateTime // meio-dia UTC
+  postedDate         DateTime?       @map("posted_date")
+  description        String
+  rawDescription     String?         @map("raw_description")
+  notes              String?
+  tags               String[]
+  transferId         String?         @map("transfer_id") // UUID do par (transferência / pagamento de fatura)
+  refundOfId         String?         @map("refund_of_id")
+  seriesId           String?         @map("series_id")
+  occurrenceKey      String?         @map("occurrence_key") // idempotência de previstos: "<seriesId>:<AAAA-MM-DD>"
+  statementId        String?         @map("statement_id")
+  statementKey       String?         @map("statement_key") // AAAA-MM do vencimento da fatura
+  importBatchId      String?         @map("import_batch_id")
+  importHash         String?         @map("import_hash")
+  categorySource     CategorySource? @map("category_source")
+  aiConfidence       Int?            @map("ai_confidence") // 0-100
+  appliedRuleId      String?         @map("applied_rule_id") // regra que categorizou
+  matchCandidates    Json?           @map("match_candidates") // ids de PLANNED/manuais ambíguos
+  transferCandidates Json?           @map("transfer_candidates") // ids de possíveis pares
+  reviewSnoozedUntil DateTime?       @map("review_snoozed_until") // "adiar" do Inbox
+  userLocked         Json            @default("{}") @map("user_locked")
+  excludeFromBudget  Boolean         @default(false) @map("exclude_from_budget")
+  originalCurrency   String?         @map("original_currency") @db.VarChar(3)
+  originalAmount     Int?            @map("original_amount")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
 
   user                 User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   account              Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -528,6 +538,8 @@ model Transaction {
   series               RecurringSeries?     @relation(fields: [seriesId], references: [id], onDelete: SetNull)
   statement            CreditCardStatement? @relation(fields: [statementId], references: [id], onDelete: SetNull)
   importBatch          ImportBatch?         @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  appliedRule          Rule?                @relation(fields: [appliedRuleId], references: [id], onDelete: SetNull)
+  goalContributions    GoalContribution[]
   cardInstallment      CardInstallment?
   loanInstallment      LoanInstallment?
   reconciliationAdjust Reconciliation?      @relation("ReconciliationAdjustment")
@@ -540,6 +552,8 @@ model Transaction {
   @@index([accountId, status])
   @@index([userId, status, date])
   @@index([userId, review])
+  @@index([userId, review, reviewSnoozedUntil])
+  @@index([appliedRuleId])
   @@index([categoryId, date])
   @@index([merchantId])
   @@index([statementId])
@@ -867,35 +881,42 @@ model Rule {
   actions    Json
   origin     RuleOrigin @default(USER)
   hits       Int        @default(0)
+  rejections Int        @default(0) // desfeitas de regra aprendida
   lastHitAt  DateTime?  @map("last_hit_at")
   isActive   Boolean    @default(true) @map("is_active")
   createdAt  DateTime   @default(now()) @map("created_at")
   updatedAt  DateTime   @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
 
   @@index([userId, stage, priority])
+  @@index([userId, stage, isActive, priority])
   @@map("rules")
 }
 
 model ImportBatch {
-  id             String       @id @default(cuid())
-  userId         String       @map("user_id")
-  kind           ImportKind
-  accountId      String?      @map("account_id")
-  fileSha256     String       @map("file_sha256")
-  fileLabel      String?      @map("file_label") // rótulo genérico, nunca o nome real do arquivo
-  periodStart    DateTime?    @map("period_start")
-  periodEnd      DateTime?    @map("period_end")
-  totalRows      Int          @default(0) @map("total_rows")
-  newCount       Int          @default(0) @map("new_count")
-  duplicateCount Int          @default(0) @map("duplicate_count")
-  matchedCount   Int          @default(0) @map("matched_count")
-  errorCount     Int          @default(0) @map("error_count")
-  status         ImportStatus @default(PENDING)
-  errorLog       Json?        @map("error_log")
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
+  id                String       @id @default(cuid())
+  userId            String       @map("user_id")
+  kind              ImportKind
+  accountId         String?      @map("account_id")
+  fileSha256        String       @map("file_sha256")
+  fileLabel         String?      @map("file_label") // rótulo genérico, nunca o nome real do arquivo
+  periodStart       DateTime?    @map("period_start")
+  periodEnd         DateTime?    @map("period_end")
+  totalRows         Int          @default(0) @map("total_rows")
+  newCount          Int          @default(0) @map("new_count")
+  duplicateCount    Int          @default(0) @map("duplicate_count")
+  matchedCount      Int          @default(0) @map("matched_count")
+  errorCount        Int          @default(0) @map("error_count")
+  mergedManualCount Int          @default(0) @map("merged_manual_count")
+  transferPairCount Int          @default(0) @map("transfer_pair_count")
+  ambiguousCount    Int          @default(0) @map("ambiguous_count")
+  mergeLog          Json?        @map("merge_log") // ids e valores anteriores (sem descrição), para desfazer
+  status            ImportStatus @default(PENDING)
+  errorLog          Json?        @map("error_log")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   account      Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
@@ -903,6 +924,22 @@ model ImportBatch {
 
   @@unique([userId, fileSha256])
   @@map("import_batches")
+}
+
+// Mapeamento de colunas de CSV salvo por conta (csvMappingSchema em imports/domain).
+model ImportMapping {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  accountId String   @unique @map("account_id")
+  mapping   Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, accountId])
+  @@map("import_mappings")
 }
 
 // ============================================================================
@@ -926,13 +963,35 @@ model Goal {
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  account  Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  loan     Loan?     @relation(fields: [loanId], references: [id], onDelete: SetNull)
-  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account       Account?           @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  loan          Loan?              @relation(fields: [loanId], references: [id], onDelete: SetNull)
+  category      Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  contributions GoalContribution[]
 
   @@index([userId, status])
   @@map("goals")
+}
+
+// Histórico de aportes. Goal.currentCents continua sendo o total gravado.
+model GoalContribution {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  goalId        String   @map("goal_id")
+  amountCents   Int      @map("amount_cents") // positivo aporte, negativo retirada; nunca zero (CHECK)
+  date          DateTime // meio-dia UTC
+  transactionId String?  @map("transaction_id") // perna da transferência real, quando houver
+  note          String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal        Goal         @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, goalId, date(sort: Desc)])
+  @@index([goalId])
+  @@index([transactionId])
+  @@map("goal_contributions")
 }
 
 // ============================================================================
@@ -1002,4 +1061,23 @@ model TelegramLink {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("telegram_links")
+}
+
+// ============================================================================
+// Idempotência de chamadas (conector MCP)
+// ============================================================================
+
+// Chamada repetida com a mesma chave devolve resultId em vez de criar de novo.
+model IdempotencyKey {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  scope     String   @db.VarChar(50) // ex.: "card-purchase", "goal-contribution"
+  key       String   @db.VarChar(200)
+  resultId  String?  @map("result_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scope, key])
+  @@map("idempotency_keys")
 }

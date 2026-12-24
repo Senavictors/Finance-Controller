@@ -17,6 +17,12 @@ const initFolder = readdirSync(migrationsDir)
   .sort()[0]
 const sql = readFileSync(join(migrationsDir, initFolder, 'migration.sql'), 'utf8')
 
+const laterSql = readdirSync(migrationsDir)
+  .filter((name) => /^\d{14}_/.test(name) && name !== initFolder)
+  .sort()
+  .map((name) => readFileSync(join(migrationsDir, name, 'migration.sql'), 'utf8'))
+  .join('\n')
+
 describe('migration inicial', () => {
   it('a primeira migration é a init_fc2 e o migration_lock.toml existe', () => {
     expect(initFolder).toMatch(/^\d{14}_init_fc2$/)
@@ -77,8 +83,14 @@ describe('migration inicial', () => {
     for (const body of models) {
       const table = body.match(/@@map\("(\w+)"\)/)?.[1]
       expect(table, 'modelo sem @@map').toBeTruthy()
-      expect(sql).toContain(`CREATE TABLE "${table}"`)
+      expect(sql + laterSql).toContain(`CREATE TABLE "${table}"`)
     }
+  })
+})
+
+describe('migrations posteriores', () => {
+  it('são só aditivas', () => {
+    expect(laterSql).not.toMatch(/\b(DROP|TRUNCATE|RENAME)\b|DELETE FROM|ALTER COLUMN/i)
   })
 })
 

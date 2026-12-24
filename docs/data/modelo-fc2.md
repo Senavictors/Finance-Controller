@@ -1,12 +1,12 @@
 ---
 estado: real
-fonte: prisma/schema.prisma e prisma/migrations/20261005220000_init_fc2 (task FC2-F0-02); intenção original em docs/product/especificacao-fc2.md (§6)
-ultima-revisao: FC2-F0-02 2026-10-05
+fonte: prisma/schema.prisma e prisma/migrations/20261005220000_init_fc2 (task FC2-F0-02) e 20261224120000_ex03_aditiva (FC2-EX-03); intenção original em docs/product/especificacao-fc2.md (§6)
+ultima-revisao: FC2-EX-03 2026-12-24
 ---
 
 # Modelo de dados do 2.0 (dicionário)
 
-Schema escrito do zero (ADR-016), 29 modelos e 26 enums. O código (`prisma/schema.prisma`) manda quando divergir deste documento; o teste `prisma/schema.contract.test.ts` protege as decisões-chave (uniques de `Transaction`, dinheiro `Int`, índices por `userId`, valores dos enums).
+Schema escrito do zero (ADR-016), 32 modelos e 26 enums. O código (`prisma/schema.prisma`) manda quando divergir deste documento; o teste `prisma/schema.contract.test.ts` protege as decisões-chave (uniques de `Transaction`, dinheiro `Int`, índices por `userId`, valores dos enums).
 
 ## Convenções
 
@@ -159,6 +159,21 @@ erDiagram
 | `AgentRun` (`agent_runs`)         | Execução de agente: `agent`, `status`, `startedAt`, `finishedAt?`, `summary?`, `input?`/`output?` (Json), `costMicroUsd`.                   | `[userId, agent, startedAt desc]` |
 | `AiUsage` (`ai_usages`)           | Custo por chamada de IA: `model`, `purpose`, `inputTokens`, `outputTokens`, `costMicroUsd`, `agentRunId?`. Base do teto de US$ 5 (ADR-026). | `[userId, createdAt]`             |
 | `TelegramLink` (`telegram_links`) | Chat permitido (ADR-027): `chatId`, `username?`, `isActive`, `linkedAt`.                                                                    | `userId` único; `chatId` único    |
+
+## Acréscimos da FC2-EX-03 (migration aditiva)
+
+| Modelo ou coluna | Uso | Únicos e índices |
+| --- | --- | --- |
+| `IdempotencyKey` (`idempotency_keys`) | Chamada repetida do conector devolve `resultId` em vez de criar de novo: `scope`, `key`, `resultId?`. | `[userId, scope, key]` único |
+| `ImportMapping` (`import_mappings`) | Mapeamento de CSV por conta (`mapping` Json, formato de `csvMappingSchema`). | `accountId` único; `[userId, accountId]` único |
+| `GoalContribution` (`goal_contributions`) | Aporte (positivo) ou retirada (negativo): `amountCents`, `date`, `transactionId?`, `note?`. CHECK `goal_contributions_amount_nonzero`. | `[userId, goalId, date desc]`, `[goalId]`, `[transactionId]` |
+| `Account.aliases` | Apelidos para o quick-add. | |
+| `Merchant.defaultCategoryLocked` | "Sempre usar esta categoria". | |
+| `Transaction.appliedRuleId` | Regra que categorizou (`SetNull`). | `[appliedRuleId]` |
+| `Transaction.matchCandidates`, `transferCandidates` | Ids ambíguos para o Inbox. | |
+| `Transaction.reviewSnoozedUntil` | Adiar no Inbox. | `[userId, review, reviewSnoozedUntil]` |
+| `Rule.rejections` | Desfeitas de regra aprendida. | `[userId, stage, isActive, priority]` |
+| `ImportBatch.mergedManualCount`, `transferPairCount`, `ambiguousCount`, `mergeLog` | Contagens da conciliação da importação e dados para desfazer o lote. | |
 
 ## CHECK constraints (SQL manual na migration)
 
