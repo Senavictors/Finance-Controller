@@ -13,6 +13,7 @@ import {
 import { createInMemoryAvailableReader } from '@/server/modules/budget/infra/in-memory-available-reader'
 import { createInMemoryBudgetRepository } from '@/server/modules/budget/infra/in-memory-budget-repository'
 import { GoalError } from '@/server/modules/goals'
+import { createInMemoryIdempotencyRepository, createRunOnce } from '@/server/modules/idempotency'
 
 import { ToolError } from '../kit'
 import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './planejamento'
@@ -42,6 +43,7 @@ function setup(overrides: Partial<PlanejamentoDeps> = {}) {
   }
   const unused = () => Promise.reject(new Error('não usado'))
   const deps: PlanejamentoDeps = {
+    runOnce: createRunOnce(createInMemoryIdempotencyRepository()),
     today: () => TODAY,
     listAccounts: async () => [{ id: 'acc-1', name: 'sintetico-conta', isArchived: false }],
     listCategories: async () => [{ id: 'cat-1', key: 'sintetico', name: 'sintetico-mercado' }],
@@ -204,5 +206,17 @@ describe('tools de planejamento', () => {
     expect(await call('desativar_recorrencia', { id: 's1' })).toMatchObject({
       previstosRemovidos: 3,
     })
+  })
+})
+
+describe('idempotência por clientRequestId (planejamento)', () => {
+  it('repetir o aporte não soma duas vezes', async () => {
+    const addContribution = vi.fn(async () => ({ goal, transfer: null, warnings: [] }))
+    const { call } = setup({ addContribution: addContribution as never })
+    const args = { id: 'meta-1', amountCents: 500, clientRequestId: 'sintetico-pedido-1' }
+    const first = await call('aportar_na_meta', args)
+    const again = await call('aportar_na_meta', args)
+    expect(addContribution).toHaveBeenCalledTimes(1)
+    expect(again).toEqual({ ...first, jaExistia: true })
   })
 })

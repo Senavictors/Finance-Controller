@@ -1,6 +1,8 @@
 /** Liga as tools de dívidas, renda e captura aos serviços reais (abre conexão ao importar). */
 import { todayInBusinessZone } from '@/lib/period'
 import { prisma } from '@/server/db'
+import { createRunOnce } from '@/server/modules/idempotency'
+import { createPrismaIdempotencyRepository } from '@/server/modules/idempotency/infra/prisma-idempotency-repository'
 import { getAccountsService } from '@/server/modules/accounts/service'
 import { getCaptureService } from '@/server/modules/capture/service'
 import { createPrismaCategoryRepository } from '@/server/modules/categories'
@@ -31,6 +33,7 @@ export function getDividasRendaDeps(): DividasRendaDeps {
   const income = getIncomeService()
   const capture = getCaptureService()
   deps = {
+    runOnce: createRunOnce(createPrismaIdempotencyRepository(prisma)),
     async listAccounts(userId) {
       const { accounts } = await getAccountsService().listAccounts(userId)
       return accounts.map(({ id, name, type }) => ({ id, name, type }))

@@ -5,6 +5,7 @@
  */
 import { z } from 'zod'
 
+import type { RunOnce } from '@/server/modules/idempotency'
 import type {
   AvailableView,
   BudgetCycleView,
@@ -42,7 +43,18 @@ import {
   type UpdateSeriesInput,
 } from '@/server/modules/recurring'
 
-import { ToolError, dateString, defineTool, norm, reais, toDay, toNoonUtc } from '../kit'
+import {
+  RETRY_HINT,
+  ToolError,
+  dateString,
+  defineTool,
+  norm,
+  reais,
+  toDay,
+  toNoonUtc,
+  once,
+  operationKey,
+} from '../kit'
 import type { DomainTool } from '../kit'
 
 interface AccountRef {
@@ -63,6 +75,7 @@ interface DebtRef {
 }
 
 export interface PlanejamentoDeps {
+  runOnce: RunOnce
   /** Hoje em `America/Sao_Paulo`, `AAAA-MM-DD`. */
   today(): string
   /** Inclui as arquivadas (para nomear o que já existe). */
@@ -368,7 +381,8 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
     name: 'criar_recorrencia',
     title: 'Criar recorrência',
     description:
-      'Cria algo que se repete e já gera os previstos dos próximos 90 dias. Informe dayOfMonth (mensal) OU rrule. NÃO é idempotente: confira listar_recorrencias antes para não duplicar.',
+      'Cria algo que se repete e já gera os previstos dos próximos 90 dias. Informe dayOfMonth (mensal) OU rrule. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       kind: z
@@ -387,31 +401,35 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
       startDate: day.describe('Primeira data a partir da qual vale, AAAA-MM-DD'),
       endDate: day.optional().describe('Última data, AAAA-MM-DD'),
       autoConfirm: z.boolean().optional().describe('Confirma sozinha na data.'),
+      clientRequestId: operationKey,
     }),
     run: (deps: PlanejamentoDeps, ctx, args) =>
       guard(async () => {
-        const result = await deps.createSeries(
+        const input = defined({
+          kind: args.kind,
+          name: args.name,
+          amount: args.amountCents,
+          accountId: await accountId(deps, ctx.userId, args.account),
+          toAccountId: args.toAccount
+            ? await accountId(deps, ctx.userId, args.toAccount)
+            : undefined,
+          categoryId: args.category ? await categoryId(deps, ctx.userId, args.category) : undefined,
+          loanId: args.debt ? await debtId(deps, ctx.userId, args.debt) : undefined,
+          dayOfMonth: args.dayOfMonth,
+          rrule: args.rrule,
+          dtstart: args.startDate,
+          until: args.endDate,
+          autoConfirm: args.autoConfirm,
+        })
+        const { value: result, tag } = await once(
+          deps.runOnce,
           ctx.userId,
-          defined({
-            kind: args.kind,
-            name: args.name,
-            amount: args.amountCents,
-            accountId: await accountId(deps, ctx.userId, args.account),
-            toAccountId: args.toAccount
-              ? await accountId(deps, ctx.userId, args.toAccount)
-              : undefined,
-            categoryId: args.category
-              ? await categoryId(deps, ctx.userId, args.category)
-              : undefined,
-            loanId: args.debt ? await debtId(deps, ctx.userId, args.debt) : undefined,
-            dayOfMonth: args.dayOfMonth,
-            rrule: args.rrule,
-            dtstart: args.startDate,
-            until: args.endDate,
-            autoConfirm: args.autoConfirm,
-          }),
+          'criar_recorrencia',
+          args.clientRequestId,
+          () => deps.createSeries(ctx.userId, input),
         )
         return {
+          ...tag,
           recorrencia: seriesOut(result.series, await names(deps, ctx.userId)),
           previstosCriados: result.materialized.created,
         }
@@ -564,7 +582,8 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
     name: 'criar_meta',
     title: 'Criar meta',
     description:
-      'Cria uma meta. RESERVE: reserva. PRIORITY: fila de prioridades. WISH: desejo de compra. DEBT_PAYOFF: quitar uma dívida (informe debt e não informe targetCents). NÃO é idempotente: confira listar_metas antes.',
+      'Cria uma meta. RESERVE: reserva. PRIORITY: fila de prioridades. WISH: desejo de compra. DEBT_PAYOFF: quitar uma dívida (informe debt e não informe targetCents). ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       kind: z.enum(GOAL_KINDS),
@@ -575,25 +594,28 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
       debt: debtName.optional(),
       category: categoryName.optional(),
       notes: z.string().trim().max(500).optional(),
+      clientRequestId: operationKey,
     }),
     run: (deps: PlanejamentoDeps, ctx, args) =>
       guard(async () => {
-        const goal = await deps.createGoal(
+        const input = defined({
+          kind: args.kind,
+          name: args.name,
+          targetCents: args.targetCents,
+          targetDate: args.targetDate ? toNoonUtc(args.targetDate) : undefined,
+          accountId: args.account ? await accountId(deps, ctx.userId, args.account) : undefined,
+          loanId: args.debt ? await debtId(deps, ctx.userId, args.debt) : undefined,
+          categoryId: args.category ? await categoryId(deps, ctx.userId, args.category) : undefined,
+          notes: args.notes,
+        })
+        const { value: goal, tag } = await once(
+          deps.runOnce,
           ctx.userId,
-          defined({
-            kind: args.kind,
-            name: args.name,
-            targetCents: args.targetCents,
-            targetDate: args.targetDate ? toNoonUtc(args.targetDate) : undefined,
-            accountId: args.account ? await accountId(deps, ctx.userId, args.account) : undefined,
-            loanId: args.debt ? await debtId(deps, ctx.userId, args.debt) : undefined,
-            categoryId: args.category
-              ? await categoryId(deps, ctx.userId, args.category)
-              : undefined,
-            notes: args.notes,
-          }),
+          'criar_meta',
+          args.clientRequestId,
+          () => deps.createGoal(ctx.userId, input),
         )
-        return goalResult(deps, ctx.userId, goal)
+        return { ...tag, ...(await goalResult(deps, ctx.userId, goal)) }
       }),
   }),
   defineTool({
@@ -644,7 +666,8 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
     name: 'aportar_na_meta',
     title: 'Aporte ou retirada em meta',
     description:
-      'Soma (positivo) ou retira (negativo) do valor poupado. ATENÇÃO: NÃO é idempotente, não repita a chamada; se houver dúvida, confira com listar_metas. Com fromAccount também cria a transferência real entre essa conta e a conta da meta; sem ele, só ajusta o poupado.',
+      'Soma (positivo) ou retira (negativo) do valor poupado. Com fromAccount também cria a transferência real entre essa conta e a conta da meta; sem ele, só ajusta o poupado. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       id,
@@ -659,22 +682,27 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
       fromAccount: accountName
         .optional()
         .describe('A outra conta: origem no aporte, destino na retirada.'),
+      clientRequestId: operationKey,
     }),
     run: (deps: PlanejamentoDeps, ctx, args) =>
       guard(async () => {
-        const result = await deps.addContribution(
+        const input = defined({
+          amountCents: args.amountCents,
+          date: args.date ? toNoonUtc(args.date) : undefined,
+          linkTransfer: args.fromAccount ? true : undefined,
+          fromAccountId: args.fromAccount
+            ? await accountId(deps, ctx.userId, args.fromAccount)
+            : undefined,
+        })
+        const { value: result, tag } = await once(
+          deps.runOnce,
           ctx.userId,
-          args.id,
-          defined({
-            amountCents: args.amountCents,
-            date: args.date ? toNoonUtc(args.date) : undefined,
-            linkTransfer: args.fromAccount ? true : undefined,
-            fromAccountId: args.fromAccount
-              ? await accountId(deps, ctx.userId, args.fromAccount)
-              : undefined,
-          }),
+          'aportar_na_meta',
+          args.clientRequestId,
+          () => deps.addContribution(ctx.userId, args.id, input),
         )
         return {
+          ...tag,
           ...(await goalResult(deps, ctx.userId, result.goal)),
           transferenciaCriada: result.transfer !== null,
           avisos: result.warnings.map((w) => w.code),

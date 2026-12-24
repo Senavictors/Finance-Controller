@@ -1,5 +1,7 @@
 /** Planejamento ligado aos serviços reais (abre conexão ao importar). */
 import { prisma } from '@/server/db'
+import { createRunOnce } from '@/server/modules/idempotency'
+import { createPrismaIdempotencyRepository } from '@/server/modules/idempotency/infra/prisma-idempotency-repository'
 import { getAccountsService } from '@/server/modules/accounts/service'
 import {
   getAvailable,
@@ -42,6 +44,7 @@ export function getPlanejamentoDeps(): PlanejamentoDeps {
   if (deps) return deps
   const categories = createPrismaCategoryRepository(prisma)
   deps = {
+    runOnce: createRunOnce(createPrismaIdempotencyRepository(prisma)),
     today: () => calendarDayInZone(new Date()),
     async listAccounts(userId) {
       const { accounts } = await getAccountsService().listAccounts(userId, {

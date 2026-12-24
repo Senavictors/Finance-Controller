@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CategoryRecord } from '@/server/modules/categories'
 import type { LedgerTxn } from '@/server/modules/ledger'
 import { createInMemoryRuleRepository, createRulesService } from '@/server/modules/rules'
+import { createInMemoryIdempotencyRepository, createRunOnce } from '@/server/modules/idempotency'
 
 import { ToolError } from '../kit'
 import { REGRAS_TOOLS, type RegrasDeps } from './regras'
@@ -46,6 +47,7 @@ function setup() {
     clock: () => new Date('2030-02-01T12:00:00.000Z'),
   })
   const deps: RegrasDeps = {
+    runOnce: createRunOnce(createInMemoryIdempotencyRepository()),
     rules,
     listCategories: async () => categories,
     listAccounts: async () => [{ id: 'a1', name: 'sintetico-corrente' }],
@@ -139,5 +141,15 @@ describe('tools de regras', () => {
     expect(free!.patch).toEqual({ categoryId: 'c1', tags: ['cafe'] })
     expect(informed!.patch).toEqual({ tags: ['cafe'] })
     expect(income!.patch).toEqual({ tags: ['cafe'] })
+  })
+})
+
+describe('idempotência por clientRequestId (regras)', () => {
+  it('repetir criar_regra mantém uma só regra', async () => {
+    const { run, rules } = setup()
+    const args = { ...padaria, clientRequestId: 'sintetico-pedido-1' }
+    await run('criar_regra', args)
+    expect(await run('criar_regra', args)).toMatchObject({ jaExistia: true })
+    expect(await rules.listRules('u1')).toHaveLength(1)
   })
 })

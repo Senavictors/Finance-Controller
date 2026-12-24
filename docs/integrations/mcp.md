@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01 e FC2-EX-02); decisões em ADR-025 e ADR-033
-ultima-revisao: FC2-EX-02 2026-12-24
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, FC2-EX-02 e FC2-EX-04); decisões em ADR-025 e ADR-033
+ultima-revisao: FC2-EX-04 2026-12-24
 ---
 
 # MCP (conector do Claude)
@@ -40,7 +40,25 @@ O conector é a interface principal do dono: toda função do app tem leitura, c
 | Planejamento | `domains/planejamento.ts` | `consultar_disponivel`, `listar_recorrencias`, `criar_recorrencia`, `atualizar_recorrencia`, `desativar_recorrencia`, `listar_previstos_pendentes`, `confirmar_previsto`, `listar_metas`, `criar_meta`, `atualizar_meta`, `arquivar_meta`, `aportar_na_meta`, `reordenar_metas`, `converter_desejo_em_compra`, `consultar_orcamento`, `definir_flex`, `salvar_linha_de_orcamento`, `remover_linha_de_orcamento` |
 | Dívidas, renda, MEI, captura | `domains/dividas-renda.ts` | `listar_dividas`, `criar_emprestimo`, `atualizar_emprestimo`, `encerrar_ou_excluir_emprestimo`, `pagar_parcela_de_emprestimo`, `simular_quitacao`, `custo_do_cheque_especial`, `listar_obrigacoes_pendentes`, `listar_regras_de_renda`, `criar_regra_de_renda`, `atualizar_regra_de_renda`, `excluir_regra_de_renda`, `registrar_presenca`, `projecao_de_renda`, `gerar_rendas_previstas`, `confirmar_renda`, `consultar_mei`, `atualizar_perfil_mei`, `lancar_por_texto`, `desfazer_lancamento_por_texto`, `listar_memoria_de_estabelecimentos` |
 
-Cuidados conhecidos: criação de compra no cartão, pagamento de fatura, estorno, empréstimo, regra de renda, recorrência, meta e aporte não têm chave de idempotência (repetir a chamada duplica); `criar_lancamento`, `criar_transferencia` e `lancar_por_texto` aceitam `clientRequestId`. Não há exclusão definitiva de categoria nem de regra de renda, só arquivamento. Conta com lançamentos só pode ser arquivada.
+### Cuidados conhecidos
+
+**Repetição de chamada (FC2-EX-04).** Em timeout ou erro de rede o agente tende a repetir. As escritas abaixo aceitam `clientRequestId` (opcional, 8 a 200 caracteres, um UUID novo por operação): repetir com o mesmo valor devolve o resultado original com `jaExistia: true`.
+
+- `criar_compra_no_cartao`, `pagar_fatura`, `estornar_compra_no_cartao`, `antecipar_parcelas`
+- `criar_emprestimo`, `pagar_parcela_de_emprestimo`, `criar_regra_de_renda`
+- `criar_recorrencia`, `criar_meta`, `aportar_na_meta`
+- `criar_conta`, `criar_categoria`, `criar_regra`
+- Já tinham mecanismo próprio: `criar_lancamento`, `criar_transferencia` (até 100 caracteres) e `lancar_por_texto` (UUID).
+
+Como funciona (`src/server/modules/idempotency/`, tabela `idempotency_keys`, chave única por usuário, operação e `clientRequestId`):
+
+- Sem `clientRequestId` nada muda: repetir a chamada pode duplicar.
+- A chave é reservada antes da escrita. Uma segunda chamada simultânea é recusada com aviso, sem gravar.
+- Se a escrita falhar, a chave é liberada. Se o processo morrer no meio, a chave fica reservada e a repetição é recusada: confira pela listagem antes de usar outro valor.
+- A repetição devolve o retorno guardado no momento da criação, não o estado atual do registro, e não confere se os demais argumentos mudaram.
+- Operações que gravam em mais de um passo (recorrência, regra de renda) podem falhar depois de gravar parte; nesse caso a chave é liberada, então confira a listagem antes de repetir após um erro.
+
+**Outros.** Não há exclusão definitiva de categoria nem de regra de renda, só arquivamento. Conta com lançamentos só pode ser arquivada.
 
 ## Como ligar no Claude
 1. Em produção, defina `MCP_TOKEN` e `MCP_WRITE_ENABLED=true`.

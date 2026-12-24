@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { USER, makeCardsEnv } from '@/server/modules/cards/application/test-helpers'
+import { createInMemoryIdempotencyRepository, createRunOnce } from '@/server/modules/idempotency'
 
 import { ToolError } from '../kit'
 import { CARTOES_TOOLS, type CartoesDeps } from './cartoes'
@@ -14,6 +15,7 @@ function setup() {
   const env = makeCardsEnv()
   const { svc, cardsRepo } = env
   const deps: CartoesDeps = {
+    runOnce: createRunOnce(createInMemoryIdempotencyRepository()),
     async listAccounts() {
       return [
         { id: 'card', name: CARD, type: 'CREDIT_CARD', isArchived: false },
@@ -157,5 +159,45 @@ describe('tools de cartão', () => {
     await expect(call('detalhar_fatura', {})).rejects.toThrow('Informe statementId')
     await expect(call('excluir_compra_no_cartao', { purchaseId: 'x' })).rejects.toThrow(ToolError)
     await expect(buy({ date: '2026-02-31' })).rejects.toThrow('Data inexistente')
+  })
+})
+
+describe('idempotência por clientRequestId (cartão)', () => {
+  const retry = { clientRequestId: 'sintetico-pedido-1' }
+
+  it('repetir a compra devolve a original e não duplica; sem chave, grava de novo', async () => {
+    const { call, buy } = setup()
+    const first = await buy({ ...retry, installments: 2 })
+    const again = await buy({ ...retry, installments: 2 })
+    expect(again).toEqual({ ...first, jaExistia: true })
+    expect(first).toMatchObject({ jaExistia: false })
+    expect(await call('resumo_do_cartao', { card: CARD })).toMatchObject({ usado: 300 })
+
+    expect(await buy()).not.toHaveProperty('jaExistia')
+    expect(await call('resumo_do_cartao', { card: CARD })).toMatchObject({ usado: 600 })
+  })
+
+  it('repetir o pagamento parcial não paga duas vezes', async () => {
+    const { call, buy } = setup()
+    const { parcelas } = await buy()
+    const args = {
+      card: CARD,
+      month: parcelas[0]!.fatura,
+      sourceAccount: BANK,
+      amountCents: 10_000,
+      date: '2026-10-05',
+      ...retry,
+    }
+    const first = await call<{ fatura: Statement }>('pagar_fatura', args)
+    const again = await call<{ fatura: Statement }>('pagar_fatura', args)
+    expect(again).toEqual({ ...first, jaExistia: true })
+    expect(again.fatura.pago).toBe(100)
+  })
+
+  it('erro na ação libera a chave para nova tentativa', async () => {
+    const { buy } = setup()
+    await expect(buy({ ...retry, category: 'sintetico-inexistente' })).rejects.toThrow(ToolError)
+    await expect(buy({ ...retry, amountCents: 1, installments: 2 })).rejects.toThrow()
+    expect(await buy(retry)).toMatchObject({ jaExistia: false })
   })
 })

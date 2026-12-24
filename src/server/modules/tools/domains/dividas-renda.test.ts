@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { DebtError } from '@/server/modules/debts'
+import { createInMemoryIdempotencyRepository, createRunOnce } from '@/server/modules/idempotency'
 
 import { ToolError } from '../kit'
 import { DIVIDAS_RENDA_TOOLS, type DividasRendaDeps } from './dividas-renda'
@@ -11,6 +12,7 @@ const REQUEST_ID = '11111111-1111-4111-8111-111111111111'
 
 function fakeDeps(overrides: Partial<DividasRendaDeps> = {}): DividasRendaDeps {
   const base: Partial<DividasRendaDeps> = {
+    runOnce: createRunOnce(createInMemoryIdempotencyRepository()),
     listAccounts: async () => [{ id: 'acc-1', name: 'sintetico-conta', type: 'CHECKING' }],
     listCategories: async () => [{ id: 'cat-1', name: 'sintetico-casa', type: 'EXPENSE' }],
     listLoans: async () => [{ id: 'loan-1', name: 'sintetico-emprestimo' }] as never,
@@ -170,5 +172,30 @@ describe('tools de dívidas, renda e captura', () => {
         month: '2026-10',
       }),
     ).rejects.toBeInstanceOf(ToolError)
+  })
+})
+
+describe('idempotência por clientRequestId (dívidas)', () => {
+  it('repetir o pagamento de parcela devolve o original sem chamar o use-case de novo', async () => {
+    const payInstallment = vi.fn(async () => ({
+      number: 2,
+      paidAt: new Date('2026-10-10T12:00:00Z'),
+      paidAmountCents: 12345,
+      lateChargesCents: 0,
+      outstandingCents: 100000,
+    }))
+    const deps = fakeDeps({ payInstallment: payInstallment as never })
+    const args = {
+      loan: 'loan-1',
+      number: 2,
+      payDate: '2026-10-10',
+      account: 'sintetico-conta',
+      clientRequestId: 'sintetico-pedido-1',
+    }
+    const first = (await run('pagar_parcela_de_emprestimo', deps, args)) as object
+    const again = await run('pagar_parcela_de_emprestimo', deps, args)
+    expect(payInstallment).toHaveBeenCalledTimes(1)
+    expect(again).toEqual({ ...first, jaExistia: true })
+    expect(again).toMatchObject({ pagaEm: '2026-10-10', total: 123.45 })
   })
 })

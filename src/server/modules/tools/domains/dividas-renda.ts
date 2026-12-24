@@ -6,6 +6,7 @@
 import { z } from 'zod'
 
 import { deriveView, initialState, type Locks } from '@/components/capture/capture-state'
+import type { RunOnce } from '@/server/modules/idempotency'
 import type { CaptureService } from '@/server/modules/capture/application/capture-service'
 import type { CaptureContext } from '@/server/modules/capture/application/get-capture-context'
 import { CaptureError } from '@/server/modules/capture/domain/errors'
@@ -30,7 +31,18 @@ import { isIncomeError, type IncomeRuleRecord, type IncomeService } from '@/serv
 import { isLedgerError } from '@/server/modules/ledger'
 import type { MerchantMemoryList } from '@/server/modules/merchants'
 
-import { ToolError, dateString, defineTool, norm, reais, toDay, toNoonUtc } from '../kit'
+import {
+  RETRY_HINT,
+  ToolError,
+  dateString,
+  defineTool,
+  norm,
+  reais,
+  toDay,
+  toNoonUtc,
+  once,
+  operationKey,
+} from '../kit'
 import type { DomainTool, ToolContext } from '../kit'
 
 interface NamedRef {
@@ -47,6 +59,7 @@ type UserFn<M extends keyof IncomeService> = IncomeService[M] extends (
   : never
 
 export interface DividasRendaDeps {
+  runOnce: RunOnce
   listAccounts(userId: string): Promise<NamedRef[]>
   listCategories(userId: string): Promise<NamedRef[]>
 
@@ -282,7 +295,8 @@ const debtTools: DomainTool<DividasRendaDeps>[] = [
     name: 'criar_emprestimo',
     title: 'Cadastrar dívida ou empréstimo',
     description:
-      'Cadastra um contrato. Parcelados (CONSIGNADO, PERSONAL, CARD_REFINANCE, PIX_CREDIT): exigem principalCents, installmentCount, firstDueDate e monthlyRate ou installmentAmountCents. OVERDRAFT e CARD_REVOLVING: exigem account e monthlyRate. Não gera lançamento de entrada do dinheiro. NÃO é idempotente: confira listar_dividas antes. Não informe documentos ou números de conta nos nomes.',
+      'Cadastra um contrato. Parcelados (CONSIGNADO, PERSONAL, CARD_REFINANCE, PIX_CREDIT): exigem principalCents, installmentCount, firstDueDate e monthlyRate ou installmentAmountCents. OVERDRAFT e CARD_REVOLVING: exigem account e monthlyRate. Não gera lançamento de entrada do dinheiro. Não informe documentos ou números de conta nos nomes. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       kind: z.enum(LOAN_KINDS),
@@ -307,17 +321,25 @@ const debtTools: DomainTool<DividasRendaDeps>[] = [
       lateInterestMonthlyRate: fraction.optional().describe('Mora mensal (fração). Padrão 0.01.'),
       category: ref.optional(),
       notes: z.string().trim().max(500).optional(),
+      clientRequestId: operationKey,
     }),
     async run(deps, ctx, args) {
-      const { account, category, firstDueDate, contractedAt, ...rest } = args
-      const result = await deps.createLoan(ctx.userId, {
+      const { account, category, firstDueDate, contractedAt, clientRequestId, ...rest } = args
+      const input: NewLoanInput = {
         ...rest,
         ...(account ? { accountId: (await accountOf(deps, ctx.userId, account)).id } : {}),
         ...(category ? { categoryId: (await categoryOf(deps, ctx.userId, category)).id } : {}),
         ...(firstDueDate ? { firstDueDate: toNoonUtc(firstDueDate) } : {}),
         ...(contractedAt ? { contractedAt: toNoonUtc(contractedAt) } : {}),
-      })
-      return { divida: loanDto(result.loan), taxaInferidaDaParcela: result.rateInferred }
+      }
+      const { value: result, tag } = await once(
+        deps.runOnce,
+        ctx.userId,
+        'criar_emprestimo',
+        clientRequestId,
+        () => deps.createLoan(ctx.userId, input),
+      )
+      return { ...tag, divida: loanDto(result.loan), taxaInferidaDaParcela: result.rateInferred }
     },
   }),
   tool({
@@ -373,7 +395,8 @@ const debtTools: DomainTool<DividasRendaDeps>[] = [
     name: 'pagar_parcela_de_emprestimo',
     title: 'Pagar parcela de empréstimo',
     description:
-      'Registra o pagamento de uma parcela: cria a despesa (e multa/juros, se houver atraso) e marca a parcela como paga. Não importe o mesmo débito por extrato. Parcela já paga é recusada.',
+      'Registra o pagamento de uma parcela: cria a despesa (e multa/juros, se houver atraso) e marca a parcela como paga. Não importe o mesmo débito por extrato. Parcela já paga é recusada. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       loan: loanRef,
@@ -383,17 +406,26 @@ const debtTools: DomainTool<DividasRendaDeps>[] = [
       amountPaidCents: positiveCents
         .optional()
         .describe('Total debitado; omitido = parcela mais encargos calculados.'),
+      clientRequestId: operationKey,
     }),
     async run(deps, ctx, args) {
       const found = await loanOf(deps, ctx.userId, args.loan)
-      const result = await deps.payInstallment(ctx.userId, {
+      const input: RegisterInstallmentPaymentInput = {
         loanId: found.id,
         number: args.number,
         payDate: toNoonUtc(args.payDate),
         accountId: (await accountOf(deps, ctx.userId, args.account)).id,
         ...(args.amountPaidCents ? { amountPaid: args.amountPaidCents } : {}),
-      })
+      }
+      const { value: result, tag } = await once(
+        deps.runOnce,
+        ctx.userId,
+        'pagar_parcela_de_emprestimo',
+        args.clientRequestId,
+        () => deps.payInstallment(ctx.userId, input),
+      )
       return {
+        ...tag,
         parcela: result.number,
         pagaEm: toDay(result.paidAt),
         total: reais(result.paidAmountCents),
@@ -516,7 +548,8 @@ const incomeTools: DomainTool<DividasRendaDeps>[] = [
     name: 'criar_regra_de_renda',
     title: 'Criar regra de renda',
     description:
-      'Cria uma regra de renda recorrente (parte fixa mais adicional por dia presencial) e já gera os lançamentos previstos. NÃO é idempotente: confira listar_regras_de_renda antes.',
+      'Cria uma regra de renda recorrente (parte fixa mais adicional por dia presencial) e já gera os lançamentos previstos. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       ...ruleFields,
@@ -524,16 +557,30 @@ const incomeTools: DomainTool<DividasRendaDeps>[] = [
       additionalBasis: ruleFields.additionalBasis.optional(),
       extraDaysOff: ruleFields.extraDaysOff.optional(),
       endDate: ruleFields.endDate.optional(),
+      clientRequestId: operationKey,
     }),
     async run(deps, ctx, args) {
-      const { account, startDate, endDate, ...rest } = args
-      const result = await deps.createIncomeRule(ctx.userId, {
-        ...rest,
-        destinationAccountId: (await accountOf(deps, ctx.userId, account)).id,
-        startDate: toNoonUtc(startDate),
-        endDate: endDate ? toNoonUtc(endDate) : null,
-      })
-      return { regra: ruleDto(result.rule), previstos: result.planned, avisos: result.warnings }
+      const { account, startDate, endDate, clientRequestId, ...rest } = args
+      const destinationAccountId = (await accountOf(deps, ctx.userId, account)).id
+      const { value: result, tag } = await once(
+        deps.runOnce,
+        ctx.userId,
+        'criar_regra_de_renda',
+        clientRequestId,
+        () =>
+          deps.createIncomeRule(ctx.userId, {
+            ...rest,
+            destinationAccountId,
+            startDate: toNoonUtc(startDate),
+            endDate: endDate ? toNoonUtc(endDate) : null,
+          }),
+      )
+      return {
+        ...tag,
+        regra: ruleDto(result.rule),
+        previstos: result.planned,
+        avisos: result.warnings,
+      }
     },
   }),
   tool({

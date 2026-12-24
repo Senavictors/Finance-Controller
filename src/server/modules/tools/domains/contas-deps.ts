@@ -1,5 +1,7 @@
 /** Dependências reais das tools de contas (abre conexão ao importar). */
 import { prisma } from '@/server/db'
+import { createRunOnce } from '@/server/modules/idempotency'
+import { createPrismaIdempotencyRepository } from '@/server/modules/idempotency/infra/prisma-idempotency-repository'
 import { getAccountsService } from '@/server/modules/accounts/service'
 import {
   createCategory,
@@ -26,6 +28,7 @@ export function getContasDeps(): ContasDeps {
   const reconciliation = getReconciliationService()
 
   deps = {
+    runOnce: createRunOnce(createPrismaIdempotencyRepository(prisma)),
     listAccounts: (userId) => accounts.listAccounts(userId, { includeArchived: true }),
     createAccount: accounts.createAccount,
     updateAccount: accounts.updateAccount,

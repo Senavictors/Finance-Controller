@@ -1,5 +1,7 @@
 /** Dependências das tools de cartão ligadas ao Prisma real (abre conexão ao importar). */
 import { prisma } from '@/server/db'
+import { createRunOnce } from '@/server/modules/idempotency'
+import { createPrismaIdempotencyRepository } from '@/server/modules/idempotency/infra/prisma-idempotency-repository'
 import { PrismaCardsRepository } from '@/server/modules/cards/infra/prisma-cards-repository'
 import { getCardsService } from '@/server/modules/cards/service'
 import { createPrismaCategoryRepository } from '@/server/modules/categories'
@@ -14,6 +16,7 @@ export function getCartoesDeps(): CartoesDeps {
   const categories = createPrismaCategoryRepository(prisma)
   const cards = getCardsService()
   deps = {
+    runOnce: createRunOnce(createPrismaIdempotencyRepository(prisma)),
     listAccounts: (userId) => repo.listAccounts(userId),
     async listCategories(userId) {
       return (await categories.listByUser(userId)).filter((row) => !row.isArchived)

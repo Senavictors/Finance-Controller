@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AccountView } from '@/server/modules/accounts'
 import type { CategoryRecord } from '@/server/modules/categories'
 import { LedgerError, type LedgerTxn } from '@/server/modules/ledger'
+import { createInMemoryIdempotencyRepository, createRunOnce } from '@/server/modules/idempotency'
 
 import { ToolError } from '../kit'
 import { CONTAS_TOOLS, type ContasDeps } from './contas'
@@ -43,6 +44,7 @@ const txn = (patch: Partial<LedgerTxn>) =>
 
 function setup() {
   return {
+    runOnce: createRunOnce(createInMemoryIdempotencyRepository()),
     listAccounts: vi.fn(async () => ({
       accounts: [
         account('a1', 'sintetico-corrente', 'CHECKING'),
@@ -172,5 +174,20 @@ describe('CONTAS_TOOLS', () => {
         { nome: 'sintetico-cartao', limite: 1000, diaFechamento: 3, diaVencimento: 10 },
       ],
     })
+  })
+})
+
+describe('idempotência por clientRequestId (contas)', () => {
+  it('repetir criar_conta não cria a segunda', async () => {
+    const deps = setup()
+    deps.createAccount.mockResolvedValue({
+      account: account('a9', 'sintetico-nova', 'CHECKING'),
+      warnings: [],
+    })
+    const args = { name: 'sintetico-nova', type: 'CHECKING', clientRequestId: 'sintetico-pedido-1' }
+    const first = (await call(deps, 'criar_conta', args)) as object
+    const again = await call(deps, 'criar_conta', args)
+    expect(deps.createAccount).toHaveBeenCalledTimes(1)
+    expect(again).toEqual({ ...first, jaExistia: true })
   })
 })

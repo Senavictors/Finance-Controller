@@ -4,6 +4,7 @@
  */
 import { z } from 'zod'
 
+import type { RunOnce } from '@/server/modules/idempotency'
 import {
   MAX_INSTALLMENTS,
   isCardsError,
@@ -13,10 +14,22 @@ import {
 } from '@/server/modules/cards'
 import { isLedgerError } from '@/server/modules/ledger'
 
-import { ToolError, dateString, defineTool, norm, reais, toDay, toNoonUtc } from '../kit'
+import {
+  RETRY_HINT,
+  ToolError,
+  dateString,
+  defineTool,
+  norm,
+  reais,
+  toDay,
+  toNoonUtc,
+  once,
+  operationKey,
+} from '../kit'
 import type { DomainTool } from '../kit'
 
 export interface CartoesDeps {
+  runOnce: RunOnce
   listAccounts(
     userId: string,
   ): Promise<Array<{ id: string; name: string; type: string; isArchived: boolean }>>
@@ -272,7 +285,8 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'criar_compra_no_cartao',
     title: 'Criar compra no cartão',
     description:
-      'Registra uma compra no cartão, à vista ou parcelada. amountCents é o valor TOTAL em centavos (R$ 120,00 = 12000). Cada parcela entra na fatura do ciclo correspondente. NÃO é idempotente: repetir a chamada duplica a compra, então em caso de dúvida confira com detalhar_fatura antes.',
+      'Registra uma compra no cartão, à vista ou parcelada. amountCents é o valor TOTAL em centavos (R$ 120,00 = 12000). Cada parcela entra na fatura do ciclo correspondente. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       card: cardName,
@@ -288,6 +302,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
       description: description.describe('Estabelecimento ou descrição curta.'),
       category: z.string().min(1).optional().describe('Chave ou nome de uma categoria de gasto.'),
       notes: z.string().trim().max(2000).optional(),
+      clientRequestId: operationKey,
     }),
     run: (deps: CartoesDeps, ctx, args) =>
       guard(async () => {
@@ -301,16 +316,24 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
           if (!found) throw new ToolError(`Categoria de gasto não encontrada: ${args.category}.`)
           categoryId = found.id
         }
-        const result = await deps.createCardPurchase(ctx.userId, {
-          accountId: card.id,
-          amount: args.amountCents,
-          installmentCount: args.installments ?? 1,
-          date: toNoonUtc(args.date),
-          description: args.description,
-          categoryId,
-          notes: args.notes,
-        })
+        const { value: result, tag } = await once(
+          deps.runOnce,
+          ctx.userId,
+          'criar_compra_no_cartao',
+          args.clientRequestId,
+          () =>
+            deps.createCardPurchase(ctx.userId, {
+              accountId: card.id,
+              amount: args.amountCents,
+              installmentCount: args.installments ?? 1,
+              date: toNoonUtc(args.date),
+              description: args.description,
+              categoryId,
+              notes: args.notes,
+            }),
+        )
         return {
+          ...tag,
           compraId: result.purchase.id,
           cartao: card.name,
           total: reais(result.purchase.totalAmount),
@@ -348,7 +371,8 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'pagar_fatura',
     title: 'Pagar fatura do cartão',
     description:
-      'Paga uma fatura (total ou parcial, até o valor em aberto) a partir de uma conta que não seja cartão. Informe statementId, ou card e month. Cria uma transferência que não conta como gasto. NÃO é idempotente: dois pagamentos parciais iguais entram os dois.',
+      'Paga uma fatura (total ou parcial, até o valor em aberto) a partir de uma conta que não seja cartão. Informe statementId, ou card e month. Cria uma transferência que não conta como gasto. Dois pagamentos parciais iguais de propósito exigem clientRequestId diferentes. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       ...statementRef,
@@ -356,19 +380,28 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
       amountCents: cents.describe('Valor pago, em centavos.'),
       date: day.describe('Data do pagamento, AAAA-MM-DD. Futura fica como prevista.'),
       description: description.optional(),
+      clientRequestId: operationKey,
     }),
     run: (deps: CartoesDeps, ctx, args) =>
       guard(async () => {
         const source = await findAccount(deps, ctx.userId, args.sourceAccount)
         const statementId = await findStatementId(deps, ctx.userId, args)
-        const result = await deps.payStatement(ctx.userId, {
-          statementId,
-          sourceAccountId: source.id,
-          amount: args.amountCents,
-          date: toNoonUtc(args.date),
-          description: args.description,
-        })
+        const { value: result, tag } = await once(
+          deps.runOnce,
+          ctx.userId,
+          'pagar_fatura',
+          args.clientRequestId,
+          () =>
+            deps.payStatement(ctx.userId, {
+              statementId,
+              sourceAccountId: source.id,
+              amount: args.amountCents,
+              date: toNoonUtc(args.date),
+              description: args.description,
+            }),
+        )
         return {
+          ...tag,
           ok: true,
           lancamentoNaOrigemId: result.sourceTransactionId,
           lancamentoNoCartaoId: result.cardTransactionId,
@@ -402,7 +435,8 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'estornar_compra_no_cartao',
     title: 'Estornar compra no cartão',
     description:
-      'Registra um estorno (crédito) total ou parcial de uma cobrança do cartão, abatendo a fatura. transactionId é o lançamento original (detalhar_fatura). NÃO é idempotente.',
+      'Registra um estorno (crédito) total ou parcial de uma cobrança do cartão, abatendo a fatura. transactionId é o lançamento original (detalhar_fatura). ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       transactionId: id,
@@ -410,17 +444,26 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
       date: day.describe('Data do estorno, AAAA-MM-DD.'),
       month: month.optional().describe('Fatura do crédito; padrão: a do ciclo da data.'),
       description: description.optional(),
+      clientRequestId: operationKey,
     }),
     run: (deps: CartoesDeps, ctx, args) =>
       guard(async () => {
-        const result = await deps.refundCardTransaction(ctx.userId, {
-          originalTransactionId: args.transactionId,
-          amount: args.amountCents,
-          date: toNoonUtc(args.date),
-          statementKey: args.month,
-          description: args.description,
-        })
+        const { value: result, tag } = await once(
+          deps.runOnce,
+          ctx.userId,
+          'estornar_compra_no_cartao',
+          args.clientRequestId,
+          () =>
+            deps.refundCardTransaction(ctx.userId, {
+              originalTransactionId: args.transactionId,
+              amount: args.amountCents,
+              date: toNoonUtc(args.date),
+              statementKey: args.month,
+              description: args.description,
+            }),
+        )
         return {
+          ...tag,
           ok: true,
           lancamentoId: result.transaction.id,
           fatura: statementOut(result.statement),
@@ -432,7 +475,8 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'antecipar_parcelas',
     title: 'Antecipar parcelas',
     description:
-      'Antecipa parcelas futuras de uma compra, com desconto opcional. As parcelas passam para a fatura da data informada e o desconto entra como crédito. Não há como desfazer por tool, só excluindo a compra inteira. purchaseId e números vêm de listar_compras_parceladas.',
+      'Antecipa parcelas futuras de uma compra, com desconto opcional. As parcelas passam para a fatura da data informada e o desconto entra como crédito. Não há como desfazer por tool, só excluindo a compra inteira. purchaseId e números vêm de listar_compras_parceladas. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       purchaseId: id,
@@ -446,17 +490,26 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
         .optional()
         .describe('Desconto total obtido, em centavos; padrão 0.'),
       notes: z.string().trim().max(2000).optional(),
+      clientRequestId: operationKey,
     }),
     run: (deps: CartoesDeps, ctx, args) =>
       guard(async () => {
-        const result = await deps.advanceInstallments(ctx.userId, {
-          purchaseId: args.purchaseId,
-          installmentNumbers: args.installmentNumbers,
-          date: toNoonUtc(args.date),
-          discountAmount: args.discountCents ?? 0,
-          notes: args.notes,
-        })
+        const { value: result, tag } = await once(
+          deps.runOnce,
+          ctx.userId,
+          'antecipar_parcelas',
+          args.clientRequestId,
+          () =>
+            deps.advanceInstallments(ctx.userId, {
+              purchaseId: args.purchaseId,
+              installmentNumbers: args.installmentNumbers,
+              date: toNoonUtc(args.date),
+              discountAmount: args.discountCents ?? 0,
+              notes: args.notes,
+            }),
+        )
         return {
+          ...tag,
           ok: true,
           valorOriginal: reais(result.advance.totalOriginalAmount),
           valorPago: reais(result.advance.totalPaidAmount),

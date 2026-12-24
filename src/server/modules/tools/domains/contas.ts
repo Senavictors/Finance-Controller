@@ -4,6 +4,7 @@
  */
 import { z } from 'zod'
 
+import type { RunOnce } from '@/server/modules/idempotency'
 import {
   ACCOUNT_TYPES,
   AccountError,
@@ -29,7 +30,18 @@ import {
   type UpdateTransactionInput,
 } from '@/server/modules/ledger'
 
-import { ToolError, dateString, defineTool, norm, reais, toDay, toNoonUtc } from '../kit'
+import {
+  RETRY_HINT,
+  ToolError,
+  dateString,
+  defineTool,
+  norm,
+  reais,
+  toDay,
+  toNoonUtc,
+  once,
+  operationKey,
+} from '../kit'
 import type { DomainTool, ToolContext } from '../kit'
 
 export type CategoryCreate = {
@@ -50,6 +62,7 @@ export type CategoryPatch = {
 }
 
 export interface ContasDeps {
+  runOnce: RunOnce
   /** Inclui as arquivadas. */
   listAccounts(userId: string): Promise<{ accounts: AccountView[]; totals: AccountTotals }>
   createAccount(userId: string, input: CreateAccountInput): Promise<CreateAccountResult>
@@ -211,7 +224,8 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'criar_conta',
     title: 'Criar conta',
     description:
-      'Cria uma conta. CREDIT_CARD exige creditLimitCents, closingDay e dueDay. openingBalanceCents é o saldo inicial assinado (em cartão, dívida existente, negativa).',
+      'Cria uma conta. CREDIT_CARD exige creditLimitCents, closingDay e dueDay. openingBalanceCents é o saldo inicial assinado (em cartão, dívida existente, negativa). ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       name: accountName,
@@ -223,20 +237,28 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       overdraftLimitCents: z.number().int().min(0).max(2_000_000_000).optional(),
       openingBalanceCents: signedCents.optional(),
       openingDate: dateString.optional(),
+      clientRequestId: operationKey,
     }),
     async run(deps, ctx, args) {
-      const { account, warnings } = await deps.createAccount(ctx.userId, {
-        name: args.name,
-        type: args.type,
-        issuerKey: args.issuerKey,
-        creditLimit: args.creditLimitCents,
-        closingDay: args.closingDay,
-        dueDay: args.dueDay,
-        overdraftLimit: args.overdraftLimitCents,
-        openingBalance: args.openingBalanceCents,
-        openingDate: args.openingDate ? toNoonUtc(args.openingDate) : undefined,
-      })
-      return { conta: accountSummary(account), avisos: warnings }
+      const { value, tag } = await once(
+        deps.runOnce,
+        ctx.userId,
+        'criar_conta',
+        args.clientRequestId,
+        () =>
+          deps.createAccount(ctx.userId, {
+            name: args.name,
+            type: args.type,
+            issuerKey: args.issuerKey,
+            creditLimit: args.creditLimitCents,
+            closingDay: args.closingDay,
+            dueDay: args.dueDay,
+            overdraftLimit: args.overdraftLimitCents,
+            openingBalance: args.openingBalanceCents,
+            openingDate: args.openingDate ? toNoonUtc(args.openingDate) : undefined,
+          }),
+      )
+      return { ...tag, conta: accountSummary(value.account), avisos: value.warnings }
     },
   }),
   tool({
@@ -308,7 +330,8 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'criar_categoria',
     title: 'Criar categoria',
     description:
-      'Cria categoria ou subcategoria (informe parent). Sem parent, type é obrigatório e despesa exige nature.',
+      'Cria categoria ou subcategoria (informe parent). Sem parent, type é obrigatório e despesa exige nature. ' +
+      RETRY_HINT,
     write: true,
     schema: z.object({
       name: z.string().min(1).max(60),
@@ -317,12 +340,19 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       nature: nature.optional(),
       icon: z.string().optional(),
       colorKey: z.string().optional().describe('cat-1 a cat-10.'),
+      clientRequestId: operationKey,
     }),
     async run(deps, ctx, args) {
-      const { parent, ...input } = args
+      const { parent, clientRequestId: requestId, ...input } = args
       const parentId = parent ? (await findCategory(deps, ctx.userId, parent)).id : undefined
-      const created = await deps.createCategory(ctx.userId, { ...input, parentId })
-      return { chave: created.key, nome: created.name, tipo: created.type }
+      const { value: created, tag } = await once(
+        deps.runOnce,
+        ctx.userId,
+        'criar_categoria',
+        requestId,
+        () => deps.createCategory(ctx.userId, { ...input, parentId }),
+      )
+      return { ...tag, chave: created.key, nome: created.name, tipo: created.type }
     },
   }),
   tool({

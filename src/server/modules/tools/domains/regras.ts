@@ -5,6 +5,7 @@
  */
 import { z } from 'zod'
 
+import type { RunOnce } from '@/server/modules/idempotency'
 import type { CategoryRecord } from '@/server/modules/categories'
 import {
   RuleError,
@@ -17,10 +18,11 @@ import {
   type RulesService,
 } from '@/server/modules/rules'
 
-import { ToolError, defineTool, norm, toDay } from '../kit'
+import { RETRY_HINT, ToolError, defineTool, norm, toDay, once, operationKey } from '../kit'
 import type { DomainTool, ToolContext } from '../kit'
 
 export interface RegrasDeps {
+  runOnce: RunOnce
   rules: Pick<
     RulesService,
     'listRules' | 'createRule' | 'updateRule' | 'deleteRule' | 'previewRule' | 'applyRules'
@@ -238,18 +240,30 @@ export const REGRAS_TOOLS: DomainTool<RegrasDeps>[] = [
     name: 'criar_regra',
     title: 'Criar regra',
     description:
-      'Cria uma regra que categoriza lançamentos sem categoria (na importação e na captura). Informe ao menos uma ação. Rode testar_regra antes para ver o que casaria. Ela só muda o histórico com aplicar_regras.',
+      'Cria uma regra que categoriza lançamentos sem categoria (na importação e na captura). Informe ao menos uma ação. Rode testar_regra antes para ver o que casaria. Ela só muda o histórico com aplicar_regras. ' +
+      RETRY_HINT,
     write: true,
-    schema: z.object({ name: z.string().min(1).max(80), ...ruleShape }),
+    schema: z.object({
+      name: z.string().min(1).max(80),
+      ...ruleShape,
+      clientRequestId: operationKey,
+    }),
     async run(deps, ctx, args) {
-      const created = await deps.rules.createRule(ctx.userId, {
+      const input = {
         name: args.name,
         stage: args.stage,
         priority: args.priority,
         conditions: await toConditions(deps, ctx.userId, args),
         actions: await toActions(deps, ctx.userId, args),
-      })
-      return { regra: (await views(deps, ctx.userId, [created]))[0] }
+      }
+      const { value: created, tag } = await once(
+        deps.runOnce,
+        ctx.userId,
+        'criar_regra',
+        args.clientRequestId,
+        () => deps.rules.createRule(ctx.userId, input),
+      )
+      return { ...tag, regra: (await views(deps, ctx.userId, [created]))[0] }
     },
   }),
   tool({
