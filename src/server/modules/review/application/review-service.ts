@@ -1,0 +1,431 @@
+/**
+ * Casos de uso do Inbox de revisão (FC2-F4-05): fila, resumo, resolver, adiar e marcar em lote.
+ * Lançamentos só são gravados pelo ledger.
+ */
+import type { LedgerTxn } from '@/server/modules/ledger'
+import { normalizeMerchantKey } from '@/server/modules/merchants/domain/normalize-merchant'
+import { matchPlanned } from '@/server/modules/recurring'
+import { DEFAULT_AMOUNT_TOLERANCE_PCT } from '@/server/modules/recurring/domain/match-planned'
+import { DEFAULT_DAY_TOLERANCE } from '@/server/modules/recurring/domain/outstanding'
+import { merchantKeyOf } from '@/server/modules/rules'
+
+import {
+  REVIEW_REASONS,
+  categoryTypeFor,
+  findDuplicates,
+  needsCategory,
+  pickSuggestions,
+  sortQueue,
+  type ReviewItem,
+  type ReviewReason,
+  type ReviewSuggestion,
+} from '../domain/queue'
+import type { ReviewCategory, ReviewDeps } from './ports'
+
+export type ReviewErrorCode = 'REVIEW_NOT_FOUND' | 'REVIEW_INVALID' | 'REVIEW_UNAVAILABLE'
+
+export class ReviewError extends Error {
+  constructor(
+    readonly code: ReviewErrorCode,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'ReviewError'
+  }
+}
+
+export const BATCH_LIMIT = 200
+
+export const UNAVAILABLE_MESSAGE =
+  'Ainda não é possível marcar como revisado nem adiar: falta essa escrita no ledger.'
+
+export interface ResolveInput {
+  id: string
+  /** Sem categoria informada, `acceptSuggestion` usa a primeira sugestão. */
+  categoryId?: string
+  acceptSuggestion?: boolean
+  /** Cria ou atualiza a regra "este estabelecimento vai para esta categoria". */
+  alwaysForMerchant?: boolean
+}
+
+export interface ResolveResult {
+  id: string
+  categoryId: string | null
+  /** `false` quando a categoria foi gravada mas o ledger não grava o estado de revisão. */
+  reviewed: boolean
+  rule: 'CREATED' | 'UPDATED' | null
+}
+
+export interface BatchResult {
+  reviewed: string[]
+  categorized: string[]
+  skipped: Array<{ id: string; reason: string }>
+}
+
+const isoDay = (date: Date) => date.toISOString().slice(0, 10)
+const noon = (day: string) => new Date(`${day}T12:00:00.000Z`)
+const rawOf = (txn: LedgerTxn) => txn.rawDescription ?? txn.description
+const BLOCKING: readonly ReviewReason[] = [
+  'MATCH_AMBIGUO',
+  'POSSIVEL_TRANSFERENCIA',
+  'POSSIVEL_DUPLICADO',
+]
+
+export function createReviewService(deps: ReviewDeps) {
+  async function allTxns(userId: string): Promise<LedgerTxn[]> {
+    const items: LedgerTxn[] = []
+    let cursor: string | undefined
+    do {
+      const page = await deps.ledger.listTransactions(
+        { userId },
+        { limit: 100, ...(cursor ? { cursor } : {}) },
+      )
+      items.push(...page.items)
+      cursor = page.nextCursor ?? undefined
+    } while (cursor)
+    return items
+  }
+
+  async function suggestionsFor(
+    userId: string,
+    pending: readonly LedgerTxn[],
+    categories: readonly ReviewCategory[],
+  ): Promise<Map<string, ReviewSuggestion[]>> {
+    const targets = pending.filter(needsCategory)
+    if (targets.length === 0) return new Map()
+    const [rules, outcomes, memory] = await Promise.all([
+      deps.rules.listRules(userId),
+      deps.rules.classify(
+        userId,
+        targets.map((t) => ({
+          description: rawOf(t),
+          amountCents: t.amount,
+          accountId: t.accountId,
+          kind: t.kind,
+        })),
+      ),
+      deps.merchants.memory(userId, deps.today()),
+    ])
+    const byKey = new Map(memory.merchants.map((m) => [m.key, m]))
+    const usable = new Map(categories.filter((c) => !c.isArchived).map((c) => [c.id, c]))
+
+    return new Map(
+      targets.map((txn, index) => {
+        const candidates: ReviewSuggestion[] = []
+        const push = (
+          categoryId: string | null | undefined,
+          source: ReviewSuggestion['source'],
+          explain: (name: string) => string,
+        ) => {
+          const category = categoryId ? usable.get(categoryId) : undefined
+          if (!category || category.type !== categoryTypeFor(txn.kind)) return
+          candidates.push({
+            categoryId: category.id,
+            categoryName: category.name,
+            source,
+            explanation: explain(category.name),
+          })
+        }
+        const outcome = outcomes[index]!
+        const rule = rules.find((r) => r.id === outcome.categoryRuleId)
+        if (rule) {
+          const learned = rule.origin === 'LEARNED'
+          push(outcome.patch.categoryId, learned ? 'RULE_LEARNED' : 'RULE_USER', (name) =>
+            learned ? `Aprendido: você costuma usar ${name}` : `Regra: ${rule.name}`,
+          )
+        }
+        const merchant =
+          byKey.get(merchantKeyOf(rawOf(txn))) ?? byKey.get(normalizeMerchantKey(txn.description))
+        push(
+          merchant?.defaultCategoryId,
+          'MERCHANT_DEFAULT',
+          (name) => `${merchant!.name} costuma ir para ${name}`,
+        )
+        push(
+          merchant?.recentCategoryIds[0],
+          'MERCHANT_RECENT',
+          () => `Última categoria de ${merchant!.name}`,
+        )
+        return [txn.id, pickSuggestions(candidates)] as const
+      }),
+    )
+  }
+
+  async function buildQueue(userId: string): Promise<{ items: ReviewItem[]; snoozed: number }> {
+    const [txns, snoozes, categories, accounts] = await Promise.all([
+      allTxns(userId),
+      deps.state.snoozes(userId),
+      deps.categories.listByUser(userId),
+      deps.accounts.list(userId),
+    ])
+    const waiting = txns.filter((t) => t.review === 'NEEDS_REVIEW' && t.status !== 'PLANNED')
+    const today = deps.today()
+    const pending = waiting.filter((t) => {
+      const until = snoozes.get(t.id)
+      return !until || isoDay(until) <= today
+    })
+    const snoozed = waiting.length - pending.length
+    if (pending.length === 0) return { items: [], snoozed }
+
+    const times = pending.map((t) => t.date.getTime())
+    const [suggestions, transfers] = await Promise.all([
+      suggestionsFor(userId, pending, categories),
+      deps.transferCandidates(userId, {
+        from: new Date(Math.min(...times) - 2 * 86_400_000),
+        to: new Date(Math.max(...times) + 2 * 86_400_000),
+      }),
+    ])
+    const planned = txns.filter((t) => t.status === 'PLANNED')
+    const accountNames = new Map(accounts.map((a) => [a.id, a.name]))
+    const categoryNames = new Map(categories.map((c) => [c.id, c.name]))
+    const keyOf = (t: LedgerTxn) => merchantKeyOf(rawOf(t))
+
+    const items = pending.map((txn): ReviewItem => {
+      const matches = plannedMatches(txn, planned)
+      const duplicateIds = txn.transferId ? [] : findDuplicates(txn, txns, keyOf)
+      const reasons: ReviewReason[] = []
+      if (needsCategory(txn)) reasons.push('SEM_CATEGORIA')
+      if (matches.length > 0) reasons.push('MATCH_AMBIGUO')
+      if (transfers.has(txn.id)) reasons.push('POSSIVEL_TRANSFERENCIA')
+      if (duplicateIds.length > 0) reasons.push('POSSIVEL_DUPLICADO')
+      if (reasons.length === 0) reasons.push('A_CONFIRMAR')
+      return {
+        id: txn.id,
+        date: isoDay(txn.date),
+        amount: txn.amount,
+        description: txn.description,
+        rawDescription: txn.rawDescription,
+        accountId: txn.accountId,
+        accountName: accountNames.get(txn.accountId) ?? '',
+        kind: txn.kind,
+        categoryId: txn.categoryId,
+        categoryName: txn.categoryId ? (categoryNames.get(txn.categoryId) ?? null) : null,
+        reasons,
+        suggestions: suggestions.get(txn.id) ?? [],
+        plannedMatches: matches,
+        duplicateIds,
+      }
+    })
+    return { items: sortQueue(items), snoozed }
+  }
+
+  async function saveRule(userId: string, txn: LedgerTxn, category: ReviewCategory) {
+    const key = merchantKeyOf(rawOf(txn))
+    if (!key)
+      throw new ReviewError('REVIEW_INVALID', 'A descrição não identifica um estabelecimento.')
+    const conditions = { field: 'merchantKey', op: 'equals', value: key } as const
+    const actions = [{ type: 'setCategory', categoryId: category.id }]
+    const existing = (await deps.rules.listRules(userId)).find(
+      (rule) =>
+        rule.origin === 'USER' && JSON.stringify(rule.conditions) === JSON.stringify(conditions),
+    )
+    if (existing) {
+      await deps.rules.updateRule(userId, existing.id, { actions, isActive: true })
+      return 'UPDATED' as const
+    }
+    await deps.rules.createRule(userId, {
+      name: `${txn.description} -> ${category.name}`.slice(0, 80),
+      conditions,
+      actions,
+    })
+    return 'CREATED' as const
+  }
+
+  /** Grava categoria (se houver) e marca revisado, numa transação só. */
+  async function apply(
+    userId: string,
+    id: string,
+    choice: { categoryId?: string; source?: 'USER' | 'RULE' | 'MERCHANT' },
+  ) {
+    return deps.ledger.runInTransaction({ userId }, async (uow) => {
+      const txn = await uow.findTransaction(id)
+      if (!txn || txn.review !== 'NEEDS_REVIEW') {
+        throw new ReviewError('REVIEW_NOT_FOUND', 'Este lançamento não está na fila de revisão.')
+      }
+      const categoryId = choice.categoryId ?? txn.categoryId
+      if (choice.categoryId && choice.categoryId !== txn.categoryId) {
+        await uow.updateTransaction(id, { categoryId: choice.categoryId })
+        await uow.setTransactionLinks(id, { categorySource: choice.source ?? 'USER' })
+      }
+      const reviewed = deps.state.canWrite(uow)
+      if (reviewed) await deps.state.write(uow, id, { review: 'REVIEWED' })
+      return { txn, categoryId, reviewed, changed: categoryId !== txn.categoryId }
+    })
+  }
+
+  /** Cache de merchant: falhar aqui não desfaz a revisão. */
+  async function learn(userId: string, merchantId: string | null) {
+    if (!merchantId) return
+    try {
+      await deps.merchants.refresh(userId, merchantId)
+    } catch (error) {
+      console.error('[review] memória não atualizada:', (error as Error).name)
+    }
+  }
+
+  async function findCategory(userId: string, categoryId: string) {
+    const category = (await deps.categories.listByUser(userId)).find(
+      (c) => c.id === categoryId && !c.isArchived,
+    )
+    if (!category) throw new ReviewError('REVIEW_INVALID', 'Categoria não encontrada ou arquivada.')
+    return category
+  }
+
+  return {
+    listReviewQueue: buildQueue,
+
+    /** Contador do segmento "Inbox": sem sugestões nem detecções. */
+    async pendingCount(userId: string): Promise<number> {
+      const [txns, snoozes] = await Promise.all([allTxns(userId), deps.state.snoozes(userId)])
+      const today = deps.today()
+      return txns.filter((t) => {
+        const until = snoozes.get(t.id)
+        return (
+          t.review === 'NEEDS_REVIEW' &&
+          t.status !== 'PLANNED' &&
+          (!until || isoDay(until) <= today)
+        )
+      }).length
+    },
+
+    async reviewSummary(userId: string) {
+      const { items, snoozed } = await buildQueue(userId)
+      const byReason = Object.fromEntries(
+        REVIEW_REASONS.map((reason) => [
+          reason,
+          items.filter((item) => item.reasons.includes(reason)).length,
+        ]),
+      ) as Record<ReviewReason, number>
+      return { total: items.length, snoozed, byReason }
+    },
+
+    async resolveReviewItem(userId: string, input: ResolveInput): Promise<ResolveResult> {
+      const item = (await buildQueue(userId)).items.find((i) => i.id === input.id)
+      if (!item) {
+        throw new ReviewError('REVIEW_NOT_FOUND', 'Este lançamento não está na fila de revisão.')
+      }
+      let choice: { categoryId?: string; source?: 'USER' | 'RULE' | 'MERCHANT' } = {}
+      if (input.categoryId) {
+        choice = { categoryId: input.categoryId, source: 'USER' }
+      } else if (input.acceptSuggestion && item.suggestions[0]) {
+        const [first] = item.suggestions
+        choice = {
+          categoryId: first!.categoryId,
+          source: first!.source.startsWith('RULE') ? 'RULE' : 'MERCHANT',
+        }
+      }
+      const categoryId = choice.categoryId ?? item.categoryId
+      if (!categoryId && item.reasons.includes('SEM_CATEGORIA')) {
+        throw new ReviewError('REVIEW_INVALID', 'Escolha uma categoria.')
+      }
+      const category = categoryId ? await findCategory(userId, categoryId) : null
+      if (choice.categoryId && category && category.type !== categoryTypeFor(item.kind)) {
+        throw new ReviewError('REVIEW_INVALID', 'A categoria é de outro tipo (receita x despesa).')
+      }
+      const done = await apply(userId, input.id, choice)
+      await learn(userId, done.txn.merchantId)
+      const rule =
+        input.alwaysForMerchant && category ? await saveRule(userId, done.txn, category) : null
+      return { id: input.id, categoryId: done.categoryId, reviewed: done.reviewed, rule }
+    },
+
+    /**
+     * Lote: só itens sem pendência de match, transferência ou duplicado. Com
+     * `acceptSuggestions`, os sem categoria recebem a sugestão de regra ou memória.
+     */
+    async markReviewed(
+      userId: string,
+      input: { ids: readonly string[]; acceptSuggestions?: boolean },
+    ): Promise<BatchResult> {
+      const ids = [...new Set(input.ids)]
+      if (ids.length > BATCH_LIMIT) {
+        throw new ReviewError('REVIEW_INVALID', `No máximo ${BATCH_LIMIT} por vez.`)
+      }
+      const queue = new Map((await buildQueue(userId)).items.map((i) => [i.id, i]))
+      const result: BatchResult = { reviewed: [], categorized: [], skipped: [] }
+      const skip = (id: string, reason: string) => result.skipped.push({ id, reason })
+      for (const id of ids) {
+        const item = queue.get(id)
+        if (!item) {
+          skip(id, 'Não está na fila.')
+          continue
+        }
+        if (item.reasons.some((r) => BLOCKING.includes(r))) {
+          skip(id, 'Precisa de decisão individual.')
+          continue
+        }
+        const suggestion = input.acceptSuggestions ? item.suggestions[0] : undefined
+        if (item.reasons.includes('SEM_CATEGORIA') && !suggestion) {
+          skip(id, 'Sem categoria.')
+          continue
+        }
+        const done = await apply(
+          userId,
+          id,
+          suggestion
+            ? {
+                categoryId: suggestion.categoryId,
+                source: suggestion.source.startsWith('RULE') ? 'RULE' : 'MERCHANT',
+              }
+            : {},
+        )
+        if (done.changed) result.categorized.push(id)
+        if (done.reviewed) result.reviewed.push(id)
+        else skip(id, UNAVAILABLE_MESSAGE)
+        await learn(userId, done.txn.merchantId)
+      }
+      return result
+    },
+
+    /** Tira da fila até a data (padrão: amanhã). */
+    async snoozeReviewItem(userId: string, input: { id: string; until?: string }) {
+      const today = deps.today()
+      const until = input.until ?? isoDay(new Date(noon(today).getTime() + 86_400_000))
+      if (until <= today) {
+        throw new ReviewError('REVIEW_INVALID', 'Adie para uma data futura.')
+      }
+      await deps.ledger.runInTransaction({ userId }, async (uow) => {
+        const txn = await uow.findTransaction(input.id)
+        if (!txn || txn.review !== 'NEEDS_REVIEW') {
+          throw new ReviewError('REVIEW_NOT_FOUND', 'Este lançamento não está na fila de revisão.')
+        }
+        if (!deps.state.canWrite(uow)) {
+          throw new ReviewError('REVIEW_UNAVAILABLE', UNAVAILABLE_MESSAGE)
+        }
+        await deps.state.write(uow, input.id, { snoozedUntil: noon(until) })
+      })
+      return { id: input.id, until }
+    },
+  }
+
+  function plannedMatches(txn: LedgerTxn, planned: readonly LedgerTxn[]) {
+    if (txn.seriesId !== null || txn.transferId !== null) return []
+    const byId = new Map(planned.map((p) => [p.id, p]))
+    const decision = matchPlanned(
+      {
+        id: txn.id,
+        accountId: txn.accountId,
+        date: isoDay(txn.date),
+        amount: txn.amount,
+        description: txn.description,
+        merchantId: txn.merchantId,
+      },
+      planned.map((p) => ({
+        id: p.id,
+        accountId: p.accountId,
+        date: isoDay(p.date),
+        amount: p.amount,
+        name: p.description,
+        merchantId: p.merchantId,
+        dayTolerance: DEFAULT_DAY_TOLERANCE,
+        amountTolerancePct: DEFAULT_AMOUNT_TOLERANCE_PCT,
+      })),
+    )
+    return decision.candidates.map((c) => {
+      const p = byId.get(c.id)!
+      return { id: p.id, description: p.description, date: isoDay(p.date), amount: p.amount }
+    })
+  }
+}
+
+export type ReviewService = ReturnType<typeof createReviewService>
