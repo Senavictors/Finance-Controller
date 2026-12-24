@@ -8,7 +8,23 @@ import type { GoalView } from '@/server/modules/goals'
 
 import { fullDate, GOAL_KIND_LABEL, monthYear } from './ui'
 
-function GoalCard({ goal, onContribute }: { goal: GoalView; onContribute: (g: GoalView) => void }) {
+interface GoalActions {
+  onContribute: (goal: GoalView) => void
+  onEdit: (goal: GoalView) => void
+  onArchive: (goal: GoalView) => void
+  onPurchase: (goal: GoalView) => void
+}
+
+export const activePriorities = (goals: GoalView[]) =>
+  goals.filter((goal) => goal.kind === 'PRIORITY' && goal.status === 'ACTIVE')
+
+function GoalCard({
+  goal,
+  onContribute,
+  onEdit,
+  onArchive,
+  onPurchase,
+}: GoalActions & { goal: GoalView }) {
   const { progress } = goal
   // Quitação segue a dívida; desejo comprado e meta arquivada não recebem aporte.
   const canContribute = goal.kind !== 'DEBT_PAYOFF' && !goal.purchased
@@ -37,11 +53,28 @@ function GoalCard({ goal, onContribute }: { goal: GoalView; onContribute: (g: Go
       {progress.etaDate ? (
         <p className="fc-text-sub text-fc-text-2">Previsão: {monthYear(progress.etaDate)}</p>
       ) : null}
-      {canContribute ? (
-        <Button variant="glass" onClick={() => onContribute(goal)}>
-          Aportar
+      <div className="flex flex-wrap gap-2">
+        {canContribute ? (
+          <Button variant="glass" onClick={() => onContribute(goal)}>
+            Aportar
+          </Button>
+        ) : null}
+        {goal.kind === 'WISH' && goal.status === 'ACTIVE' ? (
+          <Button variant="glass" onClick={() => onPurchase(goal)}>
+            Comprar
+          </Button>
+        ) : null}
+        <Button variant="ghost" aria-label={`Editar ${goal.name}`} onClick={() => onEdit(goal)}>
+          Editar
         </Button>
-      ) : null}
+        <Button
+          variant="ghost"
+          aria-label={`Arquivar ${goal.name}`}
+          onClick={() => onArchive(goal)}
+        >
+          Arquivar
+        </Button>
+      </div>
     </GlassCard>
   )
 }
@@ -49,11 +82,12 @@ function GoalCard({ goal, onContribute }: { goal: GoalView; onContribute: (g: Go
 export function GoalsSection({
   plan,
   onCreate,
-  onContribute,
-}: {
+  onReorder,
+  ...actions
+}: GoalActions & {
   plan: PlanView
   onCreate: () => void
-  onContribute: (goal: GoalView) => void
+  onReorder: () => void
 }) {
   return (
     <Section title="Metas" hint="Reserva, prioridades, desejos e quitações">
@@ -70,9 +104,14 @@ export function GoalsSection({
         <>
           <ul className="flex flex-col gap-3">
             {plan.goals.map((goal) => (
-              <GoalCard key={goal.id} goal={goal} onContribute={onContribute} />
+              <GoalCard key={goal.id} goal={goal} {...actions} />
             ))}
           </ul>
+          {activePriorities(plan.goals).length > 1 ? (
+            <Button variant="glass" onClick={onReorder}>
+              Reordenar prioridades
+            </Button>
+          ) : null}
           <Button variant="glass" onClick={onCreate}>
             Nova meta
           </Button>

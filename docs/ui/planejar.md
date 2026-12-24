@@ -1,25 +1,33 @@
 ---
 estado: real
-fonte: src/app/(app)/planejar/, src/components/planejar/, src/server/modules/budget/application/get-plan.ts; task FC2-F3-05
+fonte: src/app/(app)/planejar/, src/components/planejar/, src/server/modules/budget/application/get-plan.ts; tasks FC2-F3-05 e FC2-F3-09
 ultima-revisao: 2026-12-24
 ---
 
 # Tela Planejar
 
-Responde "para onde vai a renda deste ciclo". `page.tsx` é um Server Component fino: valida a sessão, chama `getPlan(userId, { today }, getPlanDeps())` e entrega o `PlanView` a `PlanningView`. A tela só formata; os números vêm das engines. Exemplos aqui são fictícios.
+Responde "para onde vai a renda deste ciclo". `page.tsx` é um Server Component fino: valida a sessão, chama `getPlan` e, para editar, `listSeries` (inclui desativadas) e `getBudgetCycle` (linhas e renda esperada), e entrega tudo a `PlanningView`. A tela só formata; os números vêm das engines. Exemplos aqui são fictícios.
 
 ## Seções (ordem no celular; duas colunas a partir de 1024 px)
 
 | Seção | Conteúdo | Ações |
 | --- | --- | --- |
-| Orçamento do ciclo | restante, barra geral com marcador do dia, categorias, vigiadas (OK, Atenção, Estourado), sugestão, colchão | Editar flex, "usar" a sugestão (`PUT /api/budget`) |
+| Orçamento do ciclo | restante, barra geral com marcador do dia, categorias, vigiadas (OK, Atenção, Estourado), sugestão, colchão | Editar flex, colchão e renda esperada; "usar" a sugestão (`PUT /api/budget`) |
+| Linhas do orçamento | linhas Fixa, Não mensal (valor anual e parte do ciclo) e Vigiada (watchlist) | criar (`POST /api/budget/lines`), editar (`PATCH`), remover com confirmação (`DELETE`) |
 | Renda e alocação | renda prevista (base, dias presenciais × adicional, data), DAS, teto do MEI, barra de alocação | link para `/mais` |
-| Contas fixas previstas | atrasados, séries ativas | Nova recorrência (`POST /api/recurring`), desativar (`DELETE`) |
-| Metas | progresso, restante, valor por mês, previsão | Nova meta (`POST /api/goals`), aportar (`POST .../contributions`) |
+| Contas fixas previstas | atrasados, séries ativas | Nova recorrência (`POST /api/recurring`), tocar na linha edita (`PATCH`), desativar com confirmação (`DELETE`), reativar |
+| Metas | progresso, restante, valor por mês, previsão | Nova meta (`POST /api/goals`), aportar (`POST .../contributions`), editar (`PATCH`), arquivar com confirmação (`DELETE`), reordenar prioridades (`POST /api/goals/reorder`), comprar desejo (`POST .../purchase`) |
 | Dívidas | taxa decrescente (desempate por saldo), juros do mês, parcela do ciclo, quitação prevista | |
 | Quanto custa a sua vida | custo por mês, por dia e meses cobertos pela reserva | |
 
-Toda mutação mostra toast com Desfazer e recarrega com `router.refresh()`. O botão de aportar fica desabilitado durante o envio porque o backend não é idempotente em aportes.
+Toda mutação mostra toast e recarrega com `router.refresh()`. Há Desfazer em todas, menos arquivar meta e comprar desejo: não existe rota que as reverta. O botão de envio fica bloqueado durante a chamada (o backend não é idempotente em aportes) e o erro aparece dentro da sheet.
+
+## Edição
+
+- **Parcela de empréstimo e DAS**: crie uma linha Fixa com a categoria do pagamento para ele sair do gasto flex. A linha não entra na alocação (ver Composição).
+- **Série**: só os campos alterados são enviados, porque mudar valor, conta, categoria, data ou regra refaz os previstos futuros. O tipo não muda. Regra que o formulário não representa (ex.: a cada 2 semanas) aparece como "Regra atual" e é preservada.
+- **Linha herdada** do ciclo anterior: editar ou remover grava o ciclo atual e não altera o histórico. Cada categoria entra em uma linha só.
+- **Meta**: o tipo não muda; o alvo da quitação vem da dívida.
 
 ## Composição (`getPlan`)
 
@@ -37,4 +45,4 @@ Sem renda: convite com link para Mais. Flex zero: convite para definir, sem marc
 
 ## Fora desta entrega
 
-Editar ou arquivar meta, reordenar prioridades, converter desejo em compra, retirada e aporte com transferência, editar linhas por categoria e watchlists, editar série e faixa de valor, detalhe da dívida, controle segmentado de 4 seções, busca em séries e modo privacidade.
+Desarquivar meta, retirada e aporte com transferência, conta, categoria e observações da meta, tolerâncias de valor e de dia e data final da série, detalhe da dívida, controle segmentado de 4 seções, busca em séries e modo privacidade.

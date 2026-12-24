@@ -13,7 +13,13 @@ vi.mock('next/navigation', () => ({
 }))
 const session = vi.hoisted(() => ({ current: null as { userId: string } | null }))
 vi.mock('@/server/auth', () => ({ validateSession: async () => session.current }))
-vi.mock('@/server/modules/budget/infra/default-deps', () => ({ getPlanDeps: () => ({}) }))
+vi.mock('@/server/modules/budget/infra/default-deps', () => ({
+  getPlanDeps: () => ({}),
+  getBudgetDeps: () => ({}),
+}))
+vi.mock('@/server/modules/recurring/infra/default-deps', () => ({
+  getRecurringDeps: () => ({}),
+}))
 
 import { PlanningView } from '@/components/planejar/planning-view'
 import PlanejarPage from './page'
@@ -176,13 +182,15 @@ const plan: PlanView = {
   unavailable: [],
 }
 
-const render = (view: PlanView) => renderToStaticMarkup(createElement(PlanningView, { plan: view }))
+const render = (view: PlanView) =>
+  renderToStaticMarkup(createElement(PlanningView, { plan: view, series: [], budget: null }))
 
 describe('tela Planejar (SSR)', () => {
   it('renderiza as seções na ordem do celular com os valores formatados', () => {
     const html = render(plan)
     const titles = [
       'Orçamento do ciclo',
+      'Linhas do orçamento',
       'Renda e alocação',
       'Contas fixas previstas',
       'Metas',

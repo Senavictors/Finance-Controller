@@ -1,5 +1,5 @@
 /** Rótulos e formatação da tela Planejar (sem regra de negócio). */
-import type { AllocationKey, PlanSource } from '@/server/modules/budget'
+import type { AllocationKey, BudgetBucket, PlanSource } from '@/server/modules/budget'
 import type { GoalKind } from '@/server/modules/goals'
 import type { SeriesKind } from '@/server/modules/recurring'
 import type { LoanKind } from '@/server/modules/debts'
@@ -29,6 +29,12 @@ export const LOAN_KIND_LABEL: Record<LoanKind, string> = {
   CARD_REVOLVING: 'Rotativo do cartão',
   CARD_REFINANCE: 'Parcelamento de fatura',
   PIX_CREDIT: 'Pix no crédito',
+}
+
+export const BUCKET_LABEL: Record<BudgetBucket, string> = {
+  FIXED: 'Fixa',
+  NON_MONTHLY: 'Não mensal',
+  FLEX: 'Vigiada',
 }
 
 export const GOAL_KIND_LABEL: Record<GoalKind, string> = {
