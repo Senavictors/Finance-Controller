@@ -5,6 +5,7 @@
 import type { MatchIncomingResult } from '@/server/modules/recurring'
 import type { CardsService } from '@/server/modules/cards'
 import type { LedgerService } from '@/server/modules/ledger'
+import type { RulesService } from '@/server/modules/rules'
 import type { CycleSettings } from '../domain/cycle'
 
 export type CaptureKind = 'EXPENSE' | 'INCOME' | 'TRANSFER'
@@ -137,6 +138,8 @@ export interface CaptureDeps {
   history: CaptureHistoryReader
   cycleSettings: CycleSettingsReader
   merchants: CaptureMerchantsPort
+  /** Regras de categorização (FC2-F4-03). */
+  rules?: Pick<RulesService, 'classify'>
   /** Relógio injetável: define o "hoje" de São Paulo e o prazo de desfazer. */
   clock: () => Date
 }

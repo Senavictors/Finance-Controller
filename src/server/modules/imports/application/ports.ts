@@ -1,5 +1,6 @@
 import type { LedgerService } from '@/server/modules/ledger'
 import type { MatchIncomingResult } from '@/server/modules/recurring'
+import type { RulesService } from '@/server/modules/rules'
 
 import type { ImportFileKind, ParseResult, PdfImportKind } from '../domain/file/types'
 
@@ -144,6 +145,8 @@ export interface ImportDeps {
   batches: ImportBatchRepository
   /** Matching com previstos (ADR-020); ausente desliga. */
   matchPlanned?: (userId: string, transactionId: string) => Promise<MatchIncomingResult>
+  /** Regras de categorização (FC2-F4-03); sem elas o lançamento entra como veio. */
+  rules?: Pick<RulesService, 'classify'>
 }
 
 /** Dependências da importação de arquivo: as do lote normalizado mais a leitura de PDF. */

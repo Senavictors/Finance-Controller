@@ -23,7 +23,7 @@ Para quando o extrato já foi lido fora do app (pelo assistente do dono ou por u
 
 - `kind`: `expense` (saída), `income` (renda), `refund` (estorno: abate o gasto da categoria).
 - `status`: `CLEARED` (padrão), `PENDING` (a confirmar) ou `PLANNED` (previsto).
-- `category`: chave ou nome; desconhecida ou ausente grava sem categoria e marca para revisão.
+- `category`: chave ou nome; desconhecida ou ausente passa pelas [regras](regras-e-merchants.md); sem regra, grava sem categoria e marca para revisão.
 - Conta citada que não existe e não veio em `accounts`: nada é gravado e o retorno lista `unknownAccounts`.
 
 ## Regras

@@ -2,6 +2,7 @@ import { prisma } from '@/server/db'
 import { getAccountsService } from '@/server/modules/accounts/service'
 import { createCategory, createPrismaCategoryRepository } from '@/server/modules/categories'
 import { getLedgerService } from '@/server/modules/ledger/service'
+import { getRulesService } from '@/server/modules/rules/service'
 
 import { matchIncomingTransaction } from '@/server/modules/recurring'
 import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
@@ -38,6 +39,7 @@ export function getImportDeps(): ImportDeps {
   deps = {
     ledger: getLedgerService(),
     matchPlanned: (userId, id) => matchIncomingTransaction(userId, id, getRecurringDeps()),
+    rules: getRulesService(),
     batches: createPrismaImportBatchRepository(prisma),
     accounts: {
       async list(userId) {

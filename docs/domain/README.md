@@ -27,6 +27,7 @@ Documentos do 1.x movidos para cá; descrevem o comportamento antigo e serão re
 - [`reconciliacao.md`](reconciliacao.md) — conferência de saldo numa data e ajuste idempotente (F1-04)
 - [`captura.md`](captura.md) — sintaxe do quick-add, valor, data, conta e confiança (F2-01)
 - [`merchants.md`](merchants.md) — chave de estabelecimento, memória de categoria e conta, sugestões (F2-02)
+- [`regras-e-merchants.md`](regras-e-merchants.md) — limpeza de descrição e motor de regras (F4-03)
 
 ## Planejados do 2.0 (nascem sob demanda, por módulo)
 
@@ -41,4 +42,3 @@ Cada um é criado pela task que implementa o módulo correspondente:
 - [`flex.md`](flex.md) — 3 baldes, ciclo, ritmo e watchlists (F3-03, feito)
 - [`disponivel.md`](disponivel.md) — modos Normal e Aperto (F3-02, feito)
 - `importacao.md` — lote, hash, Inbox (F4-01)
-- `regras-categorizacao.md` — regras, merchants, camadas (F4-03)

@@ -27,6 +27,12 @@ describe('merchantName', () => {
     expect(merchantKey('Compra no débito - PADARIA SÃO JOÃO')).toBe(merchantKey('Padaria Sao Joao'))
   })
 
+  it('não confunde a marca uber com palavras que só começam igual', () => {
+    expect(merchantName('Uberlandia Supermercado')).toBe('Uberlandia Supermercado')
+    expect(merchantName('Uberaba Padaria')).toBe('Uberaba Padaria')
+    expect(merchantName('UBERTRIP')).toBe('Uber')
+  })
+
   it('nunca devolve vazio', () => {
     expect(merchantName('*')).toBe('*')
   })

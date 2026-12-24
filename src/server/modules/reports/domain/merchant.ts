@@ -10,7 +10,7 @@ const GATEWAY_PREFIX = /^(?:dl|pg|ec|mp|pag|sumup|pagseguro|mercadopago)\s*\*\s*
 /** Marcas que aparecem com muitas grafias; a primeira expressão que casar define o nome. */
 const BRANDS: ReadonlyArray<[RegExp, string]> = [
   [/\buber\s*eats\b/i, 'Uber Eats'],
-  [/\buber/i, 'Uber'],
+  [/\buber(?:\b|rides?\b|trip\b)/i, 'Uber'],
   [/^99\b|\b99\s?(?:app|pop|tecnologia|taxi)\b/i, '99'],
   [/\bi\s?food\b|^ifd\b/i, 'iFood'],
   [/\brappi\b/i, 'Rappi'],
