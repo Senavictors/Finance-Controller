@@ -18,6 +18,7 @@ export type {
   LedgerMutationEvent,
   LedgerRepository,
   TransactionHandle,
+  TransactionOptions,
   TxnListFilter,
   TxnPage,
 } from './application/ports'

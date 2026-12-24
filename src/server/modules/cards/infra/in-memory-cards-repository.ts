@@ -8,6 +8,7 @@ import type {
   NewStatement,
   PurchaseRow,
   PurchaseWithInstallments,
+  StatementCycleUpdate,
   StatementRow,
   StatementTotalsUpdate,
 } from '../application/ports'
@@ -28,6 +29,12 @@ export class InMemoryCardsRepository implements CardsRepository {
   readonly purchases = new Map<string, PurchaseRow>()
   readonly installments = new Map<string, InstallmentRow>()
   readonly advances = new Map<string, AdvanceRow>()
+
+  /**
+   * Vínculos do ledger que o repositório precisa enxergar para imitar o filtro do Prisma em
+   * `deleteStatements` (o ambiente de teste liga isto ao ledger em memória).
+   */
+  isStatementLinked: (statementId: string) => boolean = () => false
 
   private failures: Array<{ op: string; remaining: number; error: Error }> = []
 
@@ -119,6 +126,7 @@ export class InMemoryCardsRepository implements CardsRepository {
         result.push(clone(existing))
         continue
       }
+      this.assertFreePeriodStart(draft.accountId, draft.periodStart, draft.id)
       const row: StatementRow = {
         ...draft,
         userId,
@@ -157,6 +165,49 @@ export class InMemoryCardsRepository implements CardsRepository {
     this.statements.set(id, next)
     onRollback(tx, () => this.statements.set(id, previous))
     return clone(next)
+  }
+
+  async updateStatementCycle(
+    userId: string,
+    id: string,
+    cycle: StatementCycleUpdate,
+    tx?: TransactionHandle,
+  ): Promise<StatementRow> {
+    this.maybeFail('updateStatementCycle')
+    const row = this.statements.get(id)
+    if (!row || row.userId !== userId) {
+      throw new CardsError('STATEMENT_NOT_FOUND', 'Fatura não encontrada.')
+    }
+    this.assertFreePeriodStart(row.accountId, cycle.periodStart, id)
+    const previous = clone(row)
+    const { periodStart, periodEnd, closingDate, dueDate } = cycle
+    const next = { ...row, periodStart, periodEnd, closingDate, dueDate }
+    this.statements.set(id, next)
+    onRollback(tx, () => this.statements.set(id, previous))
+    return clone(next)
+  }
+
+  async deleteStatements(userId: string, ids: string[], tx?: TransactionHandle): Promise<number> {
+    this.maybeFail('deleteStatements')
+    let count = 0
+    for (const id of ids) {
+      const row = this.statements.get(id)
+      if (!row || row.userId !== userId || this.isStatementLinked(id)) continue
+      this.statements.delete(id)
+      onRollback(tx, () => this.statements.set(id, row))
+      count += 1
+    }
+    return count
+  }
+
+  /** Imita o índice único `(account_id, period_start)` do banco. */
+  private assertFreePeriodStart(accountId: string, periodStart: Date, exceptId: string): void {
+    for (const other of this.statements.values()) {
+      if (other.id === exceptId || other.accountId !== accountId) continue
+      if (other.periodStart.getTime() === periodStart.getTime()) {
+        throw new Error(`conflito de início de ciclo na conta ${accountId}`)
+      }
+    }
   }
 
   // ---- compras e parcelas -------------------------------------------------------------

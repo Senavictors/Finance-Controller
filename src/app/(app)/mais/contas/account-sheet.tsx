@@ -7,13 +7,17 @@ import { BrandPicker } from '@/lib/brands'
 import type { AccountView } from '@/server/modules/accounts'
 
 import {
+  APPLY_DAYS_OPTIONS,
   EMPTY_FORM,
   TYPE_OPTIONS,
+  billingDaysChanged,
   buildCreateBody,
-  buildPatchBody,
   formFromAccount,
   hasOverdraft,
+  saveAccountEdit,
   type AccountFormState,
+  type ApplyDays,
+  type Feedback,
 } from './account-ui'
 import { callApi } from './api-client'
 
@@ -27,7 +31,7 @@ export type AccountSheetProps = {
   onOpenChange: (open: boolean) => void
   /** `null`: criar conta; conta existente: editar. */
   account: AccountView | null
-  onSaved: (message: string) => void
+  onSaved: (feedback: Feedback) => void
 }
 
 /**
@@ -48,9 +52,9 @@ export function AccountSheet({ open, onOpenChange, account, onSaved }: AccountSh
         key={account?.id ?? 'new'}
         account={account}
         onCancel={() => onOpenChange(false)}
-        onSaved={(message) => {
+        onSaved={(feedback) => {
           onOpenChange(false)
-          onSaved(message)
+          onSaved(feedback)
         }}
       />
     </Sheet>
@@ -64,7 +68,7 @@ function AccountForm({
 }: {
   account: AccountView | null
   onCancel: () => void
-  onSaved: (message: string) => void
+  onSaved: (feedback: Feedback) => void
 }) {
   const editing = account !== null
   const [form, setForm] = useState<AccountFormState>(() =>
@@ -74,6 +78,7 @@ function AccountForm({
   const [message, setMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [applyDays, setApplyDays] = useState<ApplyDays>('open')
 
   const bannerRef = useRef<HTMLDivElement>(null)
   // Leva o aviso de erro à vista (o formulário é longo e o botão fica no fim).
@@ -92,14 +97,14 @@ function AccountForm({
     setSaving(true)
     try {
       const result = account
-        ? await callApi('PATCH', `/api/accounts/${account.id}`, buildPatchBody(form, account))
+        ? await saveAccountEdit(callApi, account, form, applyDays)
         : await callApi('POST', '/api/accounts', buildCreateBody(form))
       if (!result.ok) {
         setErrors(result.details ?? {})
         setMessage(result.details ? 'Corrija os campos destacados.' : result.error)
         return
       }
-      onSaved(account ? 'Conta atualizada.' : 'Conta criada.')
+      onSaved('tone' in result ? result : { tone: 'success', message: 'Conta criada.' })
     } finally {
       setSaving(false)
     }
@@ -120,7 +125,7 @@ function AccountForm({
         setConfirmDelete(false)
         return
       }
-      onSaved('Conta excluída.')
+      onSaved({ tone: 'success', message: 'Conta excluída.' })
     } finally {
       setSaving(false)
     }
@@ -222,6 +227,17 @@ function AccountForm({
               )}
             </Field>
           </div>
+          {billingDaysChanged(form, account) ? (
+            <div className="flex flex-col gap-2">
+              <span className="fc-text-label text-fc-text-2">Aplicar os novos dias</span>
+              <Segmented
+                label="Aplicar os novos dias"
+                options={APPLY_DAYS_OPTIONS}
+                value={applyDays}
+                onChange={setApplyDays}
+              />
+            </div>
+          ) : null}
         </>
       ) : null}
 

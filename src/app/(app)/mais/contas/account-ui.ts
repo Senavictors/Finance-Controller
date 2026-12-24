@@ -1,6 +1,8 @@
 import { formatAmountText } from '@/components/fc/lib/amount'
 import type { AccountType, AccountView } from '@/server/modules/accounts'
 
+import type { ApiResult } from './api-client'
+
 /**
  * Apoio puro da tela `Mais > Contas` (sem React, sem rede): rótulos, resumo do uso do limite e
  * montagem dos corpos de requisição. Nenhuma regra de negócio: o saldo e o uso do limite vêm
@@ -153,4 +155,93 @@ export function buildPatchBody(
     issuerKey: form.issuerKey,
     ...typedFields(form),
   }
+}
+
+// ---- recálculo de faturas (FC2-F1-11) -----------------------------------------------------
+
+export type ApplyDays = 'open' | 'next'
+
+export const APPLY_DAYS_OPTIONS: ReadonlyArray<{ value: ApplyDays; label: string }> = [
+  { value: 'open', label: 'Faturas em aberto' },
+  { value: 'next', label: 'Só as próximas' },
+]
+
+/** Ao editar um cartão: algum dia de fatura digitado (válido) difere do salvo? */
+export function billingDaysChanged(
+  form: AccountFormState,
+  original: Pick<AccountView, 'type' | 'closingDay' | 'dueDay'> | null,
+): boolean {
+  if (!original || original.type !== 'CREDIT_CARD' || form.type !== 'CREDIT_CARD') return false
+  const changed = (text: string, saved: number | null) => {
+    const day = parseDay(text)
+    return day !== undefined && Number.isInteger(day) && day >= 1 && day <= 31 && day !== saved
+  }
+  return changed(form.closingDay, original.closingDay) || changed(form.dueDay, original.dueDay)
+}
+
+/** Mensagem com o tom do toast. */
+export interface Feedback {
+  message: string
+  tone: 'success' | 'error'
+}
+
+export function rebuildMessage(moved: number, skipped = 0): string {
+  const what =
+    moved === 1 ? '1 lançamento mudou de fatura' : `${moved} lançamentos mudaram de fatura`
+  const kept =
+    skipped === 1 ? '1 lançamento ficou' : skipped > 1 ? `${skipped} lançamentos ficaram` : null
+  return `Faturas recalculadas: ${what}.${kept ? ` ${kept} na fatura já paga.` : ''}`
+}
+
+/** Resposta da rota de recálculo vira toast; `saved` quando a conta acabou de ser editada. */
+export function rebuildFeedback(result: ApiResult, saved = false): Feedback {
+  if (!result.ok) {
+    const what = saved
+      ? 'Conta atualizada, mas o recálculo das faturas falhou'
+      : 'O recálculo das faturas falhou'
+    return { tone: 'error', message: `${what}: ${result.error}` }
+  }
+  const message = rebuildMessage(Number(result.data.moved), Number(result.data.skipped ?? 0))
+  return { tone: 'success', message: saved ? `Conta atualizada. ${message}` : message }
+}
+
+/** Cartão ativo com os dois dias configurados (sem eles não há ciclo para recalcular). */
+export function canRebuildStatements(
+  account: Pick<AccountView, 'type' | 'isArchived' | 'closingDay' | 'dueDay'>,
+): boolean {
+  return (
+    account.type === 'CREDIT_CARD' &&
+    !account.isArchived &&
+    account.closingDay !== null &&
+    account.dueDay !== null
+  )
+}
+
+type CallApi = (method: string, url: string, body?: unknown) => Promise<ApiResult>
+
+export async function rebuildStatements(
+  call: CallApi,
+  accountId: string,
+  saved = false,
+): Promise<Feedback> {
+  const result = await call('POST', `/api/cards/${accountId}/statements/rebuild`)
+  return rebuildFeedback(result, saved)
+}
+
+/**
+ * Salva a edição de uma conta e, se os dias de fatura mudaram e o usuário quer aplicá-los às
+ * faturas em aberto, pede o recálculo. Falha no recálculo não desfaz a edição.
+ */
+export async function saveAccountEdit(
+  call: CallApi,
+  account: Pick<AccountView, 'id' | 'type' | 'closingDay' | 'dueDay'>,
+  form: AccountFormState,
+  applyDays: ApplyDays,
+): Promise<({ ok: true } & Feedback) | Extract<ApiResult, { ok: false }>> {
+  const saved = await call('PATCH', `/api/accounts/${account.id}`, buildPatchBody(form, account))
+  if (!saved.ok) return saved
+  if (applyDays !== 'open' || !billingDaysChanged(form, account)) {
+    return { ok: true, tone: 'success', message: 'Conta atualizada.' }
+  }
+  return { ok: true, ...(await rebuildStatements(call, account.id, true)) }
 }

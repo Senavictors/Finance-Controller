@@ -6,6 +6,7 @@ import type {
   LedgerRepository,
   LedgerTx,
   TransactionHandle,
+  TransactionOptions,
   TxnListFilter,
   TxnPage,
   TxnPatch,
@@ -41,6 +42,9 @@ function translateDuplicate(error: unknown): unknown {
 
 /** Tentativas por transação em caso de deadlock/serialização (1 retry). */
 const MAX_ATTEMPTS = 2
+
+/** Tempo máximo da transação interativa quando o chamador não pede outro. */
+const DEFAULT_TIMEOUT_MS = 15_000
 
 function toUserLocked(value: Prisma.JsonValue): UserLocked {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return {}
@@ -415,17 +419,23 @@ export class PrismaLedgerRepository extends PrismaLedgerReader implements Ledger
    *
    * ATENÇÃO: o retry refaz `fn` inteira; `fn` deve ser idempotente e sem efeitos externos.
    */
-  withTransaction<T>(fn: (tx: LedgerTx) => Promise<T>): Promise<T> {
+  withTransaction<T>(
+    fn: (tx: LedgerTx) => Promise<T>,
+    options: TransactionOptions = {},
+  ): Promise<T> {
     // Aninhar outra transação do ledger dentro de `fn` lança `LEDGER_NESTED_TRANSACTION`.
-    return runInLedgerTransactionScope(() => this.runWithRetry(fn))
+    return runInLedgerTransactionScope(() => this.runWithRetry(fn, options))
   }
 
-  private async runWithRetry<T>(fn: (tx: LedgerTx) => Promise<T>): Promise<T> {
+  private async runWithRetry<T>(
+    fn: (tx: LedgerTx) => Promise<T>,
+    { timeoutMs = DEFAULT_TIMEOUT_MS }: TransactionOptions,
+  ): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.client.$transaction((tx) => fn(new PrismaLedgerTx(tx)), {
           maxWait: 5_000,
-          timeout: 15_000,
+          timeout: timeoutMs,
         })
       } catch (error) {
         const translated = translateDuplicate(error)

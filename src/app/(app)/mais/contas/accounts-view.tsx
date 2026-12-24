@@ -10,6 +10,7 @@ import type { AccountTotals, AccountView } from '@/server/modules/accounts'
 
 import { AccountCard } from './account-card'
 import { AccountSheet } from './account-sheet'
+import { rebuildStatements } from './account-ui'
 import { callApi } from './api-client'
 import { ReconcileSheet } from './reconcile-sheet'
 
@@ -42,6 +43,17 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
   function openEdit(account: AccountView) {
     setEditing(account)
     setSheetOpen(true)
+  }
+
+  async function rebuild(account: AccountView) {
+    setBusyId(account.id)
+    try {
+      const { message, tone } = await rebuildStatements(callApi, account.id)
+      toast({ message, tone })
+      router.refresh()
+    } finally {
+      setBusyId(null)
+    }
   }
 
   async function toggleArchive(account: AccountView) {
@@ -128,6 +140,7 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
                   busy={busyId === account.id}
                   onEdit={openEdit}
                   onReconcile={setReconciling}
+                  onRebuild={rebuild}
                   onToggleArchive={toggleArchive}
                 />
               ))}
@@ -154,6 +167,7 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
                         busy={busyId === account.id}
                         onEdit={openEdit}
                         onReconcile={setReconciling}
+                        onRebuild={rebuild}
                         onToggleArchive={toggleArchive}
                       />
                     ))}
@@ -171,8 +185,8 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         account={editing}
-        onSaved={(message) => {
-          toast({ message, tone: 'success' })
+        onSaved={({ message, tone }) => {
+          toast({ message, tone })
           router.refresh()
         }}
       />

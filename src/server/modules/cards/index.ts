@@ -47,6 +47,10 @@ export type {
   RefundCardTransactionInput,
   RefundCardTransactionResult,
 } from './application/refund-card-transaction'
+export type {
+  RebuildCardStatementsInput,
+  RebuildCardStatementsResult,
+} from './application/rebuild-card-statements'
 export type { StatementSummary } from './application/shared'
 export type {
   CardSyncReport,

@@ -8,6 +8,7 @@ import {
   cycleFor,
   cycleForKey,
   draftStatement,
+  ensureStatementsInOrder,
   listAllTransactions,
   isPaidOut,
   liveTotals,
@@ -62,18 +63,17 @@ export async function refundCardTransaction(
     if (!existing && input.statementKey) {
       assertStatementKeyCreatable({ naturalKey, targetKey })
     }
-    const ensured = await deps.repo.ensureStatements(
-      ctx.userId,
-      [draftStatement(ctx, card, cycleForKey(card, targetKey), deps.uuid())],
-      uow.tx,
-    )
+    const ensured = await ensureStatementsInOrder(deps, uow, ctx, [
+      draftStatement(ctx, card, cycleForKey(card, targetKey), deps.uuid()),
+    ])
+    const creditStatementId = ensured.get(targetKey)!.id
     // locks (ordenados por id) antes do ledger: fatura do crédito e fatura do original (esta
     // serializa estornos simultâneos do mesmo original)
     const locked = await lockExistingStatements(deps, uow, ctx, [
-      ensured[0]!.id,
+      creditStatementId,
       original.statementId,
     ])
-    const statement = locked.get(ensured[0]!.id)!
+    const statement = locked.get(creditStatementId)!
 
     // lê depois do lock (estado commitado atual)
     const current = await uow.findTransaction(original.id)

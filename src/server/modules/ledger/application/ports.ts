@@ -177,9 +177,14 @@ export interface LedgerTx extends LedgerReader {
   sumByBucket(userId: string, accountId: string): Promise<Buckets>
 }
 
+export interface TransactionOptions {
+  /** Tempo máximo da transação interativa, em ms. Omitido: o padrão do repositório (15 s). */
+  timeoutMs?: number
+}
+
 export interface LedgerRepository extends LedgerReader {
   /** Executa `fn` em uma única transação de banco; qualquer erro desfaz tudo. */
-  withTransaction<T>(fn: (tx: LedgerTx) => Promise<T>): Promise<T>
+  withTransaction<T>(fn: (tx: LedgerTx) => Promise<T>, options?: TransactionOptions): Promise<T>
 }
 
 export interface LedgerMutationEvent {

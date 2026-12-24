@@ -2,6 +2,7 @@ import type { LedgerTxn, LedgerUnitOfWork, TxnStatus } from '@/server/modules/le
 import { CardsError } from '../domain/errors'
 import { BUSINESS_TIME_ZONE, calendarDayInZone, diffInDays } from '../domain/calendar'
 import { desiredCardTxnStatus } from '../domain/card-status'
+import { firstFreePeriodStart } from '../domain/period-start'
 import {
   getStatementCycle,
   getStatementCycleByKey,
@@ -104,6 +105,10 @@ export function draftStatement(
  * Cria as faturas ausentes (idempotente, sem travar), em ordem de `statementKey` (ordem global
  * entre use-cases: duas transações que criam as mesmas chaves nunca se cruzam). Devolve todas
  * as pedidas por `statementKey`.
+ *
+ * Fatura nova cujo `periodStart` já está ocupado por outra chave começa no primeiro dia livre
+ * (`firstFreePeriodStart`). Os inícios ocupados são consultados ANTES de inserir: no Postgres a
+ * violação de unicidade abortaria a transação. Todo use-case cria fatura por aqui.
  */
 export async function ensureStatementsInOrder(
   deps: CardsDeps,
@@ -115,8 +120,33 @@ export async function ensureStatementsInOrder(
   for (const draft of drafts)
     if (!byKey.has(draft.statementKey)) byKey.set(draft.statementKey, draft)
   const sorted = [...byKey.values()].sort((a, b) => (a.statementKey < b.statementKey ? -1 : 1))
-  const ensured = await deps.repo.ensureStatements(ctx.userId, sorted, uow.tx)
+  const free = await withFreePeriodStarts(deps, uow, ctx, sorted)
+  const ensured = await deps.repo.ensureStatements(ctx.userId, free, uow.tx)
   return new Map(ensured.map((row) => [row.statementKey, row]))
+}
+
+/** Ajusta o `periodStart` das faturas que ainda não existem (ver `firstFreePeriodStart`). */
+async function withFreePeriodStarts(
+  deps: CardsDeps,
+  uow: LedgerUnitOfWork,
+  ctx: CardsContext,
+  drafts: NewStatement[],
+): Promise<NewStatement[]> {
+  const cards = new Map<string, { keys: Set<string>; starts: Set<number> }>()
+  for (const accountId of new Set(drafts.map((draft) => draft.accountId))) {
+    const rows = await deps.repo.listStatements(ctx.userId, accountId, uow.tx)
+    cards.set(accountId, {
+      keys: new Set(rows.map((row) => row.statementKey)),
+      starts: new Set(rows.map((row) => row.periodStart.getTime())),
+    })
+  }
+  return drafts.map((draft) => {
+    const { keys, starts } = cards.get(draft.accountId)!
+    if (keys.has(draft.statementKey)) return draft
+    const periodStart = firstFreePeriodStart(draft.periodStart, starts)
+    starts.add(periodStart.getTime())
+    return { ...draft, periodStart }
+  })
 }
 
 /**

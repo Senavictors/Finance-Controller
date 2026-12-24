@@ -99,8 +99,14 @@ Rotas em `src/app/**` ainda podem usar `ledger/http/*` e `ledger/infra/ledger-se
 ### Unit of work: `ledger.runInTransaction(ctx, fn)`
 
 ```ts
-runInTransaction<T>(ctx: { userId: string }, fn: (uow: LedgerUnitOfWork) => Promise<T>): Promise<T>
+runInTransaction<T>(
+  ctx: { userId: string },
+  fn: (uow: LedgerUnitOfWork) => Promise<T>,
+  options?: { timeoutMs?: number },
+): Promise<T>
 ```
+
+A transação interativa do Prisma expira em **15 s** por padrão. `options.timeoutMs` alonga só a transação daquela chamada; é para operação em massa que precisa ser atômica (hoje, apenas o recálculo de faturas dos cartões, com 120 s). Operação idempotente deve preferir lotes, cada um na sua transação (como o `syncCardStatuses`). O repositório em memória ignora a opção.
 
 `fn` roda numa única transação de banco. `uow` expõe as operações do ledger (todas com o lock por linha e a ordem global `transactions` ordenado → `account_balances` por `accountId`) e `uow.tx`, o **handle opaco** da transação, para o repositório do outro módulo escrever as tabelas dele na mesma transação. Se `fn` lançar, desfaz tudo (ledger e módulo consumidor).
 

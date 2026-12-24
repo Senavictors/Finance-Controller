@@ -48,6 +48,12 @@ export interface StatementTotalsUpdate {
   status: StatementStatus
 }
 
+/** Datas do ciclo de uma fatura (o que o recálculo reescreve; a `statementKey` não muda). */
+export type StatementCycleUpdate = Pick<
+  StatementRow,
+  'periodStart' | 'periodEnd' | 'closingDate' | 'dueDate'
+>
+
 export interface PurchaseRow {
   id: string
   userId: string
@@ -131,6 +137,19 @@ export interface CardsRepository {
     update: StatementTotalsUpdate,
     tx?: TransactionHandle,
   ): Promise<StatementRow>
+  /** Regrava as datas do ciclo. `(accountId, periodStart)` é único. */
+  updateStatementCycle(
+    userId: string,
+    id: string,
+    cycle: StatementCycleUpdate,
+    tx?: TransactionHandle,
+  ): Promise<StatementRow>
+  /**
+   * Apaga, das faturas pedidas, só as que não têm nenhum lançamento ligado (os demais ids são
+   * ignorados: o repositório nunca desvincula lançamento, isso é do ledger). Devolve quantas
+   * apagou.
+   */
+  deleteStatements(userId: string, ids: string[], tx?: TransactionHandle): Promise<number>
 
   // ---- compras e parcelas -------------------------------------------------------------
   insertPurchase(row: PurchaseRow, tx?: TransactionHandle): Promise<void>

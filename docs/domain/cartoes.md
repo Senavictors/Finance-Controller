@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/cards/ (task FC2-F1-03); decisões em ADR-008, ADR-019, ADR-004, ADR-002, ADR-025
-ultima-revisao: FC2-F1-03 2026-10-07
+ultima-revisao: 2026-12-24
 ---
 
 # Cartões: faturas, parcelas, pagamento, mover e estorno
@@ -44,7 +44,7 @@ Tudo em dia de calendário ao meio-dia UTC (ADR-002); nenhuma função do domín
 | fatura já fechada (hoje > `closingDate`)   | `CLEARED` |
 | pagamento de fatura com data futura / hoje | `PLANNED` / `CLEARED` |
 
-`syncCardStatuses` promove `PLANNED -> PENDING -> CLEARED` por data, é idempotente (segunda chamada sem mudanças), nunca rebaixa nem toca em `RECONCILED`, e recalcula os totais em lote (uma passada por cartão). Também vincula lançamentos sem fatura (`setTransactionLinks` com `actor: 'SYSTEM'`; `userLocked.statement` vence). `listStatements` o chama de forma preguiçosa; o cron diário é da F3-01.
+`syncCardStatuses` promove `PLANNED -> PENDING -> CLEARED` por data, é idempotente (segunda chamada sem mudanças), nunca rebaixa nem toca em `RECONCILED`, e recalcula os totais em lote (uma passada por cartão). O vínculo e a promoção rodam em lotes de 100 lançamentos (`SYNC_BATCH_SIZE`), cada um na sua transação, que trava as faturas do cartão antes de escrever; o recálculo dos totais vem no fim. Assim o sync não é atômico: uma falha no meio mantém o que já foi feito (o cache das faturas fica atrasado) e a próxima execução continua. Também vincula lançamentos sem fatura (`setTransactionLinks` com `actor: 'SYSTEM'`; `userLocked.statement` vence). `listStatements` o chama de forma preguiçosa; o cron diário é da F3-01.
 
 O uso do limite do cartão (`usage.used` do ledger) inclui as parcelas futuras, como no banco; passar do `creditLimit` devolve `limitWarning: 'LIMIT_EXCEEDED'` e **não bloqueia**.
 
@@ -69,6 +69,24 @@ Status (`getStatementStatus`, com `now` injetado): `OPEN` antes de fechar; `CLOS
 - **Apagar compra** (`deleteCardPurchase`): remove compra, parcelas e lançamentos (via ledger, revertendo o saldo); parcela em fatura quitada => `PURCHASE_HAS_PAID_INSTALLMENTS` (nada muda); estorno registrado => `PURCHASE_HAS_REFUNDS`.
 - **Leituras**: `listStatements`, `getStatementDetail` (itens, `totals`, conta sugerida para pagar), `getCardSummary` (limite, usado, disponível, fatura atual, próxima, parcelas ativas).
 
+## Início de ciclo ocupado
+
+`(conta, periodStart)` é único no banco. Depois de uma troca de dias (sem recálculo, ou com fatura congelada), o ciclo de uma fatura nova pode começar no mesmo dia que o de outra já gravada: mesmo fechamento com o vencimento passando para outro mês, ou fechamentos diferentes que caem no mesmo dia em meses curtos. Nesse caso o `periodStart` da fatura nova avança um dia até ficar livre (`firstFreePeriodStart`, `domain/period-start.ts`); fechamento, vencimento e `statementKey` não mudam. A regra vale para todos os use-cases (`ensureStatementsInOrder`), que consultam os inícios ocupados antes de inserir, e para o recálculo.
+
+## Recalcular faturas
+
+`rebuildCardStatements(ctx, { accountId })` (FC2-F1-11) reaplica o ciclo **atual** do cartão às faturas sem pagamento, depois que os dias de fechamento ou vencimento mudam. É uma ação explícita: o `syncCardStatuses` continua sem reatribuir lançamento. Tudo numa única transação do ledger, com timeout de 120 s (`REBUILD_TIMEOUT_MS`).
+
+- **Congelada**: fatura com pagamento (`paid > 0` nos totais ao vivo). Não muda de datas nem ganha ou perde lançamentos.
+- **Lançamentos candidatos**: `EXPENSE | FEE | INTEREST | INCOME` (com ou sem fatura) e `ADJUSTMENT` já vinculado, sem `userLocked.statement`, fora de fatura congelada. Cada um vai para a fatura do ciclo da própria data (`setTransactionLinks` com `actor: 'SYSTEM'`, que troca o vínculo existente). Se o destino é uma fatura congelada, o lançamento fica onde está (`skipped`).
+- Um estorno registrado com `statementKey` escolhida pelo usuário não grava `userLocked`, então volta para o ciclo da data dele.
+- **Datas**: cada fatura não congelada recebe o ciclo da sua `statementKey` com os dias atuais. Como `(conta, periodStart)` é único, as faturas passam por um início provisório antes do definitivo. Se uma fatura congelada já ocupa o início calculado, a aberta começa no primeiro dia livre seguinte.
+- **Faturas vazias** não congeladas são apagadas (só se nenhum lançamento aponta para elas; se o número apagado não for o esperado, tudo é desfeito com `CONCURRENT_UPDATE`).
+- Cache e status são recalculados; valor, data e saldo não mudam. Rodar de novo devolve `moved = 0`.
+- Devolve `{ moved, skipped, statementsUpdated, statementsRemoved, statements }`.
+
+Na tela `Mais > Contas`, ao mudar um dos dias de um cartão aparece "Aplicar os novos dias": "Faturas em aberto" (padrão) chama a rota depois do `PATCH`; "Só as próximas" não recalcula. O cartão ativo com os dois dias tem também a ação "Recalcular faturas" (confirmação em 2 passos), para repetir depois de uma falha. A mensagem informa quantos lançamentos mudaram e, se houver, quantos ficaram na fatura já paga.
+
 ## Ordem de locks (concorrência)
 
 Compra de parcelas (antecipar/apagar) -> faturas (`SELECT ... FOR UPDATE` ordenado por id; criação em ordem de `statementKey`) -> ledger (contas por id, ver `ledger.md`). Todo use-case trava a(s) fatura(s) **antes** de chamar o ledger; a transação é a do `ledger.runInTransaction` e o `PrismaCardsRepository` escreve nela por `prismaClientOf(uow.tx)`. Nenhum `prisma.transaction.*` direto em `cards` (guard `ledger-boundaries`).
@@ -83,6 +101,7 @@ Validação (400): `INVALID_AMOUNT`, `INVALID_DATE`, `INVALID_BILLING_DAY`, `INV
 | -------------------------------------------- | ------------------------------ |
 | `POST /api/cards/[accountId]/purchases`      | `createCardPurchase`           |
 | `GET /api/cards/[accountId]/statements`      | `listStatements`               |
+| `POST /api/cards/[accountId]/statements/rebuild` | `rebuildCardStatements`    |
 | `GET /api/cards/[accountId]/summary`         | `getCardSummary`               |
 | `GET /api/statements/[id]`                   | `getStatementDetail`           |
 | `POST /api/statements/[id]/payments`         | `payStatement`                 |

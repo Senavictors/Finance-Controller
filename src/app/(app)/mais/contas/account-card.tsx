@@ -1,16 +1,19 @@
 'use client'
 
+import { useState } from 'react'
+
 import { AmountText, Button, ListRow, ProgressBar } from '@/components/fc'
 import { BrandIcon } from '@/lib/brands'
 import type { AccountView } from '@/server/modules/accounts'
 
-import { summarizeUsage, typeLabel } from './account-ui'
+import { canRebuildStatements, summarizeUsage, typeLabel } from './account-ui'
 
 export type AccountCardProps = {
   account: AccountView
   busy?: boolean
   onEdit: (account: AccountView) => void
   onReconcile: (account: AccountView) => void
+  onRebuild: (account: AccountView) => void
   onToggleArchive: (account: AccountView) => void
 }
 
@@ -24,8 +27,10 @@ export function AccountCard({
   busy,
   onEdit,
   onReconcile,
+  onRebuild,
   onToggleArchive,
 }: AccountCardProps) {
+  const [confirmRebuild, setConfirmRebuild] = useState(false)
   const usage = summarizeUsage(account)
   const { pending, planned, current } = account.balance
   const hasSecondary = pending !== 0 || planned !== 0
@@ -92,10 +97,34 @@ export function AccountCard({
         <Button variant="ghost" disabled={busy} onClick={() => onEdit(account)}>
           Editar
         </Button>
+        {canRebuildStatements(account) ? (
+          <>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setConfirmRebuild(!confirmRebuild)
+                if (confirmRebuild) onRebuild(account)
+              }}
+            >
+              {confirmRebuild ? 'Confirmar recálculo' : 'Recalcular faturas'}
+            </Button>
+            {confirmRebuild ? (
+              <Button variant="ghost" disabled={busy} onClick={() => setConfirmRebuild(false)}>
+                Cancelar
+              </Button>
+            ) : null}
+          </>
+        ) : null}
         <Button variant="ghost" disabled={busy} onClick={() => onToggleArchive(account)}>
           {account.isArchived ? 'Desarquivar' : 'Arquivar'}
         </Button>
       </div>
+      {confirmRebuild ? (
+        <p role="status" className="fc-text-sub text-fc-text-2 pt-1">
+          As faturas sem pagamento passam a usar os dias atuais do cartão.
+        </p>
+      ) : null}
     </li>
   )
 }

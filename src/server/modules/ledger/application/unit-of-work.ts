@@ -21,6 +21,7 @@ import type {
   LedgerRepository,
   LedgerTx,
   TransactionHandle,
+  TransactionOptions,
   TxnPage,
 } from './ports'
 import {
@@ -198,13 +199,17 @@ export function createUnitOfWork(
  * externos (nada de HTTP, e-mail, Telegram, escrita fora do `uow.tx`) e deve gerar ids (uuid/
  * cuid) ANTES de abrir a transação (ou de forma determinística), para que a segunda tentativa
  * reproduza as mesmas chaves. `afterLedgerMutation` dispara uma vez, depois do commit.
+ *
+ * `options.timeoutMs` alonga o tempo máximo só desta transação (padrão 15 s); use apenas em
+ * operação em massa que precise ser atômica.
  */
 export async function runInTransaction<T>(
   deps: LedgerDeps,
   ctx: LedgerContext,
   fn: (uow: LedgerUnitOfWork) => Promise<T>,
+  options?: TransactionOptions,
 ): Promise<T> {
-  return runInTransactionWithTx(deps, ctx, fn)
+  return runInTransactionWithTx(deps, ctx, fn, options)
 }
 
 /**
@@ -216,6 +221,7 @@ export async function runInTransactionWithTx<T>(
   deps: LedgerDeps,
   ctx: LedgerContext,
   fn: (uow: LedgerUnitOfWork, tx: LedgerTx) => Promise<T>,
+  options?: TransactionOptions,
 ): Promise<T> {
   let events: LedgerMutationEvent[] = []
   const result = await deps.repo.withTransaction(async (tx) => {
@@ -226,7 +232,7 @@ export async function runInTransactionWithTx<T>(
     } finally {
       uow.close()
     }
-  })
+  }, options)
 
   if (deps.afterLedgerMutation) {
     for (const event of events) {
