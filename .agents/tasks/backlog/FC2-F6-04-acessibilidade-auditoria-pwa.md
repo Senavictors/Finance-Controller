@@ -192,5 +192,14 @@ Comandos e resultados (2026-12-24, commit 2e8217b).
 | CA-12 | Não atendido | `auditoria-f6.md` inexistente |
 | CA-13 | Parcial | lint e testes ok; build não executado |
 
+### Reverificação (2026-12-24, commit b579d1c)
+- Navegador headless sobre o build local; 66 capturas fora do repositório. Nenhum código alterado.
+- `npm run lint` sem erros; `npm test`: 243 arquivos passaram, 11 pulados; 3371 testes passaram, 104 pulados. `next build` não executado.
+- Veto da FC2-F6-01 retirado. Esta task continua **vetada**: CA-01, 02, 04, 08, 09, 10 e 12 seguem sem evidência nova.
+- CA-07: nas rotas em 390x844 resta só 1 link em frase (isento); dentro de sheets há 2 controles pequenos (caixa de seleção e um botão).
+- CA-05: toast de 10 s no diff; pausa por foco não verificada no navegador.
+- Pendência alta: limite usado do cartão segue zerado com faturas em aberto (ver `docs/ui/auditoria-visual.md`, seção Reverificação).
+- Pendência média: mudança feita só em chips é descartada sem confirmação.
+
 ## Handoff
 Link para o handoff ativo, quando aplicável.

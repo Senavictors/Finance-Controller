@@ -1,6 +1,6 @@
 ---
 estado: vigente
-fonte: auditoria em Chrome headless sobre build de produção local (commit 2e8217b); FC2-F6-04
+fonte: auditoria em Chrome headless sobre build de produção local (commit 2e8217b); FC2-F6-04; reverificação no commit b579d1c
 ultima-revisao: 2026-12-24
 ---
 
@@ -51,3 +51,32 @@ Método: 430x932 (DSF 3, toque) e 1440x900, página inteira, mais medições em 
 ## Não verificado
 
 Notch e safe areas em aparelho real, VoiceOver, instalação no iPhone, Lighthouse, zoom a 200%, contraste sobre a aura nos três estados, estados de erro e rolagem por toque dentro de sheet longo.
+
+## Reverificação
+
+Commit b579d1c, mesmo ambiente local (430x932 toque e 1440x900, medições em 390x844). Veto da FC2-F6-01: **retirado**. Conclusão da FC2-F6-04: segue **vetada**. Publicação: **não publicar** até o item 3 ser resolvido.
+
+| Item | Situação | Observado |
+|---|---|---|
+| 1. Sheet com formulário preenchido | Resolvido para campos | Com texto ou número digitado, arrasto, Esc, scrim e X pedem confirmação; sem alteração fecham; arrasto pelo corpo não fecha; sem falso positivo em 10 sheets |
+| 2. Contraste terciário e navegação | Resolvido | Terciário a partir de 4,94:1; rótulos da navegação a partir de 5,06:1 |
+| 3. Limite usado do cartão | Não resolvido | Usado continua zerado com faturas em aberto, em Cartões e em Contas |
+| 4. Juros nos relatórios | Resolvido | A seção lista os encargos do período por tipo e por mês |
+| 5. Privacidade | Resolvido | Nenhum valor com ou sem prefixo de moeda no texto visível das 10 rotas; datas e parcelas preservadas |
+| 6. Pagar fatura, Planejar sem flex, cores | Resolvido | Sheet abre sem erro; barras mostram a parte de cada categoria; cores iguais entre Hoje, Análise e Relatórios |
+| 7. Alvos e rolagem horizontal | Em parte | Sem rolagem horizontal; nas rotas resta só o link em frase; em sheets há caixa de seleção de 20 px e um botão de 38x16 |
+| 8. Desktop 1440 | Resolvido | Trilho lateral sem cobrir conteúdo; colunas aceitáveis |
+| 9. Regressões | Resolvido | Nenhum erro de console, hidratação ou HTTP |
+
+### O que falta
+
+| Prioridade | Tela | Componente provável | Correção |
+|---|---|---|---|
+| Alta | Cartões e Contas | `cards/domain/card-usage.ts` e saldo exibido em Contas | Ajustes positivos sem fatura (origem importação) anulam as faturas em aberto; decidir a regra com o dono (quitaram a dívida ou não) e alinhar usado, faturas em aberto e projeção, com teste |
+| Média | Sheets com chips ou segmentado (recorrência, meta, linha, conta, conferir saldo, pagamento) | `fc/sheet.tsx` e formulários | Alterar só um chip e fechar descarta sem confirmação; passar `dirty` ou `data-dirty` |
+| Baixa | Captura | `capture-sheet.tsx` | "Descartar" mantém o rascunho, que reaparece; limpar o rascunho ou trocar o texto |
+| Baixa | Sheets | recorrência e edição de conta | Ampliar a caixa de seleção e o botão pequeno |
+| Baixa | Contas, mobile | `mais/contas/account-card.tsx` | Ações em grade deixam um botão sozinho e muito vão vertical |
+| Baixa | Contas e Importar | iniciais do avatar | 4,48:1, mínimo 4,5:1 |
+
+Não verificado nesta rodada: aparelho real, VoiceOver, instalação, Lighthouse, zoom a 200%, contraste sobre a aura, reordenar metas e seletor de categoria da Inbox.
