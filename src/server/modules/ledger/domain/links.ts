@@ -12,6 +12,16 @@ export const STATEMENT_KEY_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/
 /** Limite de tamanho das chaves de texto (ids, `occurrenceKey`, `importHash`). */
 export const MAX_LINK_LENGTH = 200
 
+/** Chaves de pedido (captura e conector): idempotência de quem criou o lançamento. */
+export const isRequestKey = (key: string | null): key is string =>
+  key !== null && (key.startsWith('capture:') || key.startsWith('mcp:'))
+
+/**
+ * Quando um previsto absorve um lançamento com chave de pedido, a chave (única por linha) já é a
+ * da ocorrência: o pedido fica registrado no `importHash` do sobrevivente (FC2-F4-04).
+ */
+export const requestAlias = (key: string): string => `alias:${key}`
+
 export const EMPTY_LINKS: Readonly<TxnLinks> = Object.freeze({
   refundOfId: null,
   seriesId: null,

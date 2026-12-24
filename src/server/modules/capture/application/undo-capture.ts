@@ -4,11 +4,11 @@
  * (`userLocked`); fatura paga é recusada pelo módulo de cartões. A conferência e a exclusão são
  * transações separadas.
  */
-import type { LedgerTxn } from '@/server/modules/ledger'
+import { requestAlias, type LedgerTxn } from '@/server/modules/ledger'
 import { CaptureError } from '../domain/errors'
 import { transferLegs } from './create-from-draft'
 import type { CaptureDeps } from './ports'
-import { findCaptured, logFailure } from './shared'
+import { captureKey, findCaptured, logFailure } from './shared'
 
 export const UNDO_WINDOW_MS = 10 * 60 * 1000
 
@@ -33,6 +33,9 @@ export async function undoCapture(
   }
 
   const ctx = { userId }
+  if (first.importHash === requestAlias(captureKey(undoToken))) {
+    return undoAbsorbed(deps, userId, first)
+  }
   const purchase = first.transferId
     ? null
     : await deps.purchases.findByTransaction(userId, first.id)
@@ -66,4 +69,40 @@ export async function undoCapture(
     }
   }
   return { transactionIds: deletedIds }
+}
+
+/**
+ * A captura confirmou um previsto: apaga o efetivado e devolve o previsto na mesma transação,
+ * com a mesma chave de ocorrência. Valor, data (a da chave) e descrição saem do confirmado.
+ */
+async function undoAbsorbed(
+  deps: CaptureDeps,
+  userId: string,
+  txn: LedgerTxn,
+): Promise<UndoCaptureResult> {
+  if (txn.status === 'RECONCILED' || txn.transferId !== null) {
+    throw new CaptureError(
+      'CAPTURE_UNDO_NOT_ALLOWED',
+      'O lançamento confirmou um previsto e não pode ser desfeito por aqui.',
+    )
+  }
+  const planned = /\d{4}-\d{2}-\d{2}$/.exec(txn.occurrenceKey ?? '')?.[0]
+  await deps.ledger.runInTransaction({ userId }, async (uow) => {
+    await uow.deleteTransaction(txn.id)
+    await uow.createTransaction({
+      accountId: txn.accountId,
+      kind: txn.kind,
+      amount: Math.abs(txn.amount),
+      date: planned ? new Date(`${planned}T12:00:00.000Z`) : txn.date,
+      description: txn.description,
+      categoryId: txn.categoryId,
+      merchantId: txn.merchantId,
+      status: 'PLANNED',
+      source: 'RECURRING',
+      review: 'REVIEWED',
+      seriesId: txn.seriesId,
+      occurrenceKey: txn.occurrenceKey,
+    })
+  })
+  return { transactionIds: [txn.id] }
 }

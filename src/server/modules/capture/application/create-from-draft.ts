@@ -9,7 +9,7 @@
  */
 import { REFUND_TAG } from '@/server/modules/reports'
 import { isLedgerError, type LedgerTxn, type TxnStatus } from '@/server/modules/ledger'
-import { runAfterCreate } from './after-create-hooks'
+import { matchPlannedHook, runAfterCreate, type AfterCreateHook } from './after-create-hooks'
 import type { CaptureAccount, CaptureDeps, CaptureInput, CaptureResult } from './ports'
 import {
   captureKey,
@@ -48,10 +48,12 @@ export async function createFromDraft(
     throw error
   }
 
+  const extra: AfterCreateHook[] = deps.matchPlanned ? [matchPlannedHook(deps.matchPlanned)] : []
+  if (merchantId) extra.push(() => deps.merchants.refresh(userId, merchantId))
   await runAfterCreate(
     result,
     { userId, kind: input.kind, merchantId, transactionIds: result.transactionIds },
-    merchantId ? [() => deps.merchants.refresh(userId, merchantId)] : [],
+    extra,
   )
   return result
 }

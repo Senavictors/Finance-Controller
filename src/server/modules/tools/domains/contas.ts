@@ -14,6 +14,7 @@ import {
   type UpdateAccountInput,
   type UpdateAccountResult,
 } from '@/server/modules/accounts'
+import type { MatchIncomingResult } from '@/server/modules/recurring'
 import { CategoryError, type CategoryNode, type CategoryRecord } from '@/server/modules/categories'
 import {
   LedgerError,
@@ -64,7 +65,7 @@ export interface ContasDeps {
     userId: string,
     input: CreateTransactionInput,
     clientRequestId?: string,
-  ): Promise<{ transaction: LedgerTxn; duplicate: boolean }>
+  ): Promise<{ transaction: LedgerTxn; duplicate: boolean; match?: MatchIncomingResult }>
   createTransfer(
     userId: string,
     input: CreateTransferInput,
@@ -356,7 +357,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'criar_lancamento',
     title: 'Criar lançamento avulso',
     description:
-      'Grava um gasto (expense) ou uma entrada (income) em conta que não é cartão de crédito. Compras no cartão usam criar_compra_no_cartao; dinheiro entre contas próprias usa criar_transferencia. Com data futura, informe status PLANNED, senão o valor já entra no saldo atual. Se o lançamento corresponde a um previsto de recorrência ou de renda, não crie outro: use confirmar_previsto ou confirmar_renda.',
+      'Grava um gasto (expense) ou uma entrada (income) em conta que não é cartão de crédito. Compras no cartão usam criar_compra_no_cartao; dinheiro entre contas próprias usa criar_transferencia. Com data futura, informe status PLANNED, senão o valor já entra no saldo atual. Um previsto correspondente é confirmado em vez de duplicado; em caso ambíguo a resposta traz previstosPossiveis e você decide com casar_lancamento_com_previsto.',
     write: true,
     schema: z.object({
       date: dateString,
@@ -375,7 +376,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       const categoryId = args.category
         ? (await findCategory(deps, ctx.userId, args.category)).id
         : null
-      const { transaction, duplicate } = await deps.createTransaction(
+      const { transaction, duplicate, match } = await deps.createTransaction(
         ctx.userId,
         {
           accountId: account.id,
@@ -396,6 +397,17 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
         conta: account.name,
         situacao: transaction.status,
         jaExistia: duplicate,
+        ...(match?.applied ? { confirmouPrevisto: true } : {}),
+        ...(match?.status === 'AMBIGUOUS'
+          ? {
+              previstosPossiveis: match.candidates.map((c) => ({
+                id: c.id,
+                nome: c.name,
+                data: c.date,
+                valor: reais(c.amount),
+              })),
+            }
+          : {}),
       }
     },
   }),

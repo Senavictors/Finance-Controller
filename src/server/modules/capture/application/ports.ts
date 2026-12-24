@@ -2,6 +2,7 @@
  * Portas e contratos da captura (FC2-F2-03). Implementações Prisma em `infra/`; testes usam
  * ledger e cartões em memória. Toda leitura filtra por `userId`.
  */
+import type { MatchIncomingResult } from '@/server/modules/recurring'
 import type { CardsService } from '@/server/modules/cards'
 import type { LedgerService } from '@/server/modules/ledger'
 import type { CycleSettings } from '../domain/cycle'
@@ -52,6 +53,11 @@ export interface CaptureResult {
   status: 'CLEARED' | 'PLANNED'
   undoToken: string
   duplicate: boolean
+  /** Presente quando há previsto correspondente: confirmado, ou candidatos para o dono. */
+  match?: {
+    confirmedPlanned: boolean
+    candidates: Array<{ id: string; name: string; date: string; amount: number }>
+  }
 }
 
 export interface CaptureAccount {
@@ -111,10 +117,13 @@ export interface CaptureMerchantsPort {
 }
 
 export interface CaptureDeps {
+  /** Matching com previstos (ADR-020); ausente desliga. */
+  matchPlanned?: (userId: string, transactionId: string) => Promise<MatchIncomingResult>
   ledger: Pick<
     LedgerService,
     | 'createTransaction'
     | 'createTransfer'
+    | 'runInTransaction'
     | 'deleteTransaction'
     | 'getTransaction'
     | 'listTransactions'

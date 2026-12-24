@@ -12,7 +12,7 @@ import {
   type ParseResult,
   type PdfImportKind,
 } from '../domain/file/types'
-import { importEntries } from './import-entries'
+import { importEntries, type PendingMatch } from './import-entries'
 import type { FileImportDeps, ImportContext } from './ports'
 
 /** Rótulo genérico do lote no histórico; nunca o nome do arquivo enviado. */
@@ -68,6 +68,8 @@ export interface ImportFileResult {
   }
   period: { from: string; to: string } | null
   warnings: ImportWarning[]
+  matchedPlanned: number
+  pendingMatches: PendingMatch[]
   statement: {
     dueDate: string | null
     closingDate: string | null
@@ -209,6 +211,8 @@ export async function importFile(
       uncategorized: 0,
     },
     period: null,
+    matchedPlanned: 0,
+    pendingMatches: [],
     warnings: capWarnings([...parsed.warnings, ...signWarnings, ...converted.warnings]),
     statement: parsed.statement
       ? {
@@ -233,5 +237,7 @@ export async function importFile(
   result.counts.error += imported.issues.length
   result.counts.uncategorized = imported.uncategorized
   result.period = imported.period
+  result.matchedPlanned = imported.matchedPlanned
+  result.pendingMatches = imported.pendingMatches
   return result
 }

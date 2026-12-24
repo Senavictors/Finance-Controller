@@ -1,14 +1,14 @@
 ---
 id: FC2-F4-04
 title: Matching importado × previsto/manual + transferência entre contas
-status: backlog
+status: completed
 type: feature
 phase: F4
 wave: 2
 owner: dominio-financeiro
 depends_on: [FC2-F3-01, FC2-F4-01]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [imports, recurring, ledger, cards]
 related_use_cases: []
 related_adrs: [ADR-020, ADR-023, ADR-024, ADR-004, ADR-019]
@@ -165,11 +165,18 @@ Todas as consultas por `userId`; ambas as pontas do par devem pertencer ao mesmo
 
 ## Registro de execução
 ### Alterações realizadas
+Entrega mínima definida pelo orquestrador: matching ligado na importação, captura e conector; detecção e conversão de transferências e pagamentos de fatura; quatro tools (ainda não ligadas em registry/service).
 ### Arquivos principais
+src/server/modules/matching/, src/server/modules/tools/domains/conciliacao*.ts, recurring/application/{apply-match,match-incoming-transaction}.ts, capture/, imports/.
 ### Decisões
+Chave de pedido preservada como alias em importHash. Conversão substitui os originais pelo par (mesma transação). Matching roda após a gravação, sem migration.
 ### Divergências
+Difere do plano original: sem enum de marcadores, sem fusão com lançamento manual, sem casamento de parcela importada, sem undo de lote, sem colunas novas, sem rotas HTTP; módulo próprio matching em vez de imports/.
 ### Pendências
+Ligar CONCILIACAO_TOOLS em registry.ts e service.ts; CA-03, CA-04, CA-08 a CA-10 não atendidos; previsto autoConfirm seguido de importação ainda duplica; matching não roda em criar_transferencia; sem teste contra Postgres.
 
 ## Validação
+2026-12-24: tsc, eslint src/server, vitest (src/server) e guard:data sem falhas; sem next build; sem parecer do qa-revisor.
 
 ## Handoff
+Ver docs/domain/matching-e-transferencias.md.

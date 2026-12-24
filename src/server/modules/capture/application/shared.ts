@@ -1,3 +1,4 @@
+import { requestAlias } from '@/server/modules/ledger'
 import { getStatementCycle, getStatementCycleByKey, isCardsError } from '@/server/modules/cards'
 import { LedgerError, type LedgerTxn } from '@/server/modules/ledger'
 import { todayInBusinessZone } from '@/lib/period'
@@ -28,7 +29,12 @@ export async function findCaptured(
     { userId },
     { occurrenceKeyPrefix: key, limit: 1 },
   )
-  return page.items.find((txn) => txn.occurrenceKey === key) ?? null
+  const found = page.items.find((txn) => txn.occurrenceKey === key)
+  if (found) return found
+  // Absorvido por um previsto (matching): o pedido ficou no `importHash` do sobrevivente.
+  const alias = requestAlias(key)
+  const absorbed = await deps.ledger.listTransactions({ userId }, { importHash: alias, limit: 1 })
+  return absorbed.items.find((txn) => txn.importHash === alias) ?? null
 }
 
 async function loadAccount(

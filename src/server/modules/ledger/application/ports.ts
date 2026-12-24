@@ -60,6 +60,8 @@ export interface TxnListFilter {
    * `(userId, occurrenceKey)`.
    */
   occurrenceKeyPrefix?: string
+  /** `importHash` exato (único por usuário). */
+  importHash?: string
   /** Busca textual (descrição), sem diferenciar maiúsculas. */
   q?: string
   /** Lançamentos de uma fatura. */

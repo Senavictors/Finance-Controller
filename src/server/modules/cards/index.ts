@@ -98,3 +98,6 @@ export {
   type PaymentCandidate,
 } from './domain/payment'
 export { BUSINESS_TIME_ZONE, calendarDayInZone } from './domain/calendar'
+
+// ---- use-case componível (conciliação FC2-F4-04) -----------------------------------------
+export { payStatement } from './application/pay-statement'

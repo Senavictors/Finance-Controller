@@ -1,4 +1,5 @@
 import type { LedgerService } from '@/server/modules/ledger'
+import type { MatchIncomingResult } from '@/server/modules/recurring'
 
 import type { ImportFileKind, ParseResult, PdfImportKind } from '../domain/file/types'
 
@@ -141,6 +142,8 @@ export interface ImportDeps {
   accounts: ImportAccountsPort
   categories: ImportCategoriesPort
   batches: ImportBatchRepository
+  /** Matching com previstos (ADR-020); ausente desliga. */
+  matchPlanned?: (userId: string, transactionId: string) => Promise<MatchIncomingResult>
 }
 
 /** Dependências da importação de arquivo: as do lote normalizado mais a leitura de PDF. */

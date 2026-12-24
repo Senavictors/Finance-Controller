@@ -6,7 +6,10 @@ import {
   createPrismaCategoryRepository,
   updateCategory,
 } from '@/server/modules/categories'
+import { requestAlias, type LedgerTxn } from '@/server/modules/ledger'
 import { getLedgerService, getReconciliationService } from '@/server/modules/ledger/service'
+import { matchIncomingTransaction } from '@/server/modules/recurring'
+import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
 
 import type { ContasDeps } from './contas'
 
@@ -36,18 +39,36 @@ export function getContasDeps(): ContasDeps {
     updateCategory: (userId, id, patch) => updateCategory(userId, id, patch, { categories }),
 
     async createTransaction(userId, input, clientRequestId) {
+      // Depois de gravar: o previsto correspondente é confirmado em vez de duplicar.
+      const matched = async (transaction: LedgerTxn) => {
+        try {
+          const match = await matchIncomingTransaction(userId, transaction.id, getRecurringDeps())
+          if (match.transactionId === transaction.id) return { transaction, match }
+          return {
+            transaction: await ledger.getTransaction({ userId }, match.transactionId),
+            match,
+          }
+        } catch (error) {
+          console.error('[tools] matching de previsto falhou', (error as Error).name)
+          return { transaction }
+        }
+      }
       if (!clientRequestId) {
         const { transaction } = await ledger.createTransaction({ userId }, input)
-        return { transaction, duplicate: false }
+        return { ...(await matched(transaction)), duplicate: false }
       }
       const key = requestKey(clientRequestId)
-      return ledger.runInTransaction({ userId }, async (uow) => {
+      const saved = await ledger.runInTransaction({ userId }, async (uow) => {
         await uow.lockOccurrenceKeys([key])
         const existing = await uow.findTransactionByOccurrenceKey(key)
         if (existing) return { transaction: existing, duplicate: true }
+        const alias = requestAlias(key)
+        const absorbed = await uow.listTransactions({ importHash: alias, limit: 1 })
+        if (absorbed.items[0]) return { transaction: absorbed.items[0], duplicate: true }
         const { transaction } = await uow.createTransaction({ ...input, occurrenceKey: key })
         return { transaction, duplicate: false }
       })
+      return saved.duplicate ? saved : { ...(await matched(saved.transaction)), duplicate: false }
     },
 
     async createTransfer(userId, input, clientRequestId) {
