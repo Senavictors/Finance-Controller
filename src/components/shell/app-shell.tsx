@@ -1,9 +1,9 @@
 import * as React from 'react'
 
+import { CaptureSheet } from '@/components/capture/capture-sheet'
 import { Toaster } from '@/components/fc'
 
 import { CaptureProvider } from './capture-provider'
-import { CaptureSheetStub } from './capture-sheet-stub'
 import { ShellAura } from './shell-aura'
 import { TabBar } from './tab-bar'
 
@@ -19,7 +19,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="fc-shell-main">{children}</main>
         <TabBar />
       </div>
-      <CaptureSheetStub />
+      <CaptureSheet />
       <Toaster />
     </CaptureProvider>
   )

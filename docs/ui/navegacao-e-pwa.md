@@ -1,7 +1,7 @@
 ---
 estado: vigente (shell, tab bar e PWA da F0-05 implementados; teste em iPhone real e Lighthouse pendentes)
 fonte: src/components/shell/, src/app/layout.tsx, src/app/manifest.ts
-ultima-revisao: FC2-F0-05 2026-10-05
+ultima-revisao: FC2-F2-04 2026-12-24
 ---
 
 # Navegação, app shell e PWA
@@ -22,17 +22,17 @@ Fonte única: `src/components/shell/nav-items.ts`.
 | fora da barra | `/mais`        | Mais                         | `Menu`         |
 
 - `activeTabKey(pathname)` resolve a aba ativa por segmento (`/hoje/x` é `hoje`; `/hojexyz`, `/login` e `/` são `null`). Em `/mais` a tab bar fica sem aba ativa.
-- O `+` nunca navega: `useCapture().open()` abre o sheet de captura em qualquer rota. Hoje é um stub ("A captura chega na F2-04"); a captura real (campo único, chips, `/` e ⌘K) é a F2-04.
+- O `+` nunca navega: `useCapture().open()` abre o sheet de captura em qualquer rota. A sheet (campo único, chips, `/` e Cmd/Ctrl+K) está descrita em [`captura.md`](captura.md).
 - `Mais` é o botão (`Button asChild` com `Link`) no canto direito do `ScreenHeader` de cada aba. `/mais` lista Relatórios, Contas, Categorias, Regras, Importar, Integrações e Conta como itens "Em breve", sem rota.
 
 ## Componentes do shell (`src/components/shell/`)
 
 | Arquivo                                          | Papel                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app-shell.tsx` (server)                         | `<div class="fc-shell">` com `main`, `TabBar`, `ShellAura`, `CaptureSheetStub` e `Toaster` (montado uma vez aqui), dentro de `CaptureProvider`. Usado por `src/app/(app)/layout.tsx`, que mantém `validateSession()` + `redirect('/login')`.                                                                   |
+| `app-shell.tsx` (server)                         | `<div class="fc-shell">` com `main`, `TabBar`, `ShellAura`, `CaptureSheet` e `Toaster` (montado uma vez aqui), dentro de `CaptureProvider`. Usado por `src/app/(app)/layout.tsx`, que mantém `validateSession()` + `redirect('/login')`.                                                                   |
 | `tab-bar.tsx` (client)                           | `GlassCard variant="bar"` com 5 slots iguais; FAB circular de 56px elevado 14px (`--fc-iris`, `--fc-glow-iris`); ativo em `--fc-iris-hi` com indicador e `aria-current="page"`; `Link prefetch`. Esconde-se quando o teclado virtual abre (`use-keyboard-open.ts`, `visualViewport` encolhendo mais de 150px). |
 | `screen-header.tsx` (server)                     | `h1` (`fc-text-title`), slot `actions`, botão Mais (`showMore={false}` em `/mais`); topo com `.pt-safe`.                                                                                                                                                                                                       |
-| `capture-provider.tsx`, `capture-sheet-stub.tsx` | Estado `open/close/setOpen` e o `Sheet` do F0-04 com título "Novo lançamento".                                                                                                                                                                                                                                 |
+| `capture-provider.tsx`                           | Estado `open/close/setOpen`, atalhos de teclado e devolução do foco; a sheet fica em `src/components/capture/`.                                                                                                                                                                                                 |
 | `shell-aura.tsx` (client)                        | `Aura calm` suave no topo apenas em `/hoje`; a F3-04 passa a controlar o estado.                                                                                                                                                                                                                               |
 | `shell.css`                                      | `.fc-shell`, `.fc-shell-main`, `.fc-shell-bar`, `.fc-tab-label`, utilitários `.pt-safe`, `.pb-safe`, `.px-gutter`. Só `var(--fc-*)` e `env()`; importado por `globals.css`.                                                                                                                                    |
 
