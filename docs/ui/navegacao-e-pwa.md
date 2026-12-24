@@ -40,7 +40,7 @@ Fonte única: `src/components/shell/nav-items.ts`.
 ## Layout e safe area
 
 - Rola o corpo da página (não um contêiner interno), para preservar o comportamento da status bar do iOS; `overscroll-behavior-y: none` já está no `body`.
-- Coluna central de no máximo 520px (`--fc-shell-max`, local ao shell); em telas largas a tab bar acompanha a mesma largura. Layout desktop expandido fica para uma fase posterior.
+- Coluna central de no máximo 520px (`--fc-shell-max`, local ao shell); em telas largas a tab bar acompanha a mesma largura. A partir de 1024px a mesma `nav` vira um trilho lateral fixo (`--fc-rail-w`, local ao shell) e o conteúdo (até 1120px) recua essa largura, sem sobreposição.
 - `main`: `padding-bottom: calc(var(--fc-tabbar-h) + env(safe-area-inset-bottom) + var(--fc-space-4))`, de modo que a barra (flutuante, 8px acima da safe area) não cobre o fim do conteúdo.
 - Cabeçalho: `padding-top: calc(env(safe-area-inset-top) + var(--fc-space-3))`. Com `black-translucent` o conteúdo passa sob a status bar, então todo cabeçalho novo usa `ScreenHeader` ou `.pt-safe`.
 - Rótulo das abas: `.fc-tab-label` usa o tamanho de `--fc-text-caption` (11px), mas em fonte sans e sem caixa alta, para "Lançamentos" caber no slot de cerca de 70px.
@@ -53,7 +53,8 @@ Fonte única: `src/components/shell/nav-items.ts`.
 - Ícones em `public/icons/`: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` (180x180, sem canal alfa) e a fonte vetorial `source.svg` (moeda em "C" aberto com "F"; arte original). Regenere com `node scripts/generate-icons.mjs` (usa `sharp`, dependência transitiva do Next).
 - Única cor literal permitida: o valor de `--fc-void` (`#04060b`) em `manifest.ts` (isento por caminho no guard), em `themeColor` do layout (uma exceção `fc-allow-literal-color`) e em `source.svg`/`generate-icons.mjs` (fora do escopo do guard). `src/app/pwa.test.ts` falha se algum divergir de `--fc-void` em `tokens.css`.
 - Manifest e ícones são públicos: `src/proxy.ts` (F0-06) libera `/manifest.webmanifest`, `/icons/*`, `/apple-touch-icon.png` e `/favicon.ico` sem sessão, pela lista pública de `src/server/auth/proxy-rules.ts` (verificado com curl sem cookie na revisão da F0-05).
-- Fora da F0: service worker, cache offline, push e `apple-touch-startup-image` (F6). No iOS a instalação não exige service worker.
+- Decisão (FC2-EX-08): **sem service worker nesta fase**. A instalação no iOS não o exige, e um cache de telas financeiras traria risco de dado velho na tela e de dado pessoal persistido no aparelho; não há requisito de uso offline nem de push. Reavaliar se um deles surgir.
+- Pendente: `apple-touch-startup-image` (não há asset de splash em `public/`; precisa gerar a imagem no tamanho do aparelho, 1170x2532 no iPhone 13 Pro, e declarar em `appleWebApp.startupImage`). Cabeçalhos de segurança também seguem pendentes.
 
 ## Teste em iPhone real (CA-07)
 

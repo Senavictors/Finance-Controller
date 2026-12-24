@@ -24,14 +24,3 @@ export function createDragTracker(startY: number, startTime: number) {
     },
   }
 }
-
-type ScrollNode = { scrollTop: number; parentElement: ScrollNode | null }
-
-/** O corpo só arrasta a sheet se nada entre o alvo e ele estiver rolado. */
-export function isScrolledToTop(target: ScrollNode | null, body: ScrollNode): boolean {
-  for (let node = target; node; node = node.parentElement) {
-    if (node.scrollTop > 0) return false
-    if (node === body) break
-  }
-  return true
-}

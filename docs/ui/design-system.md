@@ -112,7 +112,7 @@ Detalhados nas seções seguintes. Escala de z-index: tabbar 5, scrim 9, sheet 1
 | `--sidebar-foreground`, `--sidebar-accent-foreground` | `--fc-text` |
 | `--radius` | `--fc-radius-md` |
 
-Contraste medido (WCAG, texto sobre superfície, composição alfa sobre `--fc-void`/`--fc-ink-raised`): `--fc-text` sobre void 18,1:1; `--fc-text-2` sobre void 7,2:1, sobre card 6,9:1; `--fc-text-on-accent` sobre iris 7,5:1; `--fc-out` sobre void 8,2:1. `--fc-text-3` sobre void dá 3,4:1: usar só para texto grande, placeholder e metadado não essencial.
+Contraste medido (WCAG, texto sobre superfície, composição alfa sobre `--fc-void`/`--fc-ink-raised`): `--fc-text` sobre void 18,1:1; `--fc-text-2` sobre void 7,2:1, sobre card 6,9:1; `--fc-text-on-accent` sobre iris 7,5:1; `--fc-out` sobre void 8,2:1. `--fc-text-3` (alfa 0,54) fica em 4,5:1 ou mais em todas as superfícies; `src/styles/contrast.test.ts` falha abaixo disso. Texto sobre a aura não entra no cálculo.
 
 ### Base e fontes
 

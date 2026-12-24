@@ -105,7 +105,7 @@ export function Segmented<T extends string = string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(option.value)}
             className={cn(
-              'fc-text-label min-h-fc-touch rounded-fc-pill relative -my-1 inline-flex items-center justify-center px-3',
+              'fc-text-label min-h-fc-touch min-w-fc-touch rounded-fc-pill relative -my-1 inline-flex items-center justify-center px-3',
               'ease-fc transition-[scale,color] duration-(--fc-dur-fast) active:scale-(--fc-press-scale)',
               'focus-visible:outline-fc-iris outline-none focus-visible:outline-2 focus-visible:outline-offset-2',
               selected ? 'text-fc-text' : 'text-fc-text-2 hover:text-fc-text',

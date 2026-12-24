@@ -23,7 +23,7 @@
   /* ---------- Texto ---------- */
   --fc-text: #eef2ff;
   --fc-text-2: rgba(222, 230, 255, 0.66);
-  --fc-text-3: rgba(222, 230, 255, 0.42);
+  --fc-text-3: rgba(222, 230, 255, 0.54); /* >= 4,5:1 (contrast.test.ts) */
   --fc-text-on-accent: #0a0f1a;
 
   /* ---------- Acento (ação, foco, seleção) ---------- */
@@ -120,6 +120,7 @@
   --fc-dur-base: 380ms;
   --fc-dur-slow: 550ms;
   --fc-dur-count: 900ms; /* contagem animada de números */
+  --fc-dur-toast-undo: 10000ms; /* tempo mínimo de um toast com ação; não é motion */
   --fc-press-scale: 0.97; /* feedback de toque (não há vibração no Safari iOS) */
   /* spring:start (gerado por scripts/gen-spring-tokens.mjs; não edite à mão) */
   --fc-spring-snappy: linear(

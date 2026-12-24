@@ -29,7 +29,7 @@ const TONE_CLASS: Record<ChipTone, string> = {
 
 /**
  * Atributo editável (categoria, valor, conta, data...). Visual de 36px; os botões
- * internos têm 44px de altura (`--fc-touch-min`) e vazam 4px por cima/baixo da pílula.
+ * internos têm ao menos 44px de altura e largura (`--fc-touch-min`) e vazam 4px por cima/baixo da pílula.
  */
 export function Chip({
   selected = false,
@@ -58,9 +58,11 @@ export function Chip({
       data-slot="chip"
       data-selected={selected || undefined}
       className={cn(
-        'fc-text-label rounded-fc-pill inline-flex h-9 max-w-full items-center border pl-3',
+        'fc-text-label rounded-fc-pill inline-flex h-9 max-w-full items-center border',
         'ease-fc transition-[scale] duration-(--fc-dur-fast) has-[button:active]:scale-(--fc-press-scale)',
-        onRemove ? 'pr-1' : 'pr-3',
+        // Em chip tocável o padding fica no botão, para contar na área de toque.
+        onPress ? null : 'pl-3',
+        onRemove ? 'pr-1' : onPress ? null : 'pr-3',
         selected
           ? 'border-fc-iris bg-fc-iris-soft text-fc-text'
           : cn('bg-fc-glass', TONE_CLASS[tone]),
@@ -72,7 +74,12 @@ export function Chip({
           type={type}
           aria-pressed={selected}
           onClick={onPress}
-          className={cn(innerClass, 'rounded-fc-pill', focusClass)}
+          className={cn(
+            innerClass,
+            'min-w-fc-touch rounded-fc-pill justify-center pl-3',
+            onRemove ? null : 'pr-3',
+            focusClass,
+          )}
           {...props}
         >
           {content}

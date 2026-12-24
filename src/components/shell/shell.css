@@ -115,13 +115,53 @@
   white-space: nowrap;
 }
 
-/* Desktop (ADR-033): telas de análise usam colunas; a tab bar mantém a largura do celular. */
+/* Desktop (ADR-033): telas de análise usam colunas; a tab bar vira trilho lateral. */
 @media (min-width: 1024px) {
   .fc-shell {
     --fc-shell-max: 1120px;
+    --fc-rail-w: 116px;
+
+    max-width: calc(var(--fc-shell-max) + var(--fc-rail-w));
+    padding-left: var(--fc-rail-w);
   }
 
+  .fc-shell-main {
+    padding-bottom: var(--fc-space-6);
+  }
+
+  /* Mesma nav e mesmos itens, em coluna, ao lado do conteúdo (nunca por cima). */
   .fc-shell-bar {
-    max-width: 520px;
+    top: 0;
+    right: auto;
+    left: max(0px, calc((100% - var(--fc-shell-max) - var(--fc-rail-w)) / 2));
+    display: flex;
+    align-items: center;
+    width: var(--fc-rail-w);
+    margin-inline: 0;
+    padding: 0 0 0 var(--fc-gutter);
+  }
+
+  .fc-shell-bar > .fc-tabbar {
+    width: 100%;
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: var(--fc-tabbar-h);
+  }
+
+  .fc-shell-bar > .fc-tabbar button {
+    translate: none;
+  }
+
+  .fc-shell-bar .fc-tab-indicator {
+    top: 0;
+    width: auto;
+    height: 20%;
+    align-items: center;
+    transform: translateY(calc(var(--fc-tab-i, 0) * 100%));
+  }
+
+  .fc-shell-bar .fc-tab-indicator > span {
+    width: calc(var(--fc-space-1) / 2);
+    height: var(--fc-space-6);
   }
 }

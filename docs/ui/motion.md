@@ -20,7 +20,7 @@ Os easings são gerados por `node scripts/gen-spring-tokens.mjs` (bloco `spring:
 
 - **Abas**: `src/app/(app)/template.tsx` monta `TabTransition`: entrada por `opacity` + `translateX` de `--fc-space-3`, direção pela ordem Hoje, Lançamentos, Planejar, Cartões, Mais. Sem saída, sem animação na primeira carga nem entre sub-rotas da mesma aba.
 - **Tab bar**: só o indicador ativo desliza.
-- **Sheet**: arraste a alça/cabeçalho, ou o corpo quando tudo está no topo da rolagem (toques em `input`, `textarea`, `select` e `[data-no-drag]` não arrastam). Para cima há rubber band (até 120px). Fecha com velocidade >= 0,5 px/ms ou distância >= 30% da altura; flick para cima (<= -0,3 px/ms) mantém aberta. Volta com a mola `snappy` (`animateSpring`, com a velocidade do dedo); o fechamento é a transição CSS `gentle`, a partir de onde o dedo soltou. Botão, Esc e scrim continuam valendo.
+- **Sheet**: arraste só a alça/cabeçalho (o corpo apenas rola). Com formulário alterado, soltar para fechar volta com a mola e abre a confirmação de descarte. Para cima há rubber band (até 120px). Fecha com velocidade >= 0,5 px/ms ou distância >= 30% da altura; flick para cima (<= -0,3 px/ms) mantém aberta. Volta com a mola `snappy` (`animateSpring`, com a velocidade do dedo); o fechamento é a transição CSS `gentle`, a partir de onde o dedo soltou. Botão, Esc e scrim continuam valendo.
 - **Toque**: `Button`, `ListRow`, `Chip`, `Segmented`, abas e `+` encolhem com `--fc-press-scale`. Não há dependência de vibração nem de som.
 - **Movimento reduzido**: durações viram 1ms e a escala vira 1; aura, aba e toast ficam parados; `animateSpring` aplica o valor final; o count-up mostra o total. A sheet continua arrastável. Em JS use `useReducedMotion()` ou `prefersReducedMotion()`.
 

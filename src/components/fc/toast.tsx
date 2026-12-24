@@ -21,7 +21,7 @@ export type ToastOptions = {
   tone?: ToastTone
   /** Ação opcional, tipicamente "Desfazer". */
   action?: ToastAction
-  /** ms até sumir. Padrão 5000; `null` mantém até fechar. Tom `error` não some sozinho. */
+  /** ms até sumir (com ação, nunca menos que 10 s). Padrão 5000; `null` mantém até fechar. Tom `error` não some sozinho. */
   duration?: number | null
 }
 
@@ -36,6 +36,17 @@ type ToastEntry = {
 /** No máximo 2 toasts empilhados; o mais antigo sai quando chega o terceiro. */
 const MAX_VISIBLE = 2
 const DEFAULT_DURATION_MS = 5000
+/** Espelho de `--fc-dur-toast-undo` (o timer é JS); `toast.test.ts` falha se divergirem. */
+export const MIN_ACTION_TOAST_MS = 10_000
+
+export function resolveToastDuration({
+  tone,
+  action,
+  duration,
+}: Pick<ToastOptions, 'tone' | 'action' | 'duration'>): number | null {
+  const wanted = duration !== undefined ? duration : tone === 'error' ? null : DEFAULT_DURATION_MS
+  return wanted !== null && action ? Math.max(wanted, MIN_ACTION_TOAST_MS) : wanted
+}
 const EMPTY: readonly ToastEntry[] = []
 
 let nextId = 1
@@ -57,12 +68,7 @@ function subscribe(listener: () => void) {
 /** Dispara um toast (store de módulo: funciona sem Provider; monte `<Toaster />` uma vez). */
 export function toast(options: ToastOptions): number {
   const tone = options.tone ?? 'neutral'
-  const duration =
-    options.duration !== undefined
-      ? options.duration
-      : tone === 'error'
-        ? null
-        : DEFAULT_DURATION_MS
+  const duration = resolveToastDuration(options)
   const entry: ToastEntry = {
     id: nextId++,
     message: options.message,
@@ -91,7 +97,9 @@ const TONE_DOT: Record<ToastTone, string> = {
 }
 
 function ToastItem({ entry }: { entry: ToastEntry }) {
-  const [paused, setPaused] = React.useState(false)
+  const [hovered, setHovered] = React.useState(false)
+  const [focused, setFocused] = React.useState(false)
+  const paused = hovered || focused
   const { id, duration } = entry
 
   React.useEffect(() => {
@@ -107,10 +115,10 @@ function ToastItem({ entry }: { entry: ToastEntry }) {
       data-slot="toast"
       data-tone={entry.tone}
       role={entry.tone === 'error' ? 'alert' : 'status'}
-      onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       className="fc-toast pointer-events-auto flex min-h-14 w-full max-w-md items-center gap-3 pl-4"
     >
       <span

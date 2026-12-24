@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createDragTracker, isScrolledToTop } from './drag-tracker'
+import { createDragTracker } from './drag-tracker'
 import { decideSheetRelease, rubber } from './sheet-release'
 import { animateSpring, SPRINGS, stepSpring, type SpringConfig } from './spring'
 import { tabDirection, tabIndex } from './tab-direction'
@@ -45,17 +45,6 @@ describe('createDragTracker', () => {
     const tracker = createDragTracker(0, 0)
     tracker.move(100, 20)
     expect(tracker.release(400)).toEqual({ distance: 100, velocity: 0 })
-  })
-})
-
-describe('isScrolledToTop', () => {
-  const body = { scrollTop: 0, parentElement: null }
-
-  it('bloqueia quando o corpo ou um filho está rolado', () => {
-    expect(isScrolledToTop({ scrollTop: 0, parentElement: body }, body)).toBe(true)
-    expect(isScrolledToTop({ scrollTop: 5, parentElement: body }, body)).toBe(false)
-    const scrolled = { scrollTop: 30, parentElement: null }
-    expect(isScrolledToTop({ scrollTop: 0, parentElement: scrolled }, scrolled)).toBe(false)
   })
 })
 

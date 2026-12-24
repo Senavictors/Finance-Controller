@@ -163,6 +163,22 @@
   }
 }
 
+/* ---------- Alvos de toque em formulários (>= --fc-touch-min) ---------- */
+[data-slot='field']
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='file']),
+    select,
+    textarea
+  ) {
+  min-height: var(--fc-touch-min);
+}
+
+/* A caixa continua pequena; quem cresce é o rótulo clicável. */
+label:has(input:is([type='checkbox'], [type='radio'])) {
+  min-height: var(--fc-touch-min);
+  min-width: var(--fc-touch-min);
+}
+
 /* ---------- Sheet ---------- */
 .fc-sheet-backdrop {
   opacity: 1;

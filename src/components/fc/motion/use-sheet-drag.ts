@@ -1,31 +1,27 @@
 import * as React from 'react'
 
-import { createDragTracker, isScrolledToTop } from './drag-tracker'
+import { createDragTracker } from './drag-tracker'
 import { decideSheetRelease } from './sheet-release'
 import { animateSpring, SPRINGS } from './spring'
-
-/** Deslocamento (px) antes de decidir se o toque no corpo é arrasto ou rolagem. */
-const SLOP_PX = 6
-/** Nestes elementos o toque no corpo pertence ao controle, não à sheet. */
-const NO_DRAG = 'input, textarea, select, [data-no-drag]'
 
 type Tracker = ReturnType<typeof createDragTracker>
 
 /**
- * Arrastar para fechar. Cabeçalho: Pointer Events (toque e mouse). Corpo: touch events, o
- * único jeito de impedir a rolagem do Safari depois de iniciada a decisão. Escreve só
- * `transform` (`--fc-sheet-dy`) e `opacity` do scrim, direto no DOM.
+ * Arrastar para fechar, só pela alça e pelo cabeçalho (Pointer Events: toque e mouse); o
+ * corpo pertence à rolagem e aos campos. `requestClose` devolve `false` quando o fechamento
+ * foi recusado (formulário alterado) e a sheet volta com a mola. Escreve só `transform`
+ * (`--fc-sheet-dy`) e `opacity` do scrim, direto no DOM.
  */
-export function useSheetDrag(open: boolean, onOpenChange: (open: boolean) => void) {
+export function useSheetDrag(open: boolean, requestClose: () => boolean) {
   const popupRef = React.useRef<HTMLDivElement>(null)
   const backdropRef = React.useRef<HTMLDivElement>(null)
   const header = React.useRef<{ pointerId: number; tracker: Tracker } | null>(null)
   const offset = React.useRef(0)
   const cancelSpring = React.useRef<() => void>(() => {})
-  const latest = React.useRef({ open, onOpenChange })
+  const latest = React.useRef({ open, requestClose })
 
   React.useLayoutEffect(() => {
-    latest.current = { open, onOpenChange }
+    latest.current = { open, requestClose }
   })
 
   const paint = React.useCallback((y: number) => {
@@ -76,9 +72,12 @@ export function useSheetDrag(open: boolean, onOpenChange: (open: boolean) => voi
         snapBack(cancelled ? 0 : velocity)
         return
       }
+      if (!latest.current.requestClose()) {
+        snapBack(velocity)
+        return
+      }
       // A saída é a transição CSS, que parte de onde o dedo soltou.
       settle()
-      latest.current.onOpenChange(false)
       // Se quem controla recusou fechar, a sheet volta ao lugar.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -129,60 +128,5 @@ export function useSheetDrag(open: boolean, onOpenChange: (open: boolean) => voi
     onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
   }
 
-  /** Ref do corpo rolável. */
-  const bodyRef = React.useCallback(
-    (body: HTMLDivElement | null) => {
-      if (!body) return
-      let start: { x: number; y: number; t: number; target: HTMLElement } | null = null
-      let tracker: Tracker | null = null
-
-      const onStart = (event: TouchEvent) => {
-        const touch = event.touches[0]
-        const target = event.target as HTMLElement
-        start =
-          event.touches.length === 1 && touch && !target.closest(NO_DRAG)
-            ? { x: touch.clientX, y: touch.clientY, t: event.timeStamp, target }
-            : null
-      }
-      const onMove = (event: TouchEvent) => {
-        const touch = event.touches[0]
-        if (!touch) return
-        if (!tracker) {
-          if (!start) return
-          const dx = touch.clientX - start.x
-          const dy = touch.clientY - start.y
-          if (Math.max(Math.abs(dx), Math.abs(dy)) < SLOP_PX) return
-          if (dy <= Math.abs(dx) || !isScrolledToTop(start.target, body)) {
-            start = null
-            return
-          }
-          tracker = createDragTracker(start.y, start.t)
-          begin()
-        }
-        if (event.cancelable) event.preventDefault()
-        paint(tracker.move(touch.clientY, event.timeStamp))
-      }
-      const onEnd = (event: TouchEvent) => {
-        start = null
-        if (!tracker) return
-        const done = tracker
-        tracker = null
-        finish(done, event.timeStamp, event.type === 'touchcancel')
-      }
-
-      body.addEventListener('touchstart', onStart, { passive: true })
-      body.addEventListener('touchmove', onMove, { passive: false })
-      body.addEventListener('touchend', onEnd)
-      body.addEventListener('touchcancel', onEnd)
-      return () => {
-        body.removeEventListener('touchstart', onStart)
-        body.removeEventListener('touchmove', onMove)
-        body.removeEventListener('touchend', onEnd)
-        body.removeEventListener('touchcancel', onEnd)
-      }
-    },
-    [begin, finish, paint],
-  )
-
-  return { popupRef, backdropRef, bodyRef, headerHandlers }
+  return { popupRef, backdropRef, headerHandlers }
 }

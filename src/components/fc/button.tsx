@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 const buttonVariants = cva(
   [
     'relative inline-flex shrink-0 items-center justify-center gap-2 select-none',
-    'min-h-fc-touch border font-sans fc-text-label whitespace-nowrap',
+    'min-h-fc-touch min-w-fc-touch border font-sans fc-text-label whitespace-nowrap',
     'transition-[scale,background-color,opacity] duration-(--fc-dur-fast) ease-fc-spring',
     'active:scale-(--fc-press-scale)',
     'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fc-iris',

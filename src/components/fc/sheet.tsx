@@ -5,7 +5,9 @@ import { Dialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/fc/button'
 import { IconButton } from '@/components/fc/icon-button'
+import { useFormDirty } from '@/components/fc/motion/use-form-dirty'
 import { useSheetDrag } from '@/components/fc/motion/use-sheet-drag'
 
 export type SheetProps = {
@@ -16,12 +18,15 @@ export type SheetProps = {
   /** `auto`: altura do conteúdo; `tall`: quase a tela inteira. */
   snap?: 'auto' | 'tall'
   className?: string
+  /** Alterações fora de campos (chips, listas). Campos de formulário são detectados sozinhos. */
+  dirty?: boolean
 }
 
 /**
- * Bottom sheet sobre Base UI Dialog. Fecha com Esc, toque no scrim ou arrasto para baixo
- * (alça/cabeçalho, ou o corpo quando está no topo da rolagem; ver `useSheetDrag`). O Dialog
- * prende o foco e o devolve ao elemento de origem ao fechar.
+ * Bottom sheet sobre Base UI Dialog. Fecha com Esc, toque no scrim, botão Fechar ou arrasto
+ * da alça/cabeçalho. Com formulário alterado, nenhum deles fecha direto: aparece a confirmação
+ * "Descartar alterações?". Quem controla continua fechando por `open` (ex.: depois de salvar).
+ * O Dialog prende o foco e o devolve ao elemento de origem ao fechar.
  */
 export function Sheet({
   open,
@@ -30,11 +35,48 @@ export function Sheet({
   children,
   snap = 'auto',
   className,
+  dirty = false,
 }: SheetProps) {
-  const { popupRef, backdropRef, bodyRef, headerHandlers } = useSheetDrag(open, onOpenChange)
+  const [confirming, setConfirming] = React.useState(false)
+  const { ref: dirtyRef, isDirty } = useFormDirty(open)
+  if (!open && confirming) setConfirming(false)
+
+  /** `false`: há alteração e a confirmação foi aberta no lugar de fechar. */
+  const requestClose = () => {
+    if (dirty || isDirty()) {
+      setConfirming(true)
+      return false
+    }
+    onOpenChange(false)
+    return true
+  }
+  const { popupRef, backdropRef, headerHandlers } = useSheetDrag(open, requestClose)
+  const setPopup = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      popupRef.current = node
+      const cleanup = dirtyRef(node)
+      return () => {
+        popupRef.current = null
+        cleanup?.()
+      }
+    },
+    [popupRef, dirtyRef],
+  )
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next, details) => {
+        if (next) return onOpenChange(true)
+        // Esc com a confirmação aberta volta à edição.
+        if (confirming && details.reason === 'escape-key') {
+          details.cancel()
+          setConfirming(false)
+        } else if (!requestClose()) {
+          details.cancel()
+        }
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Backdrop
           ref={backdropRef}
@@ -42,7 +84,8 @@ export function Sheet({
           className="fc-sheet-backdrop bg-fc-scrim fixed inset-0 z-(--fc-z-scrim)"
         />
         <Dialog.Popup
-          ref={popupRef}
+          ref={setPopup}
+          aria-modal="true"
           data-slot="sheet"
           data-snap={snap}
           className={cn(
@@ -75,8 +118,28 @@ export function Sheet({
               />
             </div>
           </div>
+          {confirming ? (
+            <div
+              role="alert"
+              data-slot="sheet-discard"
+              className="border-fc-divider px-fc-gutter flex shrink-0 flex-wrap items-center gap-2 border-b py-3"
+            >
+              <p className="fc-text-label text-fc-text w-full">Descartar alterações?</p>
+              <Button variant="glass" autoFocus onClick={() => setConfirming(false)}>
+                Continuar editando
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setConfirming(false)
+                  onOpenChange(false)
+                }}
+              >
+                Descartar
+              </Button>
+            </div>
+          ) : null}
           <div
-            ref={bodyRef}
             data-slot="sheet-body"
             className="px-fc-gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pt-2 pb-[calc(var(--fc-space-4)+env(safe-area-inset-bottom))]"
           >

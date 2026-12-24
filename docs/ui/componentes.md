@@ -54,7 +54,7 @@ Decoração da tela Hoje.
 Atributo editável do rascunho de captura (categoria, valor, conta, data, tipo, parcelas).
 
 - Props: `selected`, `onPress` (sem ele o chip é informativo), `onRemove` (mostra `x`), `removeLabel`, `tone` (`neutral` | `in` | `out` | `pend` | `info` | `debt`), `leading`, props de `button`.
-- Selecionado: `--fc-iris-soft` com borda `--fc-iris`. Visual de 36px; botões internos de 44px (vazam 4px acima e abaixo da pílula).
+- Selecionado: `--fc-iris-soft` com borda `--fc-iris`. Visual de 36px; botões internos com no mínimo 44x44px (vazam 4px acima e abaixo da pílula).
 - Do: mostrar o valor interpretado. Don't: truncar valor monetário.
 
 ## Segmented
@@ -98,9 +98,13 @@ Painel modal inferior (captura, edição, filtros), sobre Base UI Dialog.
 - Requer `viewport-fit=cover` no `<meta viewport>` para o `env(safe-area-inset-*)` valer no iPhone (declarado em `src/app/layout.tsx` pela F0-05).
 - Don't: empilhar sheets; formulários longos.
 
+- Formulário alterado: arrasto, Esc, scrim e botão Fechar não fecham; aparece "Descartar alterações?" (Continuar editando / Descartar). "Alterado" é qualquer `input`, `textarea` ou `select` com valor diferente do que tinha ao aparecer no sheet, um filho com `data-dirty` ou a prop `dirty`. `type="search"` e `data-dirty-ignore` não contam. Fechar por `open={false}` (depois de salvar) não pergunta.
+- Arrasto só pela alça e pelo cabeçalho; o corpo apenas rola. `aria-modal="true"`, foco preso e devolvido (Base UI).
+- Checkbox e radio: envolva em `label` (a regra de `fc.css` garante 44px de área clicável). Controles dentro de `Field` têm altura mínima de 44px.
+
 ## Toast, useToast e Toaster
 
-- `toast({ message, tone, action, duration })` (também `useToast().toast`); `tone`: `neutral` | `success` | `info` | `warning` | `error`; `action`: `{ label, onPress }` (tipicamente "Desfazer"); `duration` padrão 5000 ms, `null` mantém; `error` não some sozinho (tem botão Fechar). `dismissToast(id)`.
+- `toast({ message, tone, action, duration })` (também `useToast().toast`); `tone`: `neutral` | `success` | `info` | `warning` | `error`; `action`: `{ label, onPress }` (tipicamente "Desfazer"); `duration` padrão 5000 ms (com `action`, mínimo de 10 s, `--fc-dur-toast-undo`), `null` mantém; `error` não some sozinho (tem botão Fechar). `dismissToast(id)`.
 - `<Toaster />` montado uma vez no shell: pílula de vidro abaixo do notch (`env(safe-area-inset-top)`), `role="status"` (`alert` em erro), no máximo 2 empilhados, pausa o timer com ponteiro/foco. Store de módulo: sem Provider.
 - Do: todo salvar, apagar, adiar e importar em lote oferece Desfazer.
 
