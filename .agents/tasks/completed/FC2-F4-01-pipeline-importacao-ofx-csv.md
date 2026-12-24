@@ -1,14 +1,14 @@
 ---
 id: FC2-F4-01
 title: Pipeline de importação + ImportBatch + importHash + OFX/CSV
-status: backlog
+status: completed
 type: feature
 phase: F4
 wave: 1
 owner: ia-integracoes
 depends_on: [FC2-F1-01]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [imports, ledger, accounts, merchants]
 related_use_cases: []
 related_adrs: [ADR-023, ADR-002, ADR-019, ADR-024, ADR-016]
@@ -238,11 +238,37 @@ Fixtures sintéticos (criar; valores redondos e fictícios): `tests/fixtures/imp
 
 ## Registro de execução
 ### Alterações realizadas
+- Arquivo -> `detectFormat` (pelo conteúdo) -> `parseOfx` | `parseCsv` -> `ParsedRow[]` -> `rowsToEntries` -> `importEntries` (ADR-033). Não há segundo caminho de gravação: só o ledger grava em `transactions`, e o contrato da tool `importar_lancamentos` do MCP não mudou.
+- `importFile` (use-case): limite de 4 MB, conta pelo id, prévia com `dryRun` (novos, já existentes, ignorados, com erro, sem categoria, período) e gravação com o mesmo lote. O arquivo só existe em memória.
+- OFX 1.x (SGML) e 2.x (XML), conta e cartão. CSV com detecção de codificação, separador, cabeçalho e preâmbulo; mapeamento automático quando o cabeçalho é reconhecido, senão `MAPPING_REQUIRED` com colunas e amostra para a tela mapear.
+- Chave de dedupe `AAAA-MM-DD:centavos:DESCRICAO40[:pNdeM]:ocorrencia`, estável entre reenvios; a parcela entra na chave para a parcela do mês seguinte não sumir.
+- Sinal: negativo é despesa; positivo é renda, ou estorno em conta de cartão, quando o parser marca estorno ou quando a descrição começa com "Estorno". CSV de cartão com compras em valor positivo é invertido com aviso `SIGN_INVERTED`.
+- Pagamento de fatura, transferência entre contas próprias, aplicação/resgate e dinheiro de empréstimo ficam fora e aparecem na prévia como ignorados (`classify.ts`, padrões ancorados para não engolir loja nem conta de consumo).
+- CPF, CNPJ, agência, conta, cartão, chave Pix e e-mail saem da descrição em todos os formatos antes de gravar.
+- `POST /api/imports` (multipart, rota fina, `runtime = nodejs`), `runImportFile` e `listImportHistory` em `service.ts`.
+- `importEntries`: `dryRun` passa a contar `uncategorized`; o lote grava `kind` e `accountId` de origem (campos que já existiam no schema; sem migration).
 ### Arquivos principais
+- `src/server/modules/imports/domain/file/`: `types.ts`, `detect-format.ts`, `ofx.ts`, `csv.ts`, `csv-mapping.ts`, `import-hash.ts`, `classify.ts`, `rows-to-entries.ts`, `sensitive.ts` (+ testes).
+- `src/server/modules/imports/application/import-file.ts`, `ports.ts`, `import-entries.ts` (+ testes).
+- `src/server/modules/imports/http/file-route.ts`, `src/app/api/imports/route.ts`, `infra/default-deps.ts`, `infra/prisma-import-batch-repository.ts`, `service.ts`.
+- `tests/fixtures/ofx/sintetico-*.ofx`, `tests/fixtures/csv/sintetico-*.csv`, `docs/domain/imports.md`.
 ### Decisões
+- Reaproveitar `importEntries` em vez do desenho original da task (`ImportBatch` próprio com `importHash` por linha no pipeline): a idempotência já é do lote normalizado (`sha256(source + \0 + externalId)`), com `source = arquivo-<conta>`.
+- Rótulo "Parcela N/M" entra na chave; um `NN/NN` solto no fim da descrição não, porque pode ser data.
+- Avisos repetitivos (`ROW_ERROR`, `UNPARSED_LINE`) têm teto de 50; os demais nunca são cortados.
 ### Divergências
+- CA-05 parcial e CA-10 não atendido: mapeamento de CSV salvo por conta e desfazer lote ficaram para a FC2-F4-07 (o primeiro pede a tabela `ImportMapping`, e esta entrega não podia criar migration).
+- CA-01: os lançamentos entram como `NEEDS_REVIEW` pelo lote normalizado; a Inbox é da FC2-F4-05.
+- Processo: os subagentes trabalharam no mesmo worktree, em arquivos disjuntos, e a cola do servidor (`import-file`, rota, `classify`) foi escrita pelo orquestrador. Três rodadas de `qa-revisor`: duas com veto (padrões de pagamento de fatura, data da parcela, preâmbulo de CSV), a terceira aprovou com ressalvas.
 ### Pendências
+- FC2-F4-07: desfazer lote, mapeamento salvo, estorno de cartão ligado à fatura, transferência própria pelo nome do titular, arquivos com mais de 2000 linhas, CSV curto com vírgula e preâmbulo, limite de requisições.
+- O mesmo período importado em dois formatos duplica (a descrição muda de um formato para o outro).
 
 ## Validação
+- Em 2026-12-24, com as três tasks juntas no worktree: `npx tsc --noEmit` ok; `npm run lint` ok; `npx vitest run` 125 arquivos e 1959 testes passaram (11 arquivos e 104 testes pulados, os que pedem banco); `npm run guard:data` 195 testes; `npx next build` ok, com `/mais/importar` e `/api/imports` gerados; `prettier --check` nos arquivos alterados ok.
+- `qa-revisor`: três rodadas. As duas primeiras vetaram FC2-F4-01 e FC2-F4-02; a terceira deu "aprovado com ressalvas" às três tasks, sem bloqueante. Os achados da terceira rodada foram corrigidos com testes ou registrados na FC2-F4-07.
+- Critérios: CA-02, 03, 04, 06, 07, 08, 09 e 11 cobertos por teste; CA-01 com repositórios em memória (o worktree não tem `.env` nem banco); CA-05 parcial e CA-10 adiado (acima).
+- Calibração local em 2026-12-23 com um CSV real de conta Nubank, lido só em memória e nunca copiado para o repositório: mapeamento automático, todas as linhas lidas, estornos como estorno, pagamentos de fatura ignorados e nenhum documento nas descrições.
 
 ## Handoff
+- Ver `.agents/tasks/backlog/FC2-F4-07-desfazer-lote-mapeamento-salvo.md` para o que ficou adiado.

@@ -1,12 +1,12 @@
 ---
 estado: real
-fonte: src/server/modules/imports/, scripts/import-batch.ts (task FC2-EX-01); decisão em ADR-033
-ultima-revisao: FC2-EX-01 2026-12-23
+fonte: src/server/modules/imports/, scripts/import-batch.ts (tasks FC2-EX-01, FC2-F4-01); decisão em ADR-033
+ultima-revisao: FC2-F4-01 2026-12-23
 ---
 
 # Importação por lote normalizado
 
-Para quando o extrato já foi lido fora do app (pelo assistente do dono ou por um conversor local). Parsers de arquivo (PDF/OFX/CSV) continuam planejados na F4.
+Para quando o extrato já foi lido fora do app (pelo assistente do dono ou por um conversor local). Arquivos (OFX, CSV e PDF) entram pelo mesmo caminho: ver "Importação de arquivo" no fim.
 
 ## Formato
 ```json
@@ -38,3 +38,38 @@ npm run import:batch -- private/<pasta>/lote.json --dry-run
 npm run import:batch -- private/<pasta>/lote.json --zero-balances
 ```
 O arquivo precisa estar em `private/` (fora do Git). `--zero-balances` cria um ajuste fora do orçamento que zera o saldo efetivado de cada conta do lote, porque histórico sem transferências não fecha com o banco.
+
+## Importação de arquivo (FC2-F4-01)
+A tela Mais > Importar envia o arquivo para `POST /api/imports` (multipart: `file`, `accountId`, `dryRun`, opcionais `kind`, `mapping`, `password`). O use-case `importFile` lê em memória, traduz cada linha para o lote normalizado acima e chama `importEntries`. Não existe segundo caminho de gravação, e o contrato da tool `importar_lancamentos` não mudou.
+
+```text
+bytes (até 4 MB, nunca em disco)
+  -> detectFormat            OFX | CSV | PDF, pelo conteúdo
+  -> parseOfx | parseCsv | leitor de PDF   -> ParsedRow[] (data ao meio-dia UTC, centavos com sinal)
+  -> rowsToEntries           ImportEntryInput[] + ignorados + avisos
+  -> importEntries           dedupe por importHash, grava pelo ledger
+```
+
+### Regras
+- **Chave de dedupe**: `source = arquivo-<id da conta>` e `externalId = AAAA-MM-DD:centavos:DESCRICAO[:pNdeM]:ocorrencia`. A descrição é normalizada (maiúsculas, sem acento, sem pontuação, 40 caracteres); a parcela entra à parte para a parcela do mês seguinte não virar duplicata; a ocorrência separa compras idênticas no mesmo dia. Arquivos diferentes com período sobreposto deduplicam linha a linha. `normalizeForHash` não pode mudar depois que houver dados importados.
+- **Sinal**: negativo vira `expense`; positivo vira `income`, ou `refund` quando a conta é cartão, o parser marca estorno ou a descrição começa com "Estorno".
+- **Fora da importação** (contados em `ignored`, aviso `NON_SPENDING_IGNORED`): pagamento de fatura, transferência entre contas próprias, dinheiro de empréstimo e linhas de valor zero. O reconhecimento é pela descrição (`domain/file/classify.ts`), em qualquer formato: na conta, "FATURA PAGA" no começo e "PAGAMENTO/PAGTO FATURA" seguido do fim do texto, de um número, de "cartão", de uma bandeira ou de um emissor de cartão; na fatura, "PAGAMENTO/PAGTO/PGTO" no começo, sozinho ou seguido de "recebido", "efetuado", "obrigado", "fatura", "débito", "boleto", "on line" ou "com saldo"; e "MESMA TITULARIDADE", "ENTRE CONTAS", aplicação e resgate de investimento. "PAGTO FATURA" de luz, telefone ou internet é gasto e entra. Transferência para outra conta do dono descrita só com o nome do titular **não** é reconhecida e entra como gasto ou renda.
+- **Descrição**: CPF e CNPJ (mascarados ou não), agência, conta, final de cartão, chave Pix e e-mail são removidos antes de gravar e de montar a chave, em todos os formatos.
+- **Parcela**: vem do parser ou do rótulo "Parcela N/M" na descrição. Em fatura com ciclo conhecido (PDF), a parcela N listada com a data da compra é gravada N-1 meses depois, sempre dentro do ciclo do documento (do dia seguinte ao fechamento anterior até o fechamento). Fatura Nubank sem a linha de período fica sem ciclo, e a data não muda. Com fechamento nos dias 29 a 31 o começo calculado do ciclo pode errar em até 3 dias; a chave guarda a data do arquivo. Em OFX e CSV a data fica como veio.
+- **Planilha de cartão com compra positiva**: quando a maioria das linhas é positiva e o dono não enviou mapeamento, o sinal do arquivo é invertido (aviso `SIGN_INVERTED`), e a compra entra como despesa. Empate entre positivas e negativas não inverte.
+- **CSV**: colunas reconhecidas pelo cabeçalho; sem isso a rota devolve `422 MAPPING_REQUIRED` com cabeçalhos, até 5 linhas de amostra, o separador detectado, se a primeira linha é cabeçalho e quantas linhas de preâmbulo pular (a tabela começa na primeira linha com o número de colunas mais comum), e a tela reenvia com `mapping`. O mapeamento não é salvo.
+- **Conta**: fatura em PDF exige conta de cartão e extrato em PDF exige conta comum (`ACCOUNT_KIND_MISMATCH`).
+- **Privacidade**: o arquivo não é gravado em disco nem em log; o lote guarda um rótulo genérico ("Extrato OFX"), nunca o nome do arquivo.
+- `dryRun` devolve a prévia: novos, já existentes, sem categoria, ignorados, com erro, período e avisos.
+
+### Erros
+`FILE_EMPTY`, `FILE_TOO_LARGE` (413), `FORMAT_NOT_RECOGNIZED`, `MAPPING_REQUIRED`, `MAPPING_INVALID`, `ACCOUNT_NOT_FOUND` (404), `ACCOUNT_KIND_MISMATCH`, `NO_ROWS`, `IMPORT_TOO_LARGE` (mais de 2000 lançamentos) e os de PDF em [importacao-pdf.md](../integrations/importacao-pdf.md). Corpo: `{ error, code, details? }`, com `error` em português.
+
+### Limitações conhecidas
+- O mesmo período importado em dois formatos (PDF e CSV, por exemplo) duplica: a chave usa a descrição, que muda de um formato para o outro.
+- Estorno em conta de cartão vira ajuste e não é vinculado a nenhuma fatura (comportamento do `importEntries`): o total da fatura no app fica maior que o do banco.
+- OFX de cartão enviado para conta corrente é aceito (o OFX não chega ao use-case com o tipo da conta de origem).
+- A conta de destino é resolvida pelo nome dentro do `importEntries`; duas contas que só diferem por maiúsculas se confundem.
+
+### Ainda não existe
+Desfazer um lote, mapeamento de CSV salvo por conta, casamento de transferências e de pagamento de fatura com o lançamento do outro lado (FC2-F4-04) e Inbox de revisão (FC2-F4-05).

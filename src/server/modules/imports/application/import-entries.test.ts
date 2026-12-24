@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { LedgerError } from '@/server/modules/ledger'
 
@@ -74,6 +74,7 @@ function setup(opts: { failOn?: string } = {}) {
       },
       existingHashes: async (_userId, hashes) =>
         new Set(hashes.filter((hash) => created.some((txn) => txn.importHash === hash))),
+      listRecent: async () => [],
     },
   }
   return { deps, created, accounts, categories, finished }
@@ -222,6 +223,41 @@ describe('importEntries', () => {
     expect(result.createdAccounts).toEqual(['Carteira Nova'])
     expect(created).toHaveLength(0)
     expect(accounts).toHaveLength(1)
+  })
+
+  it('dryRun prevê quantos novos entram sem categoria (ausente ou desconhecida)', async () => {
+    const { deps } = setup()
+    await importEntries(deps, ctx, {
+      source: 'fonte-teste',
+      entries: [entry({ externalId: 'ja-entrou', category: null })],
+    })
+    const result = await importEntries(deps, ctx, {
+      source: 'fonte-teste',
+      dryRun: true,
+      categories: [{ name: 'Feira', type: 'EXPENSE' }],
+      entries: [
+        entry({ externalId: 'ja-entrou', category: null }),
+        entry({ externalId: 'a' }),
+        entry({ externalId: 'b', category: null }),
+        entry({ externalId: 'c', category: 'Não Existe' }),
+        entry({ externalId: 'd', category: 'feira' }),
+      ],
+    })
+    expect(result).toMatchObject({ imported: 4, duplicates: 1, uncategorized: 2 })
+  })
+
+  it('lote vindo de arquivo registra tipo, conta e rótulo', async () => {
+    const { deps } = setup()
+    const createBatch = vi.spyOn(deps.batches, 'create')
+    await importEntries(deps, ctx, {
+      source: 'fonte-teste',
+      entries: [entry()],
+      batch: { kind: 'OFX', accountId: 'acc-1', label: 'Extrato OFX' },
+    })
+    expect(createBatch).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ kind: 'OFX', accountId: 'acc-1', label: 'Extrato OFX' }),
+    )
   })
 
   it('falha de um lançamento vira problema e os outros entram', async () => {

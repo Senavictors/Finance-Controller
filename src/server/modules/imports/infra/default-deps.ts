@@ -3,10 +3,26 @@ import { getAccountsService } from '@/server/modules/accounts/service'
 import { createCategory, createPrismaCategoryRepository } from '@/server/modules/categories'
 import { getLedgerService } from '@/server/modules/ledger/service'
 
-import type { ImportCategoryRef, ImportDeps } from '../application/ports'
+import type {
+  FileImportDeps,
+  ImportCategoryRef,
+  ImportDeps,
+  PdfReaderPort,
+} from '../application/ports'
+import { FileImportError } from '../domain/file/types'
 import { createPrismaImportBatchRepository } from './prisma-import-batch-repository'
 
 let deps: ImportDeps | undefined
+
+/** Leitura de PDF ainda não ligada: os parsers chegam na FC2-F4-02. */
+const pdfReader: PdfReaderPort = {
+  async read() {
+    throw new FileImportError(
+      'FORMAT_NOT_RECOGNIZED',
+      'Ainda não lemos PDF. Exporte o extrato em OFX ou CSV no site do banco.',
+    )
+  },
+}
 
 function toCategoryRef(category: {
   id: string
@@ -43,6 +59,7 @@ export function getImportDeps(): ImportDeps {
           id: account.id,
           name: account.name,
           isArchived: account.isArchived,
+          type: account.type,
         }))
       },
       async create(userId, input) {
@@ -80,4 +97,9 @@ export function getImportDeps(): ImportDeps {
     },
   }
   return deps
+}
+
+/** Dependências da importação de arquivo (tela Importar): as do lote mais a leitura de PDF. */
+export function getFileImportDeps(): FileImportDeps {
+  return { ...getImportDeps(), pdf: pdfReader }
 }

@@ -15,6 +15,7 @@ import type {
   ImportAccountRef,
   ImportCategoryRef,
   ImportContext,
+  ImportBatchOrigin,
   ImportDeps,
   NewImportAccount,
   NewImportCategory,
@@ -30,6 +31,8 @@ export interface ImportEntriesInput {
   categories?: NewImportCategory[]
   /** Só valida e conta, sem gravar nada. */
   dryRun?: boolean
+  /** Preenchido pela importação de arquivo: tipo, conta e rótulo do lote no histórico. */
+  batch?: ImportBatchOrigin
 }
 
 export interface ImportEntriesResult {
@@ -168,6 +171,15 @@ export async function importEntries(
   if (dryRun) {
     result.duplicates = planned.filter((entry) => existing.has(entry.importHash)).length
     result.imported = planned.length - result.duplicates
+    // Prévia do que entraria sem categoria: o mesmo critério da gravação (ausente ou desconhecida).
+    result.uncategorized = planned.filter(
+      (entry) =>
+        !existing.has(entry.importHash) &&
+        (entry.categoryRef === null ||
+          (!categoryIndex.byKey.has(entry.categoryRef) &&
+            !categoryIndex.byName.has(entry.categoryRef) &&
+            !willExist.has(entry.categoryRef))),
+    ).length
     result.createdAccounts = [...accountsToCreate.values()].map((account) => account.name)
     result.createdCategories = categoriesToCreate.map((category) => category.name)
     return result
@@ -211,8 +223,10 @@ export async function importEntries(
     previous ??
     (await deps.batches.create(ctx.userId, {
       fingerprint,
-      label: source,
+      label: input.batch?.label ?? source,
       totalRows: input.entries.length,
+      kind: input.batch?.kind,
+      accountId: input.batch?.accountId ?? null,
     }))
   result.batchId = batch.id
 

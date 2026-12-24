@@ -21,6 +21,7 @@ function toRecord(row: {
 /**
  * Lotes de importação (`import_batches`). O lote normalizado não tem formato de arquivo próprio
  * no enum `ImportKind`: é registrado como `CSV`, com o `source` em `fileLabel` (ADR-033).
+ * O lote que vem de arquivo (FC2-F4-01) traz o tipo real, a conta e um rótulo genérico.
  * Lê `transactions` só para conferir hashes; quem grava lançamentos é o ledger.
  */
 export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatchRepository {
@@ -36,7 +37,8 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
       const row = await db.importBatch.create({
         data: {
           userId,
-          kind: 'CSV',
+          kind: input.kind ?? 'CSV',
+          accountId: input.accountId ?? null,
           fileSha256: input.fingerprint,
           fileLabel: input.label,
           totalRows: input.totalRows,
@@ -72,6 +74,29 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
         for (const row of rows) if (row.importHash) found.add(row.importHash)
       }
       return found
+    },
+
+    async listRecent(userId, limit) {
+      const rows = await db.importBatch.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        include: { account: { select: { name: true } } },
+      })
+      return rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        label: row.fileLabel,
+        accountName: row.account?.name ?? null,
+        createdAt: row.createdAt.toISOString(),
+        periodStart: row.periodStart?.toISOString().slice(0, 10) ?? null,
+        periodEnd: row.periodEnd?.toISOString().slice(0, 10) ?? null,
+        totalRows: row.totalRows,
+        newCount: row.newCount,
+        duplicateCount: row.duplicateCount,
+        errorCount: row.errorCount,
+        status: row.status,
+      }))
     },
   }
 }
