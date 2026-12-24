@@ -31,14 +31,18 @@ export async function createFromDraft(
   if (existing) return describeExisting(deps, userId, input.clientRequestId, existing)
 
   const { account } = await loadDraftAccounts(deps, userId, input)
-  const merchantId = input.kind === 'TRANSFER' ? null : await resolveMerchant(deps, userId, input)
+  const rule = input.kind === 'TRANSFER' ? null : await classify(deps, userId, input)
+  const merchantId =
+    input.kind === 'TRANSFER'
+      ? null
+      : await resolveMerchant(deps, userId, rule?.patch.merchantName ?? input.description)
 
   let result: CaptureResult
   try {
     if (input.kind === 'TRANSFER') result = await createTransferCapture(deps, userId, input)
     else if (account.type === 'CREDIT_CARD') {
-      result = await createCardCapture(deps, userId, input, account, merchantId)
-    } else result = await createCashCapture(deps, userId, input, merchantId)
+      result = await createCardCapture(deps, userId, input, account, merchantId, rule)
+    } else result = await createCashCapture(deps, userId, input, merchantId, rule)
   } catch (error) {
     // Corrida entre duas requisições iguais: a outra gravou a chave primeiro.
     if (isLedgerError(error) && error.code === 'LEDGER_DUPLICATE_KEY') {
@@ -59,12 +63,39 @@ export async function createFromDraft(
 async function resolveMerchant(
   deps: CaptureDeps,
   userId: string,
-  input: CaptureInput,
+  description: string,
 ): Promise<string | null> {
   try {
-    return (await deps.merchants.resolve(userId, input.description))?.id ?? null
+    return (await deps.merchants.resolve(userId, description))?.id ?? null
   } catch (error) {
     logFailure('resolução do estabelecimento', error)
+    return null
+  }
+}
+
+type RuleMatch = Awaited<ReturnType<NonNullable<CaptureDeps['rules']>['classify']>>[number]
+
+/** Regras do dono; a categoria informada nunca é trocada. Falha não impede a captura. */
+async function classify(
+  deps: CaptureDeps,
+  userId: string,
+  input: CaptureInput,
+): Promise<RuleMatch | null> {
+  if (!deps.rules) return null
+  try {
+    const kind = input.isRefund ? 'ADJUSTMENT' : input.kind === 'INCOME' ? 'INCOME' : 'EXPENSE'
+    const [match] = await deps.rules.classify(userId, [
+      {
+        description: input.rawText ?? input.description,
+        amountCents: input.amountCents,
+        accountId: input.accountId,
+        kind,
+        categoryId: input.categoryId,
+      },
+    ])
+    return match ?? null
+  } catch (error) {
+    logFailure('regras de categorização', error)
     return null
   }
 }
@@ -77,19 +108,24 @@ function normalizeTags(tags: string[]): string[] {
   return [...new Set(tags.map((tag) => tag.trim().toLocaleLowerCase('pt-BR')).filter(Boolean))]
 }
 
-const categorySourceOf = (input: CaptureInput) =>
-  input.categoryId && input.userLockedFields.includes('categoryId')
-    ? ({ categorySource: 'USER' } as const)
-    : {}
+function categorySourceOf(input: CaptureInput, rule: RuleMatch | null) {
+  if (input.categoryId) {
+    return input.userLockedFields.includes('categoryId')
+      ? ({ categorySource: 'USER' } as const)
+      : {}
+  }
+  return rule?.patch.categoryId ? ({ categorySource: 'RULE' } as const) : {}
+}
 
 async function createCashCapture(
   deps: CaptureDeps,
   userId: string,
   input: CaptureInput,
   merchantId: string | null,
+  rule: RuleMatch | null,
 ): Promise<CaptureResult> {
   const status = statusOf(deps, input.date)
-  const tags = normalizeTags(input.tags)
+  const tags = normalizeTags([...input.tags, ...(rule?.patch.tags ?? [])])
   // Estorno segue a convenção de relatórios e importação: ajuste positivo com a tag, que abate
   // o gasto da categoria em vez de contar como renda.
   const { transaction } = await deps.ledger.createTransaction(
@@ -101,14 +137,15 @@ async function createCashCapture(
       date: input.date,
       description: input.description,
       rawDescription: input.rawText ?? null,
-      categoryId: input.categoryId,
+      categoryId: input.categoryId ?? rule?.patch.categoryId ?? null,
       merchantId,
+      excludeFromBudget: rule?.patch.excludeFromBudget,
       status,
       source: input.source,
       review: 'REVIEWED',
       tags: input.isRefund ? [...new Set([...tags, REFUND_TAG])] : tags,
       occurrenceKey: captureKey(input.clientRequestId),
-      ...categorySourceOf(input),
+      ...categorySourceOf(input, rule),
     },
   )
   return {
@@ -160,6 +197,7 @@ async function createCardCapture(
   input: CaptureInput,
   account: CaptureAccount,
   merchantId: string | null,
+  rule: RuleMatch | null,
 ): Promise<CaptureResult> {
   const ctx = { userId }
   let created
@@ -170,7 +208,7 @@ async function createCardCapture(
       installmentCount: input.installments?.count ?? 1,
       date: input.date,
       description: input.description,
-      categoryId: input.categoryId,
+      categoryId: input.categoryId ?? rule?.patch.categoryId ?? null,
       merchantId,
       source: input.source,
     })
@@ -182,7 +220,7 @@ async function createCardCapture(
   try {
     await deps.ledger.setTransactionLinks(ctx, first.transactionId, {
       occurrenceKey: captureKey(input.clientRequestId),
-      ...categorySourceOf(input),
+      ...categorySourceOf(input, rule),
     })
   } catch (error) {
     try {
@@ -194,7 +232,13 @@ async function createCardCapture(
   }
 
   const transactionIds = created.installments.map((item) => item.transactionId)
-  await tagInstallments(deps, userId, transactionIds, normalizeTags(input.tags))
+  await tagInstallments(
+    deps,
+    userId,
+    transactionIds,
+    normalizeTags([...input.tags, ...(rule?.patch.tags ?? [])]),
+  )
+  await applyRuleToInstallments(deps, userId, input, rule, transactionIds)
 
   return {
     transactionIds,
@@ -220,6 +264,36 @@ async function tagInstallments(
     }
   } catch (error) {
     logFailure('gravação de tags', error)
+  }
+}
+
+/** Origem da categoria nas demais parcelas e "fora do orçamento" em todas. */
+async function applyRuleToInstallments(
+  deps: CaptureDeps,
+  userId: string,
+  input: CaptureInput,
+  rule: RuleMatch | null,
+  transactionIds: string[],
+): Promise<void> {
+  if (!rule) return
+  const exclude = rule.patch.excludeFromBudget
+  const fromRule = !input.categoryId && Boolean(rule.patch.categoryId)
+  try {
+    for (const [index, id] of transactionIds.entries()) {
+      if (exclude !== undefined) {
+        await deps.ledger.updateTransaction(
+          { userId },
+          id,
+          { excludeFromBudget: exclude },
+          { actor: 'SYSTEM' },
+        )
+      }
+      if (fromRule && index > 0) {
+        await deps.ledger.setTransactionLinks({ userId }, id, { categorySource: 'RULE' })
+      }
+    }
+  } catch (error) {
+    logFailure('aplicação de regra nas parcelas', error)
   }
 }
 

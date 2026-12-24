@@ -2,6 +2,7 @@ import { prisma } from '@/server/db'
 import { getAccountsService } from '@/server/modules/accounts/service'
 import { createCategory, createPrismaCategoryRepository } from '@/server/modules/categories'
 import { getLedgerService } from '@/server/modules/ledger/service'
+import { getRulesService } from '@/server/modules/rules/service'
 
 import type { FileImportDeps, ImportCategoryRef, ImportDeps } from '../application/ports'
 import { pdfReader } from './pdf-reader'
@@ -34,6 +35,7 @@ export function getImportDeps(): ImportDeps {
   const categories = createPrismaCategoryRepository(prisma)
   deps = {
     ledger: getLedgerService(),
+    rules: getRulesService(),
     batches: createPrismaImportBatchRepository(prisma),
     accounts: {
       async list(userId) {

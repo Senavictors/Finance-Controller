@@ -1,4 +1,5 @@
 import type { LedgerService } from '@/server/modules/ledger'
+import type { RulesService } from '@/server/modules/rules'
 
 import type { ImportFileKind, ParseResult, PdfImportKind } from '../domain/file/types'
 
@@ -141,6 +142,8 @@ export interface ImportDeps {
   accounts: ImportAccountsPort
   categories: ImportCategoriesPort
   batches: ImportBatchRepository
+  /** Regras de categorização (FC2-F4-03); sem elas o lançamento entra como veio. */
+  rules?: Pick<RulesService, 'classify'>
 }
 
 /** Dependências da importação de arquivo: as do lote normalizado mais a leitura de PDF. */

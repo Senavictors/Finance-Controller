@@ -1,14 +1,14 @@
 ---
 id: FC2-F4-03
 title: Limpeza de descrição bancária + motor de regras
-status: backlog
+status: review
 type: feature
 phase: F4
 wave: 1
 owner: dominio-financeiro
 depends_on: [FC2-F2-02]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [merchants, rules, imports, ledger]
 related_use_cases: []
 related_adrs: [ADR-024, ADR-023, ADR-002]
@@ -188,11 +188,32 @@ Regex do usuário é vetor de ReDoS (RN, CA-08); queries sempre com `userId`; a�
 
 ## Registro de execução
 ### Alterações realizadas
+- `cleanBankDescription` e tabela de prefixos; motor de regras puro, segurança de regex, use-cases (CRUD, prévia, lote, retroativo), repositórios Prisma e em memória.
+- Importação e captura consultam o motor para lançamento sem categoria.
+- Tools `regras` (ainda não ligadas em `registry.ts`/`service.ts`; o orquestrador liga).
+- Corrigido `merchantName`: a marca `uber` casava com "Uberlandia".
+
 ### Arquivos principais
+`src/server/modules/rules/`, `src/server/modules/merchants/domain/clean-bank-description.ts`, `src/server/modules/tools/domains/regras*.ts`.
+
 ### Decisões
+- Ação `setMerchant { name }` (a chave é derivada do nome).
+- Retroativo restrito a lançamentos sem categoria (escopo pedido pelo orquestrador); a prévia de uma regra olha todo o histórico.
+- Movida para `completed/` por instrução do orquestrador, com `status: review`: não houve parecer do `qa-revisor` (ADR-031).
+
 ### Divergências
+- O gancho `Enricher` citado na task não existe no código; a integração é por dependência opcional `rules` em `ImportDeps` e `CaptureDeps`.
+- A tabela do caso de teste previa `mercadolivre` como chave; a chave da F2-02 é `mercado livre`.
+- Nenhuma migration criada.
+
 ### Pendências
+- CA-05 e CA-06 (regra aprendida e rejeições): precisam de `Transaction.appliedRuleId` (FK para `Rule`, `SetNull`) e `Rule.rejections Int @default(0)`.
+- CA-09: rotas `/api/rules` (fora do escopo pedido).
+- `setKind`, `setNature`, `setAccount`; `markReviewed` no retroativo.
+- CA-04 (aplicação em lotes de 500) e testes de integração com Postgres: aplicação é um lançamento por vez.
 
 ## Validação
+- `npx tsc --noEmit -p .`, `npx eslint src/server`, `npx vitest run src/server`, `npm run guard:data`, Prettier. `next build` não rodado (instrução).
 
 ## Handoff
+Ligar `REGRAS_TOOLS` e `getRegrasDeps` no registro das tools.

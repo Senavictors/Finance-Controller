@@ -3,6 +3,7 @@ import { createPrismaAccountRepository } from '@/server/modules/accounts'
 import { getCardsService } from '@/server/modules/cards/service'
 import { prismaCategoryRepository } from '@/server/modules/categories/infra/default-repository'
 import { getLedgerService } from '@/server/modules/ledger/service'
+import { getRulesService } from '@/server/modules/rules/service'
 import { createCaptureService, type CaptureService } from '../application/capture-service'
 import { merchantsAdapter } from './merchants-adapter'
 import {
@@ -24,6 +25,7 @@ export function getCaptureService(): CaptureService {
     history: createHistoryReader(prisma),
     cycleSettings: createCycleSettingsReader(prisma),
     merchants: merchantsAdapter,
+    rules: getRulesService(),
     clock: () => new Date(),
   })
   return service

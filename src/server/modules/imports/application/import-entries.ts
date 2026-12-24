@@ -75,6 +75,37 @@ function indexCategories(categories: readonly ImportCategoryRef[]) {
   return { byKey, byName }
 }
 
+/**
+ * Regras do dono sobre os lançamentos a gravar, na ordem de `entries`. Falha nas regras não
+ * derruba a importação.
+ */
+async function classifyEntries(
+  deps: ImportDeps,
+  userId: string,
+  entries: readonly PlannedEntry[],
+  accountId: (entry: PlannedEntry) => string,
+  categoryId: (entry: PlannedEntry) => string | null,
+  write: boolean,
+) {
+  if (!deps.rules || entries.length === 0) return []
+  try {
+    return await deps.rules.classify(
+      userId,
+      entries.map((entry) => ({
+        description: entry.description,
+        amountCents: entry.ledgerAmount,
+        accountId: accountId(entry),
+        kind: entry.ledgerKind,
+        categoryId: categoryId(entry),
+      })),
+      { resolveMerchants: write },
+    )
+  } catch (error) {
+    console.error('[imports] regras falharam:', error instanceof Error ? error.name : 'unknown')
+    return []
+  }
+}
+
 function periodOf(planned: readonly PlannedEntry[]) {
   if (planned.length === 0) return null
   const times = planned.map((entry) => entry.date.getTime())
@@ -171,15 +202,25 @@ export async function importEntries(
   if (dryRun) {
     result.duplicates = planned.filter((entry) => existing.has(entry.importHash)).length
     result.imported = planned.length - result.duplicates
-    // Prévia do que entraria sem categoria: o mesmo critério da gravação (ausente ou desconhecida).
-    result.uncategorized = planned.filter(
+    // Prévia do que entraria sem categoria: o mesmo critério da gravação (ausente ou
+    // desconhecida, e nenhuma regra que categorize).
+    const pending = planned.filter(
       (entry) =>
         !existing.has(entry.importHash) &&
         (entry.categoryRef === null ||
           (!categoryIndex.byKey.has(entry.categoryRef) &&
             !categoryIndex.byName.has(entry.categoryRef) &&
             !willExist.has(entry.categoryRef))),
-    ).length
+    )
+    const outcomes = await classifyEntries(
+      deps,
+      ctx.userId,
+      pending,
+      (entry) => accounts.get(entry.accountKey)?.id ?? '',
+      () => null,
+      false,
+    )
+    result.uncategorized = pending.filter((_, index) => !outcomes[index]?.patch.categoryId).length
     result.createdAccounts = [...accountsToCreate.values()].map((account) => account.name)
     result.createdCategories = categoriesToCreate.map((category) => category.name)
     return result
@@ -230,6 +271,26 @@ export async function importEntries(
     }))
   result.batchId = batch.id
 
+  const categoryOf = (entry: PlannedEntry) =>
+    entry.categoryRef
+      ? resolveCategory(
+          categoryIndex.byKey,
+          categoryIndex.byName,
+          entry.categoryRef,
+          entry.ledgerKind === 'INCOME' ? 'INCOME' : 'EXPENSE',
+        )
+      : null
+  const fresh = planned.filter((entry) => !existing.has(entry.importHash))
+  const outcomes = await classifyEntries(
+    deps,
+    ctx.userId,
+    fresh,
+    (entry) => accounts.get(entry.accountKey)!.id,
+    (entry) => categoryOf(entry)?.id ?? null,
+    true,
+  )
+  const byHash = new Map(fresh.map((entry, index) => [entry.importHash, outcomes[index]]))
+
   const failures: EntryIssue[] = []
   for (const entry of planned) {
     if (existing.has(entry.importHash)) {
@@ -237,10 +298,11 @@ export async function importEntries(
       continue
     }
     const account = accounts.get(entry.accountKey)!
-    const wanted = entry.ledgerKind === 'INCOME' ? 'INCOME' : 'EXPENSE'
-    const category = entry.categoryRef
-      ? resolveCategory(categoryIndex.byKey, categoryIndex.byName, entry.categoryRef, wanted)
-      : null
+    const category = categoryOf(entry)
+    const rule = byHash.get(entry.importHash)
+    const ruleCategoryId = category ? null : (rule?.patch.categoryId ?? null)
+    const categoryId = category?.id ?? ruleCategoryId
+    const reviewed = categoryId !== null || rule?.patch.markReviewed === true
     try {
       await deps.ledger.createTransaction(
         { userId: ctx.userId },
@@ -251,19 +313,21 @@ export async function importEntries(
           date: entry.date,
           description: entry.description,
           rawDescription: entry.description,
-          categoryId: category?.id ?? null,
-          categorySource: category ? 'IMPORT' : null,
+          categoryId,
+          categorySource: category ? 'IMPORT' : ruleCategoryId ? 'RULE' : null,
+          merchantId: rule?.merchantId ?? null,
+          excludeFromBudget: rule?.patch.excludeFromBudget,
           status: entry.status,
           source: 'IMPORT',
-          review: category ? 'REVIEWED' : 'NEEDS_REVIEW',
-          tags: entry.tags,
+          review: reviewed ? 'REVIEWED' : 'NEEDS_REVIEW',
+          tags: [...entry.tags, ...(rule?.patch.tags ?? [])],
           notes: entry.notes,
           importBatchId: batch.id,
           importHash: entry.importHash,
         },
       )
       result.imported += 1
-      if (!category) result.uncategorized += 1
+      if (categoryId === null) result.uncategorized += 1
     } catch (error) {
       if (isLedgerError(error) && error.code === 'LEDGER_DUPLICATE_KEY') {
         result.duplicates += 1
