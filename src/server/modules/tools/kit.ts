@@ -1,0 +1,60 @@
+/**
+ * Peças comuns das tools (ADR-025, ADR-033). Cada domínio declara as suas tools em
+ * `./domains/<dominio>.ts` contra uma interface de dependências própria; o registro
+ * (`./registry`) junta tudo e a borda (`./service`) liga ao Prisma real.
+ */
+import { z } from 'zod'
+
+export interface ToolContext {
+  userId: string
+}
+
+/** Erro de uso da tool, com mensagem segura para devolver ao agente. */
+export class ToolError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ToolError'
+  }
+}
+
+/** Tool de um domínio, tipada pelas dependências `D` desse domínio. */
+export interface DomainTool<D> {
+  name: string
+  title: string
+  description: string
+  /** Tool de escrita: só é publicada com a escrita habilitada. */
+  write: boolean
+  destructive?: boolean
+  schema: z.ZodType
+  run(deps: D, ctx: ToolContext, args: unknown): Promise<unknown>
+}
+
+/** Declara uma tool validando `args` pelo schema antes de chamar `run`. */
+export function defineTool<D, S extends z.ZodType>(tool: {
+  name: string
+  title: string
+  description: string
+  write: boolean
+  destructive?: boolean
+  schema: S
+  run(deps: D, ctx: ToolContext, args: z.infer<S>): Promise<unknown>
+}): DomainTool<D> {
+  return { ...tool, run: (deps, ctx, args) => tool.run(deps, ctx, tool.schema.parse(args)) }
+}
+
+export const dateString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .describe('Data AAAA-MM-DD')
+
+/** Centavos inteiros → reais com duas casas, para a saída das tools. */
+export const reais = (cents: number) => Math.round(cents) / 100
+
+/** Normaliza nomes para comparar sem diferenciar maiúsculas e espaços nas pontas. */
+export const norm = (value: string) => value.trim().toLocaleLowerCase('pt-BR')
+
+/** Data de calendário AAAA-MM-DD → `Date` ao meio-dia UTC (regra do projeto). */
+export const toNoonUtc = (date: string) => new Date(`${date}T12:00:00.000Z`)
+
+/** `Date` → AAAA-MM-DD. */
+export const toDay = (date: Date) => date.toISOString().slice(0, 10)

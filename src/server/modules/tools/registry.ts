@@ -8,6 +8,10 @@ import { z } from 'zod'
 import type { ImportEntriesInput, ImportEntriesResult } from '@/server/modules/imports'
 import type { FinancialReport, ReportTxn } from '@/server/modules/reports'
 
+import { ToolError, type ToolContext } from './kit'
+
+export { ToolError, type ToolContext }
+
 const dateString = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -130,10 +134,6 @@ export interface ToolDeps {
     },
   ): Promise<void>
   deleteTxn(userId: string, id: string): Promise<void>
-}
-
-export interface ToolContext {
-  userId: string
 }
 
 export interface ToolDefinition {
@@ -339,14 +339,6 @@ export const TOOLS: readonly ToolDefinition[] = [
     },
   }),
 ]
-
-/** Erro de uso da tool, com mensagem segura para devolver ao agente. */
-export class ToolError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ToolError'
-  }
-}
 
 export function listTools(opts: { writeEnabled: boolean }): ToolDefinition[] {
   return TOOLS.filter((tool) => opts.writeEnabled || !tool.write)
