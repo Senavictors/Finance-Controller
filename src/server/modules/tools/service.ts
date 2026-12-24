@@ -7,9 +7,12 @@ import { getLedgerService } from '@/server/modules/ledger/service'
 import { getFinancialReport, listReportTxns } from '@/server/modules/reports/service'
 
 import { getCartoesDeps } from './domains/cartoes-deps'
+import { getConciliacaoDeps } from './domains/conciliacao-deps'
 import { getContasDeps } from './domains/contas-deps'
 import { getDividasRendaDeps } from './domains/dividas-renda-deps'
 import { getPlanejamentoDeps } from './domains/planejamento-deps'
+import { getRegrasDeps } from './domains/regras-deps'
+import { getRelatoriosDeps } from './domains/relatorios-deps'
 import type { DomainDeps, ToolDeps } from './registry'
 
 let deps: ToolDeps | undefined
@@ -29,6 +32,15 @@ function lazyDomains(): DomainDeps {
     },
     get dividasRenda() {
       return (cache.dividasRenda ??= getDividasRendaDeps())
+    },
+    get regras() {
+      return (cache.regras ??= getRegrasDeps())
+    },
+    get conciliacao() {
+      return (cache.conciliacao ??= getConciliacaoDeps())
+    },
+    get relatorios() {
+      return (cache.relatorios ??= getRelatoriosDeps())
     },
   }
 }

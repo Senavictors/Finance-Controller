@@ -9,9 +9,12 @@ import type { ImportEntriesInput, ImportEntriesResult } from '@/server/modules/i
 import type { FinancialReport, ReportTxn } from '@/server/modules/reports'
 
 import { CARTOES_TOOLS, type CartoesDeps } from './domains/cartoes'
+import { CONCILIACAO_TOOLS, type ConciliacaoDeps } from './domains/conciliacao'
 import { CONTAS_TOOLS, type ContasDeps } from './domains/contas'
 import { DIVIDAS_RENDA_TOOLS, type DividasRendaDeps } from './domains/dividas-renda'
 import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './domains/planejamento'
+import { REGRAS_TOOLS, type RegrasDeps } from './domains/regras'
+import { RELATORIOS_TOOLS, type RelatoriosDeps } from './domains/relatorios'
 import { dateString, ToolError, type DomainTool, type ToolContext } from './kit'
 
 export { ToolError, type ToolContext }
@@ -143,6 +146,9 @@ export interface DomainDeps {
   cartoes: CartoesDeps
   planejamento: PlanejamentoDeps
   dividasRenda: DividasRendaDeps
+  regras: RegrasDeps
+  conciliacao: ConciliacaoDeps
+  relatorios: RelatoriosDeps
 }
 
 export interface ToolDefinition {
@@ -370,6 +376,9 @@ export const TOOLS: readonly ToolDefinition[] = [
   ...fromDomain('cartoes', CARTOES_TOOLS),
   ...fromDomain('planejamento', PLANEJAMENTO_TOOLS),
   ...fromDomain('dividasRenda', DIVIDAS_RENDA_TOOLS),
+  ...fromDomain('regras', REGRAS_TOOLS),
+  ...fromDomain('conciliacao', CONCILIACAO_TOOLS),
+  ...fromDomain('relatorios', RELATORIOS_TOOLS),
 ]
 
 export function listTools(opts: { writeEnabled: boolean }): ToolDefinition[] {
