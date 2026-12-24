@@ -87,6 +87,12 @@ Status (`getStatementStatus`, com `now` injetado): `OPEN` antes de fechar; `CLOS
 
 Na tela `Mais > Contas`, ao mudar um dos dias de um cartão aparece "Aplicar os novos dias": "Faturas em aberto" (padrão) chama a rota depois do `PATCH`; "Só as próximas" não recalcula. O cartão ativo com os dois dias tem também a ação "Recalcular faturas" (confirmação em 2 passos), para repetir depois de uma falha. A mensagem informa quantos lançamentos mudaram e, se houver, quantos ficaram na fatura já paga.
 
+## Visão da tela (`getCardOverview`, FC2-F3-06)
+
+`application/card-overview.ts`, exposto na fachada. Entrada: `accountId` e `statementKey` opcional (desconhecida = fatura atual). Roda `syncCardStatuses` do cartão, lê faturas e compras uma vez (reaproveitadas por `getCardSummary`) e faz uma leitura dos lançamentos da conta. `openPrevious` traz as faturas anteriores em aberto (da mais recente à mais antiga) e o total. Só compras com `installmentCount >= 2` entram em parcelas por mês, na parte de parcelas das próximas e nas compras parceladas. Devolve a fatura atual (`id: null` quando o ciclo ainda não tem fatura gravada), próximas (com a parte de parcelas), anteriores, parcelas por mês, compras parceladas (`nextNumber/installmentCount`, valor, término) e os itens e totais da fatura selecionada. Sem rota HTTP.
+
+`groupInstallmentsByStatement` (`domain/installment-months.ts`) soma as parcelas não antecipadas das faturas posteriores à atual. A fatura de cada parcela é a do vínculo do ledger (respeita lançamento movido) e, sem vínculo, a do ciclo (`getStatementCycle`).
+
 ## Ordem de locks (concorrência)
 
 Compra de parcelas (antecipar/apagar) -> faturas (`SELECT ... FOR UPDATE` ordenado por id; criação em ordem de `statementKey`) -> ledger (contas por id, ver `ledger.md`). Todo use-case trava a(s) fatura(s) **antes** de chamar o ledger; a transação é a do `ledger.runInTransaction` e o `PrismaCardsRepository` escreve nela por `prismaClientOf(uow.tx)`. Nenhum `prisma.transaction.*` direto em `cards` (guard `ledger-boundaries`).

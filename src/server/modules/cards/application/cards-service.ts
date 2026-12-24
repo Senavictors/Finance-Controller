@@ -1,4 +1,5 @@
 import { advanceInstallments, type AdvanceInstallmentsInput } from './advance-installments'
+import { getCardOverview, type CardOverviewOptions } from './card-overview'
 import { createCardPurchase, type CreateCardPurchaseInput } from './create-card-purchase'
 import { deleteCardPurchase } from './delete-card-purchase'
 import {
@@ -43,6 +44,8 @@ export function createCardsService(deps: CardsDeps) {
     getStatementDetail: (ctx: CardsContext, statementId: string) =>
       getStatementDetail(deps, ctx, statementId),
     getCardSummary: (ctx: CardsContext, accountId: string) => getCardSummary(deps, ctx, accountId),
+    getCardOverview: (ctx: CardsContext, accountId: string, options?: CardOverviewOptions) =>
+      getCardOverview(deps, ctx, accountId, options),
   }
 }
 
