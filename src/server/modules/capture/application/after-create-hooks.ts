@@ -45,15 +45,20 @@ export async function runAfterCreate(
 
 /**
  * Casa a captura com um previsto (FC2-F4-04). Ajusta o resultado: se o previsto absorveu o
- * lançamento, os ids passam a ser os dele. Compra no cartão fica fora (parcela não é absorvida).
+ * lançamento, os ids passam a ser os dele. Compra no cartão: só a de uma parcela, via `adopt`
+ * (a compra fica e assume a ocorrência); parcelada não casa.
  */
 export function matchPlannedHook(
   match: (userId: string, transactionId: string) => Promise<MatchIncomingResult>,
+  adopt?: (userId: string, transactionId: string) => Promise<MatchIncomingResult>,
 ): AfterCreateHook {
   return async (result, ctx) => {
     const first = ctx.transactionIds[0]
-    if (!first || result.purchaseId !== null || result.status === 'PLANNED') return
-    const outcome = await match(ctx.userId, first)
+    if (!first || result.status === 'PLANNED') return
+    const run =
+      result.purchaseId === null ? match : ctx.transactionIds.length === 1 ? adopt : undefined
+    if (!run) return
+    const outcome = await run(ctx.userId, first)
     if (outcome.status === 'NO_MATCH') return
     if (outcome.applied) result.transactionIds = [outcome.transactionId]
     result.match = {

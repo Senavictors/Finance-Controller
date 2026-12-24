@@ -40,7 +40,7 @@ No job, previstos com data <= hoje viram `CLEARED` com `review = NEEDS_REVIEW`. 
 
 ## Matching
 
-`matchPlanned(incoming, candidates)` (puro). Elimina: outra conta, usuário ou destino; sinal oposto; fora de `±dayTolerance` dias; previsto que não é `PLANNED`; série inativa.
+`matchPlanned(incoming, candidates)` (puro). Elimina: outra conta, usuário ou destino; sinal oposto; fora de `±dayTolerance` dias; previsto que não é `PLANNED` nem ocorrência ainda sem cobrança real (FC2-EX-13, ver `matching-e-transferencias.md`); série inativa.
 
 | parcela  | peso | regra                                                                 |
 | -------- | ---- | --------------------------------------------------------------------- |

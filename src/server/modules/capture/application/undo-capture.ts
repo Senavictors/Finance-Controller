@@ -36,12 +36,12 @@ export async function undoCapture(
   }
 
   const ctx = { userId }
-  if (absorbed) {
-    return undoAbsorbed(deps, userId, first)
-  }
   const purchase = first.transferId
     ? null
     : await deps.purchases.findByTransaction(userId, first.id)
+  if (absorbed) {
+    return undoAbsorbed(deps, userId, first, purchase?.purchaseId ?? null)
+  }
   let txns: LedgerTxn[] = [first]
   if (first.transferId) txns = await transferLegs(deps, userId, first)
   else if (purchase) {
@@ -77,11 +77,13 @@ export async function undoCapture(
 /**
  * A captura confirmou um previsto: apaga o efetivado e devolve o previsto na mesma transação,
  * com a mesma chave de ocorrência. Valor, data (a da chave) e descrição saem do confirmado.
+ * Compra no cartão que assumiu a ocorrência é apagada antes, pelo módulo de cartões.
  */
 async function undoAbsorbed(
   deps: CaptureDeps,
   userId: string,
   txn: LedgerTxn,
+  purchaseId: string | null,
 ): Promise<UndoCaptureResult> {
   if (txn.status === 'RECONCILED' || txn.transferId !== null) {
     throw new CaptureError(
@@ -90,8 +92,9 @@ async function undoAbsorbed(
     )
   }
   const planned = /\d{4}-\d{2}-\d{2}$/.exec(txn.occurrenceKey ?? '')?.[0]
+  if (purchaseId) await deps.cards.deleteCardPurchase({ userId }, purchaseId)
   await deps.ledger.runInTransaction({ userId }, async (uow) => {
-    await uow.deleteTransaction(txn.id)
+    if (!purchaseId) await uow.deleteTransaction(txn.id)
     await uow.createTransaction({
       accountId: txn.accountId,
       kind: txn.kind,

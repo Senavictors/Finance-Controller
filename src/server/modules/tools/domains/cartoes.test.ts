@@ -53,7 +53,7 @@ function setup() {
         ...extra,
       },
     )
-  return { env, call, buy }
+  return { env, call, buy, deps }
 }
 
 type Statement = { fatura: string; total: number; pago: number; emAberto: number }
@@ -233,5 +233,27 @@ describe('idempotência por clientRequestId (cartão)', () => {
     await expect(buy({ ...retry, category: 'sintetico-inexistente' })).rejects.toThrow(ToolError)
     await expect(buy({ ...retry, amountCents: 1, installments: 2 })).rejects.toThrow()
     expect(await buy(retry)).toMatchObject({ jaExistia: false })
+  })
+})
+
+describe('criar_compra_no_cartao e assinatura (FC2-EX-13)', () => {
+  it('só a compra à vista procura a ocorrência, e falha no matching não derruba a compra', async () => {
+    const { call, deps } = setup()
+    const seen: string[] = []
+    deps.adoptOccurrence = async (_userId, transactionId) => {
+      seen.push(transactionId)
+      throw new Error('sintetico')
+    }
+    const buy = (installments: number) =>
+      call<{ parcelas: Array<{ lancamentoId: string }> }>('criar_compra_no_cartao', {
+        card: CARD,
+        date: '2026-10-02',
+        amountCents: 6_000,
+        installments,
+        description: 'sintetico-assinatura',
+      })
+    const single = await buy(1)
+    await buy(3)
+    expect(seen).toEqual([single.parcelas[0]!.lancamentoId])
   })
 })

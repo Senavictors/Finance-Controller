@@ -120,6 +120,8 @@ export interface CaptureMerchantsPort {
 export interface CaptureDeps {
   /** Matching com previstos (ADR-020); ausente desliga. */
   matchPlanned?: (userId: string, transactionId: string) => Promise<MatchIncomingResult>
+  /** Compra à vista no cartão que assume a ocorrência de uma série (FC2-EX-13). */
+  adoptOccurrence?: (userId: string, transactionId: string) => Promise<MatchIncomingResult>
   ledger: Pick<
     LedgerService,
     | 'createTransaction'

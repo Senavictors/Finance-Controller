@@ -52,7 +52,9 @@ export async function createFromDraft(
     throw error
   }
 
-  const extra: AfterCreateHook[] = deps.matchPlanned ? [matchPlannedHook(deps.matchPlanned)] : []
+  const extra: AfterCreateHook[] = deps.matchPlanned
+    ? [matchPlannedHook(deps.matchPlanned, deps.adoptOccurrence)]
+    : []
   if (merchantId) extra.push(() => deps.merchants.refresh(userId, merchantId))
   await runAfterCreate(
     result,

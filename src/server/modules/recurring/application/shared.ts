@@ -34,6 +34,23 @@ export function isUnlinkedAutoConfirmed(txn: LedgerTxn, series: SeriesRecord | u
   )
 }
 
+/**
+ * Ocorrência de série que ainda não representa um lançamento real, mesmo fora de `PLANNED`
+ * (FC2-EX-13): a sincronização do cartão promove por data (`PENDING`, e `CLEARED` quando a fatura
+ * fecha) sem cobrança do banco. Critério só por dados: origem `RECURRING`, chave da própria série e
+ * sem `importHash` (o casamento deixa `importHash` ou trava a data). Em `CLEARED`, data ou valor
+ * travados indicam confirmação do dono; fora do cartão e sem `autoConfirm`, `CLEARED` só vem de
+ * confirmação manual. `RECONCILED` nunca.
+ */
+export function isAwaitingRealCharge(txn: LedgerTxn, series?: SeriesRecord): boolean {
+  if (isUnlinkedAutoConfirmed(txn, series)) return true
+  if (txn.seriesId === null || txn.source !== 'RECURRING' || txn.importHash !== null) return false
+  if (txn.occurrenceKey?.startsWith(occurrencePrefix(txn.seriesId)) !== true) return false
+  if (txn.status === 'PENDING') return true
+  if (txn.status !== 'CLEARED' || txn.userLocked.amount || txn.userLocked.date) return false
+  return txn.statementId !== null || txn.kind === 'CARD_PAYMENT'
+}
+
 export function resolveToday(deps: Pick<RecurringDeps, 'clock'>, today?: string): string {
   if (today === undefined) return todayInZone(deps.clock())
   fromIsoDate(today)
