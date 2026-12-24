@@ -1,4 +1,9 @@
-import type { LedgerService, LedgerWarning, TransactionHandle } from '@/server/modules/ledger'
+import type {
+  LedgerService,
+  LedgerUnitOfWork,
+  LedgerWarning,
+  TransactionHandle,
+} from '@/server/modules/ledger'
 
 import type { AccountRecord, NormalizedAccountFields } from '../domain/types'
 
@@ -65,6 +70,15 @@ export interface AccountDeps {
     accountId: string,
     limit: number,
   ) => Promise<{ used: number; available: number; excess: number }>
+  /**
+   * Lança a dívida inicial do cartão na fatura aberta (módulo `cards`), na mesma transação.
+   * Sem ele (testes só do ledger), o lançamento marcado nasce sem fatura.
+   */
+  cardOpeningDebt?: (
+    userId: string,
+    uow: LedgerUnitOfWork,
+    input: { accountId: string; amount: number; date: Date },
+  ) => Promise<void>
 }
 
 export type AccountWarning =

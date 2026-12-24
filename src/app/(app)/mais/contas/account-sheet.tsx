@@ -245,7 +245,7 @@ function AccountForm({
         isCard ? (
           <MoneyField
             label="Dívida atual do cartão"
-            hint="Quanto já está devendo hoje. Deixe em branco se estiver zerado."
+            hint="Só a dívida que você NÃO vai lançar nem importar depois: se importar as compras dessa mesma fatura, o valor dobra. Deixe em branco se estiver zerado."
             error={errors.openingBalance?.[0]}
             valueCents={form.openingCents}
             onChangeCents={(cents) => set('openingCents', cents)}

@@ -1,4 +1,4 @@
-import type { AccountPosition } from '@/server/modules/ledger'
+import { OPENING_DEBT_TAG, type AccountPosition } from '@/server/modules/ledger'
 
 import { normalizeName } from './validation'
 import {
@@ -20,12 +20,12 @@ export interface TxnSummary {
   kind: string
   description: string
   excludeFromBudget: boolean
+  tags?: readonly string[]
 }
 
 export function isOpeningTxn(txn: TxnSummary): boolean {
-  return (
-    txn.kind === 'ADJUSTMENT' && txn.description === OPENING_DESCRIPTION && txn.excludeFromBudget
-  )
+  if (txn.kind !== 'ADJUSTMENT' || !txn.excludeFromBudget) return false
+  return txn.description === OPENING_DESCRIPTION || txn.tags?.includes(OPENING_DEBT_TAG) === true
 }
 
 /**

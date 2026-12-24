@@ -21,6 +21,8 @@ export function getAccountsService(): AccountsService {
     newId: () => randomUUID(),
     cardUsage: (userId, accountId, limit) =>
       getCardsService().getCardUsage({ userId }, accountId, limit),
+    cardOpeningDebt: (userId, uow, input) =>
+      getCardsService().recordOpeningDebt({ userId }, uow, input),
   })
   return service
 }

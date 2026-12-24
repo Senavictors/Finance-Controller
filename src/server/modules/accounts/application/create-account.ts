@@ -27,7 +27,8 @@ export interface CreateAccountResult {
 
 /**
  * Cria a conta, a linha zerada de `AccountBalance` e, se houver saldo inicial, o `ADJUSTMENT`
- * "Saldo inicial" (`CLEARED`, fora do orçamento) numa única transação do ledger (RN-01).
+ * "Saldo inicial" (`CLEARED`, fora do orçamento) numa única transação do ledger (RN-01). Em
+ * cartão, a dívida vira o "Saldo anterior" da fatura aberta, com a tag reservada (FC2-EX-12).
  * Falhou em qualquer passo, nada é criado.
  */
 export async function createAccount(
@@ -56,13 +57,22 @@ export async function createAccount(
   const { record, position } = await deps.ledger.runInTransaction({ userId }, async (uow) => {
     const created = await deps.accounts.insert({ ...fields, id, userId, sortOrder }, uow.tx)
     await uow.openAccountBalance(id)
-    if (openingBalance !== 0) {
+    // Cartão: a dívida inicial é cobrada pela fatura aberta (FC2-EX-12).
+    const cardDebt = fields.type === 'CREDIT_CARD' && openingBalance < 0
+    if (cardDebt && deps.cardOpeningDebt) {
+      await deps.cardOpeningDebt(userId, uow, {
+        accountId: id,
+        amount: openingBalance,
+        date: openingDate,
+      })
+    } else if (openingBalance !== 0) {
       await uow.createTransaction({
         accountId: id,
         kind: 'ADJUSTMENT',
         amount: openingBalance,
         date: openingDate,
         description: OPENING_DESCRIPTION,
+        openingDebt: cardDebt,
         status: 'CLEARED',
         source: 'MANUAL',
         review: 'REVIEWED',
@@ -72,8 +82,13 @@ export async function createAccount(
     return { record: created, position: await uow.getAccountPosition(id) }
   })
 
-  return {
-    account: await viewFrom(deps, userId, record, position),
-    warnings: position.warnings.map((warning) => warning.code),
+  const account = await viewFrom(deps, userId, record, position)
+  const warnings: AccountWarning[] = position.warnings
+    .map((warning) => warning.code)
+    .filter((code) => code !== 'CREDIT_LIMIT_EXCEEDED')
+  // No cartão o excesso é o do limite usado (`cards`), não o do saldo.
+  if (account.usage.kind === 'CREDIT' && account.usage.excess > 0) {
+    warnings.push('CREDIT_LIMIT_EXCEEDED')
   }
+  return { account, warnings }
 }

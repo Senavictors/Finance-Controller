@@ -208,7 +208,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'listar_contas',
     title: 'Contas e saldos',
     description:
-      'Contas com tipo, saldo atual e previsto em reais; cartões trazem limite, fechamento e vencimento. Arquivadas só com includeArchived.',
+      'Contas com tipo, saldo atual e previsto em reais; cartões trazem limite, limiteDisponivel (limite menos o limite usado: faturas em aberto e parcelas futuras, que pode diferir do saldo devido), fechamento e vencimento. Arquivadas só com includeArchived.',
     write: false,
     schema: z.object({ includeArchived: z.boolean().optional() }),
     async run(deps, ctx, args) {
@@ -224,7 +224,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'criar_conta',
     title: 'Criar conta',
     description:
-      'Cria uma conta. CREDIT_CARD exige creditLimitCents, closingDay e dueDay. openingBalanceCents é o saldo inicial assinado (em cartão, dívida existente, negativa). ' +
+      'Cria uma conta. CREDIT_CARD exige creditLimitCents, closingDay e dueDay. openingBalanceCents é o saldo inicial assinado (em cartão, dívida existente, negativa, que entra na fatura aberta como "Saldo anterior"). ' +
       RETRY_HINT,
     write: true,
     schema: z.object({
@@ -235,7 +235,11 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       closingDay: day.optional(),
       dueDay: day.optional(),
       overdraftLimitCents: z.number().int().min(0).max(2_000_000_000).optional(),
-      openingBalanceCents: signedCents.optional(),
+      openingBalanceCents: signedCents
+        .optional()
+        .describe(
+          'Saldo inicial em centavos, com sinal. Em cartão é só a dívida que NÃO será lançada nem importada depois: importar as compras dessa mesma fatura dobra o valor.',
+        ),
       openingDate: dateString.optional(),
       clientRequestId: operationKey,
     }),
@@ -583,7 +587,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'posicao_geral',
     title: 'Posição geral',
     description:
-      'Posição de hoje: caixa, investimentos, dívida de cartão e saldo de cada conta ativa, em reais.',
+      'Posição de hoje: caixa, investimentos, dívida em cartões (saldo devido hoje; não é o limite usado, que soma faturas em aberto e parcelas futuras) e saldo de cada conta ativa, em reais.',
     write: false,
     schema: z.object({}),
     async run(deps, ctx) {

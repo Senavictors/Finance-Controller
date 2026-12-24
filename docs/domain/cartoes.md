@@ -48,11 +48,17 @@ Tudo em dia de calendário ao meio-dia UTC (ADR-002); nenhuma função do domín
 
 O "usado" do cartão (`cardUsage`, FC2-EX-08 e FC2-EX-09) é a dívida em aberto, calculada dos lançamentos do cartão: o que falta pagar em cada fatura (com as parcelas futuras de compras já feitas), menos faturas com crédito, mais lançamentos ainda sem fatura. Regras:
 
-- `ADJUSTMENT` sem fatura é acerto de saldo (saldo inicial, importação, conferência) e não conta, positivo ou negativo. Exceção: o estorno (tag `estorno`), que abate.
+- `ADJUSTMENT` sem fatura é acerto de saldo (saldo inicial antigo, importação, conferência) e não conta, positivo ou negativo. Exceções: o estorno (tag `estorno`), que abate, e a dívida inicial marcada (tag `saldo-inicial`), que conta.
 - Assinatura prevista (`PLANNED` com `seriesId`) de data futura não ocupa limite; quando a data chega, conta.
 - `CARD_PAYMENT` e `TRANSFER` sem fatura não contam: pagamento importado sem vínculo com fatura não abate. O mesmo vale para pagamento sem a compra correspondente.
 
-O mesmo número (`getCardUsage`) vai para Cartões, Contas (tela, rota e tools de contas, pelo porto `cardUsage` de `accounts`), `resumo_do_cartao` e o aviso `LIMIT_EXCEEDED` da compra (que **não bloqueia**). Seguem pelo saldo do ledger: o campo `position.usage` da resposta de criação de compra, o total `cardDebt` das contas e o aviso `CREDIT_LIMIT_EXCEEDED` do ledger.
+O mesmo número (`getCardUsage`) vai para Cartões, Contas (tela, rota e tools de contas, pelo porto `cardUsage` de `accounts`), `resumo_do_cartao` e o aviso `LIMIT_EXCEEDED` da compra (que **não bloqueia**). A resposta da compra (`position.usage` e o aviso `CREDIT_LIMIT_EXCEEDED`) e a da criação de conta refazem o uso com o mesmo cálculo (`withCardUsage`). Seguem pelo saldo do ledger: o total `cardDebt` das contas (saldo devido hoje) e a posição e os avisos devolvidos direto pelos use-cases do ledger.
+
+## Dívida inicial do cartão ("Saldo anterior", FC2-EX-12)
+
+Cartão criado com saldo inicial negativo grava um `ADJUSTMENT` "Saldo anterior", com a tag reservada `saldo-inicial` (`OPENING_DEBT_TAG`), na fatura **aberta** (ciclo de hoje), criada na mesma transação (`recordOpeningDebt`). Entra uma vez no total, no em aberto, no limite usado e no saldo do cartão; é pago pelo pagar fatura. Fica fora do orçamento e dos relatórios. Data informada de outro ciclo ou futura vira hoje. A tag não é posta nem removida por edição, captura, importação ou regra. O tipo de uma conta com essa linha não muda (excluir a conta recém-criada continua valendo).
+
+O saldo inicial é só a dívida que **não** será lançada nem importada depois: importar as compras da mesma fatura dobra o valor. Cartões anteriores têm ajustes sem a tag e não mudam.
 
 ## Cobrado e previsto (`splitStatement`, FC2-EX-11)
 

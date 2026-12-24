@@ -1,5 +1,5 @@
 import type { AccountPosition, LedgerTxn, TxnSource } from '@/server/modules/ledger'
-import { cardUsage } from '../domain/card-usage'
+import { cardUsage, withCardUsage } from '../domain/card-usage'
 import { buildInstallmentSchedule } from '../domain/installments'
 import type { CardsContext, CardsDeps, PurchaseRow } from './ports'
 import {
@@ -46,7 +46,7 @@ export interface CreateCardPurchaseResult {
   transactions: LedgerTxn[]
   /** Faturas tocadas (totais já recalculados), da mais antiga para a mais nova. */
   statements: StatementSummary[]
-  /** Posição do cartão no ledger depois da compra (uso do limite inclui parcelas futuras). */
+  /** Posição do cartão depois da compra; uso do limite e aviso vêm de `cardUsage`. */
   position: AccountPosition
   /** Informativo: o novo uso passou do `creditLimit`. Não bloqueia (RN-09). */
   limitWarning?: 'LIMIT_EXCEEDED'
@@ -162,7 +162,7 @@ export async function createCardPurchase(
       installments,
       transactions,
       statements,
-      position: finalPosition,
+      position: withCardUsage(finalPosition, usage),
       ...(exceeded ? { limitWarning: 'LIMIT_EXCEEDED' as const } : {}),
     }
   })

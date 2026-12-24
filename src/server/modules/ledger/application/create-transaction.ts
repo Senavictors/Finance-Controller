@@ -1,5 +1,6 @@
 import { normalizeLinks, type TxnLinksInput } from '../domain/links'
 import { assertCalendarDate, diffDeltas, signedAmountFor } from '../domain/rules'
+import { OPENING_DEBT_TAG } from '../domain/tags'
 import {
   LedgerError,
   TXN_KINDS,
@@ -54,6 +55,11 @@ export interface CreateTransactionInput extends TxnLinksInput {
   review?: ReviewState
   rawDescription?: string | null
   excludeFromBudget?: boolean
+  /**
+   * Uso interno (criação de cartão): marca o lançamento como dívida inicial
+   * (`OPENING_DEBT_TAG`). Fora dos schemas HTTP e das tools.
+   */
+  openingDebt?: boolean
 }
 
 export interface CreateTransactionResult {
@@ -94,7 +100,9 @@ export async function createTransaction(
     description,
     rawDescription: input.rawDescription ?? null,
     notes: input.notes ?? null,
-    tags: normalizeTags(input.tags),
+    tags: input.openingDebt
+      ? [...normalizeTags(input.tags), OPENING_DEBT_TAG]
+      : normalizeTags(input.tags),
     transferId: null,
     excludeFromBudget: input.excludeFromBudget ?? false,
     userLocked: {},

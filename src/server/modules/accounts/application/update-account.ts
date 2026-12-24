@@ -1,3 +1,5 @@
+import { OPENING_DEBT_TAG } from '@/server/modules/ledger'
+
 import { AccountError } from '../domain/errors'
 import {
   canChangeType,
@@ -39,7 +41,9 @@ export async function updateAccount(
 
   if (typeChanged) {
     const page = await deps.ledger.listTransactions({ userId }, { accountId: id, limit: 5 })
-    if (!canChangeType(countBeyondOpening(page.items))) {
+    // A dívida inicial de cartão vive numa fatura: trocar o tipo a deixaria órfã.
+    const hasOpeningDebt = page.items.some((txn) => txn.tags.includes(OPENING_DEBT_TAG))
+    if (hasOpeningDebt || !canChangeType(countBeyondOpening(page.items))) {
       throw new AccountError(
         'ACCOUNT_TYPE_LOCKED',
         'O tipo da conta não pode mudar depois que ela tem lançamentos.',

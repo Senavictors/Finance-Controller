@@ -7,6 +7,7 @@ import {
   signedAmountFor,
   validateStatusChange,
 } from '../domain/rules'
+import { isReservedTag } from '../domain/tags'
 import { isTransferKind } from '../domain/transfer'
 import {
   LedgerError,
@@ -246,7 +247,10 @@ export async function updateTransaction(
     if (patch.categoryId !== undefined) primaryPatch.categoryId = patch.categoryId
     if (patch.merchantId !== undefined) primaryPatch.merchantId = patch.merchantId
     if (patch.notes !== undefined) primaryPatch.notes = patch.notes
-    if (patch.tags !== undefined) primaryPatch.tags = normalizeTags(patch.tags)
+    if (patch.tags !== undefined) {
+      // A tag reservada não entra nem sai por edição.
+      primaryPatch.tags = [...normalizeTags(patch.tags), ...txn.tags.filter(isReservedTag)]
+    }
     if (patch.excludeFromBudget !== undefined)
       primaryPatch.excludeFromBudget = patch.excludeFromBudget
     if (lockedFields.length > 0) primaryPatch.userLocked = lockFields(txn.userLocked, lockedFields)

@@ -123,10 +123,16 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
                 ) : null}
                 {totals.cardDebt !== 0 ? (
                   <span>
-                    Dívida nos cartões{' '}
+                    Dívida em cartões{' '}
                     <AmountText cents={totals.cardDebt} tone="debt" className="fc-text-sub" />
                   </span>
                 ) : null}
+              </p>
+            ) : null}
+            {totals.cardDebt !== 0 ? (
+              <p className="fc-text-sub text-fc-text-2">
+                Dívida em cartões é o saldo devido hoje. O limite usado de cada cartão soma faturas
+                em aberto e parcelas futuras.
               </p>
             ) : null}
           </GlassCard>

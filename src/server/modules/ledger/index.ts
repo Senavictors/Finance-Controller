@@ -87,6 +87,7 @@ export {
   requestAlias,
   type TxnLinksInput,
 } from './domain/links'
+export { OPENING_DEBT_TAG } from './domain/tags'
 export {
   LEDGER_ERROR_CODES,
   LedgerError,

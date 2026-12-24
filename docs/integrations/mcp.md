@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, FC2-EX-02, FC2-EX-04 e FC2-EX-11); decisões em ADR-025 e ADR-033
-ultima-revisao: FC2-EX-11 2026-12-24
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, FC2-EX-02, FC2-EX-04, FC2-EX-11 e FC2-EX-12); decisões em ADR-025 e ADR-033
+ultima-revisao: FC2-EX-12 2026-12-24
 ---
 
 # MCP (conector do Claude)
@@ -67,6 +67,8 @@ Como funciona (`src/server/modules/idempotency/`, tabela `idempotency_keys`, cha
 **Fatura: cobrado e previsto (FC2-EX-11).** Em `resumo_do_cartao`, `listar_faturas`, `detalhar_fatura` e nas demais respostas com fatura, `total` e `emAberto` contam só o já cobrado (parcelas de compras feitas incluídas). O campo `previstoAteFechamento` soma as recorrências do cartão ainda não cobradas, que não entram neles nem no limite usado; em `detalhar_fatura` cada lançamento traz `previsto`. `pagar_fatura` aceita até o `emAberto`.
 
 **Outros.** Não há exclusão definitiva de categoria nem de regra de renda, só arquivamento. Conta com lançamentos só pode ser arquivada.
+
+**Saldo inicial de cartão (FC2-EX-12).** Em `criar_conta`, `openingBalanceCents` negativo de um cartão entra na fatura aberta como "Saldo anterior" (conta no total, no em aberto e no limite usado; não é gasto). Informe só a dívida que não será lançada nem importada depois, senão o valor dobra. `dividaDeCartoes` (`posicao_geral`) é o saldo devido hoje e não o limite usado.
 
 ## Como ligar no Claude
 1. Em produção, defina `MCP_TOKEN` e `MCP_WRITE_ENABLED=true`.

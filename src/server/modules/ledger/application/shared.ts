@@ -1,6 +1,7 @@
 import { positionOf } from '../domain/balance'
 import { linkRefsOf } from '../domain/links'
 import { isZeroBuckets } from '../domain/rules'
+import { isReservedTag } from '../domain/tags'
 import { assertTransferPair, isTransferLeg } from '../domain/transfer'
 import {
   LedgerError,
@@ -44,8 +45,10 @@ export function normalizeDescription(value: string): string {
   return trimmed
 }
 
+/** Tags vindas de fora: aparadas, sem repetição e sem as reservadas (`domain/tags`). */
 export function normalizeTags(tags: string[] | undefined): string[] {
-  return [...new Set((tags ?? []).map((t) => t.trim()).filter((t) => t.length > 0))]
+  const trimmed = (tags ?? []).map((t) => t.trim())
+  return [...new Set(trimmed.filter((t) => t.length > 0 && !isReservedTag(t)))]
 }
 
 export async function loadAccount(

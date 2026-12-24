@@ -2,9 +2,11 @@
  * Limite usado do cartão (FC2-EX-08, FC2-EX-09): a dívida em aberto, e não o saldo da conta.
  * Calculado só a partir dos lançamentos do cartão: faturas não pagas (incluindo as parcelas
  * futuras) e compras ainda sem fatura. Ficam fora o acerto de saldo (`ADJUSTMENT` sem fatura e
- * sem a tag de estorno, nos dois sinais) e a assinatura prevista de data futura.
+ * sem a tag de estorno ou de dívida inicial, nos dois sinais) e a assinatura prevista de data
+ * futura.
  */
 import { REFUND_TAG } from '@/server/modules/imports/domain/entries'
+import { OPENING_DEBT_TAG, type AccountPosition } from '@/server/modules/ledger'
 import { isUpcomingRecurrence, type SplitTxn } from './statement-split'
 import { computeStatementTotals } from './statement-totals'
 
@@ -22,7 +24,8 @@ export interface CardUsageTxn extends SplitTxn {
 /** Sem fatura: pagamento, transferência e acerto de saldo não são dívida nem crédito. */
 function countsUnbilled(txn: CardUsageTxn): boolean {
   if (txn.kind === 'CARD_PAYMENT' || txn.kind === 'TRANSFER') return false
-  return txn.kind !== 'ADJUSTMENT' || txn.tags.includes(REFUND_TAG)
+  if (txn.kind !== 'ADJUSTMENT') return true
+  return txn.tags.includes(REFUND_TAG) || txn.tags.includes(OPENING_DEBT_TAG)
 }
 
 export function cardUsage(input: {
@@ -58,4 +61,16 @@ export function cardUsage(input: {
   const limit = Math.max(0, input.limit)
   const used = Math.min(debt, limit)
   return { used, available: limit - used, excess: Math.max(0, debt - limit) }
+}
+
+/**
+ * Posição do ledger com o uso do limite e o aviso `CREDIT_LIMIT_EXCEEDED` refeitos por
+ * `cardUsage`: o ledger os deriva do saldo da conta, que não é o limite ocupado.
+ */
+export function withCardUsage(position: AccountPosition, usage: CardUsage): AccountPosition {
+  const warnings = position.warnings.filter((w) => w.code !== 'CREDIT_LIMIT_EXCEEDED')
+  if (usage.excess > 0) {
+    warnings.push({ code: 'CREDIT_LIMIT_EXCEEDED', accountId: position.accountId })
+  }
+  return { ...position, usage: { ...position.usage, ...usage }, warnings }
 }

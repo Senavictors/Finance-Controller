@@ -1,3 +1,4 @@
+import type { LedgerUnitOfWork } from '@/server/modules/ledger'
 import { advanceInstallments, type AdvanceInstallmentsInput } from './advance-installments'
 import { getCardOverview, type CardOverviewOptions } from './card-overview'
 import { createCardPurchase, type CreateCardPurchaseInput } from './create-card-purchase'
@@ -9,6 +10,7 @@ import {
 import { payStatement, type PayStatementInput } from './pay-statement'
 import type { CardsContext, CardsDeps } from './ports'
 import { rebuildCardStatements, type RebuildCardStatementsInput } from './rebuild-card-statements'
+import { recordOpeningDebt, type RecordOpeningDebtInput } from './record-opening-debt'
 import {
   getCardSummary,
   getCardUsage,
@@ -25,6 +27,8 @@ import { syncCardStatuses, type SyncCardStatusesInput } from './sync-card-status
  */
 export function createCardsService(deps: CardsDeps) {
   return {
+    recordOpeningDebt: (ctx: CardsContext, uow: LedgerUnitOfWork, input: RecordOpeningDebtInput) =>
+      recordOpeningDebt(deps, ctx, uow, input),
     createCardPurchase: (ctx: CardsContext, input: CreateCardPurchaseInput) =>
       createCardPurchase(deps, ctx, input),
     payStatement: (ctx: CardsContext, input: PayStatementInput) => payStatement(deps, ctx, input),
