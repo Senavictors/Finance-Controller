@@ -1,14 +1,14 @@
 ---
 id: FC2-F6-03
 title: Relatórios (fluxo, categorias, Must/Need/Want, juros pagos)
-status: backlog
+status: completed
 type: feature
 phase: F6
 wave: 1
 owner: telas-produto
 depends_on: [FC2-F3-02]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [reports, app-mais, components-fc]
 related_use_cases: []
 related_adrs: [ADR-017, ADR-018, ADR-019, ADR-022, ADR-028]
@@ -137,13 +137,22 @@ Edge cases: um único bucket; ciclos de renda com `payDay` 31; categoria sem nom
 
 ## Registro de execução
 ### Alterações realizadas
+Domínio puro de fluxo de caixa, categorias, natureza e juros pagos; tela Mais > Relatórios; destino em Mais; três tools de leitura (ainda não ligadas ao registro do conector).
+
 ### Arquivos principais
+`src/server/modules/reports/domain/{cashflow,by-category,nature-split,interest-paid,period-options,shared}.ts`, `reports/statements-service.ts`, `reports/infra/paid-installment-interest.ts`, `src/app/(app)/mais/relatorios/`, `src/server/modules/tools/domains/relatorios{,-deps,.test}.ts`.
+
 ### Decisões
+Escopo ajustado pelo orquestrador nesta execução: meses de calendário (`src/lib/period.ts`), gráficos de `src/components/insights/`, natureza pela categoria, sem rotas REST, blocos empilhados em vez de abas.
+
 ### Divergências
+Frente ao texto acima: sem ciclo de renda (CA-06), sem `fc/charts` (CA-07 parcial), sem `/api/reports` (CA-09 não medido), sem precedência da natureza do estabelecimento, períodos `mes`, `anterior`, `3m`, `6m`, `12m`.
+
 ### Pendências
+Ligar `RELATORIOS_TOOLS` em `tools/registry.ts` e `service.ts` (orquestrador). Modo privacidade (CA-08), índices, remoção dos widgets antigos, conferência em navegador e parecer do `qa-revisor`.
 
 ## Validação
-Comandos e resultados.
+`npx tsc --noEmit -p .`, `npx eslint src`, `npx vitest run src/server/modules/reports src/server/modules/tools src/app src/components tests/guards`, `npm run guard:data`, Prettier. `next build` não foi executado (instrução do orquestrador).
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.

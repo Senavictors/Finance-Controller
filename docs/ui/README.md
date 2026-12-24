@@ -12,6 +12,7 @@ Fonte de código: `src/styles/tokens.css` (tokens `--fc-*`) e `src/components/fc
 | [`navegacao-e-pwa.md`](navegacao-e-pwa.md) | App shell, tab bar, safe areas, manifest, ícones e instalação como PWA no iPhone |
 | [`importar.md`](importar.md) | Tela Mais > Importar: fluxo, estados, mensagens e privacidade |
 | [`planejar.md`](planejar.md) | Tela Planejar: seções, composição dos dados, estados e pendências |
+| [`relatorios.md`](relatorios.md) | Tela Mais > Relatórios: períodos, blocos, layout e pendências |
 
 Regras que valem para todo o código de UI:
 
