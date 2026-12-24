@@ -1,6 +1,7 @@
 /**
- * Apresentação da tela Cartões (FC2-F3-06). Só leitura, sem estado no cliente: a seleção de
- * cartão e fatura é feita por links. Recebe tudo pronto de `getCardOverview`.
+ * Apresentação da tela Cartões (FC2-F3-06). A seleção de cartão e fatura é feita por links e
+ * tudo vem pronto de `getCardOverview`. As ações (FC2-F3-08) são ilhas de cliente, ligadas
+ * quando `actions` é informado.
  */
 import * as React from 'react'
 import Link from 'next/link'
@@ -19,6 +20,7 @@ import { Section, Stat } from '@/components/insights'
 import { cn } from '@/lib/utils'
 import type { CardOverview, OverviewStatement } from '@/server/modules/cards'
 
+import type { ActionsData } from '../actions-ui'
 import {
   cardHref,
   dayMonth,
@@ -32,6 +34,7 @@ import {
   type CardOption,
   type StatusTone,
 } from '../cartoes-ui'
+import { ActionButton, ActionRow, CardActions } from './card-actions'
 
 const ACCOUNTS_HREF = '/mais/contas'
 
@@ -175,6 +178,11 @@ function StatementHero({ overview }: { overview: CardOverview }) {
           <dd className="text-fc-text">{fullDay(statement.dueDate)}</dd>
         </div>
       </dl>
+      {statement.id && statement.open > 0 ? (
+        <ActionButton target={{ type: 'pay', statementKey: statement.statementKey }}>
+          Pagar fatura
+        </ActionButton>
+      ) : null}
       <Button asChild variant="glass">
         <Link
           href={cardHref(overview.summary.accountId, statement.statementKey)}
@@ -229,6 +237,8 @@ function OpenPrevious({ overview }: { overview: CardOverview }) {
   const selectedKey = overview.selected.statement.statementKey
   const title =
     count === 1 ? '1 fatura anterior em aberto' : `${count} faturas anteriores em aberto`
+  // A lista vem da mais recente para a mais antiga: a próxima a pagar é a mais antiga.
+  const next = statements[count - 1]!
   const list = (
     <GlassCard padding="none" className="px-4 py-1">
       {statements.map((statement) => (
@@ -250,7 +260,13 @@ function OpenPrevious({ overview }: { overview: CardOverview }) {
           <span>Total em aberto</span>
           <AmountText cents={openTotal} tone="neutral" className="fc-text-label" />
         </p>
+        <p>
+          Próxima a pagar: vencimento {fullDay(next.dueDate)}, {statementBadge(next).due}
+        </p>
       </Banner>
+      <ActionButton target={{ type: 'pay', statementKey: next.statementKey }} variant="glass">
+        Pagar fatura de {fullDay(next.dueDate)}
+      </ActionButton>
       {count === 1 ? (
         list
       ) : (
@@ -369,8 +385,9 @@ function Installments({ overview }: { overview: CardOverview }) {
         <Section title="Compras parceladas">
           <GlassCard padding="none" className="px-4 py-1">
             {activePurchases.map((purchase) => (
-              <ListRow
+              <ActionRow
                 key={purchase.purchaseId}
+                target={{ type: 'purchase', id: purchase.purchaseId }}
                 title={purchase.description}
                 subtitle={`${purchase.nextNumber}/${purchase.installmentCount} · termina ${monthYear(purchase.lastStatementKey)}`}
                 trailing={
@@ -399,7 +416,7 @@ function Installments({ overview }: { overview: CardOverview }) {
   )
 }
 
-function Entries({ overview }: { overview: CardOverview }) {
+function Entries({ overview, actions }: { overview: CardOverview; actions?: ActionsData }) {
   const { statement, items, totals } = overview.selected
   const isCurrent = statement.statementKey === overview.current.statementKey
   const badge = statementBadge(statement)
@@ -418,8 +435,9 @@ function Entries({ overview }: { overview: CardOverview }) {
             {items.map(({ txn, installment }) => {
               const entry = entryView(txn, installment)
               return (
-                <ListRow
+                <ActionRow
                   key={entry.id}
+                  target={actions?.entries[txn.id] ? { type: 'entry', id: txn.id } : null}
                   title={entry.title}
                   subtitle={entry.subtitle}
                   trailing={
@@ -446,6 +464,11 @@ function Entries({ overview }: { overview: CardOverview }) {
           </GlassCard>
         )}
       </Section>
+      {statement.id && statement.open > 0 && !isCurrent ? (
+        <ActionButton target={{ type: 'pay', statementKey: statement.statementKey }}>
+          Pagar esta fatura
+        </ActionButton>
+      ) : null}
     </div>
   )
 }
@@ -472,7 +495,10 @@ function Past({ overview }: { overview: CardOverview }) {
           <LinkRow
             key={statement.id}
             href={cardHref(overview.summary.accountId, statement.statementKey)}
-            current={statement.statementKey === selectedKey}
+            current={
+              statement.statementKey === selectedKey &&
+              !holdsSelected(overview.openPrevious.statements)
+            }
             title={statementTitle(statement.dueDate, overview.today)}
             subtitle={statementBadge(statement).label}
             trailing={<StatementAmount statement={statement} />}
@@ -487,8 +513,14 @@ function Past({ overview }: { overview: CardOverview }) {
  * Uma coluna no celular (fatura atual, anteriores em aberto, limite, próximas, parcelas, compras); duas a partir de 1024px
  * (fatura e compras à esquerda; limite, próximas e parcelas à direita).
  */
-export function CardOverviewView({ overview }: { overview: CardOverview }) {
-  return (
+export function CardOverviewView({
+  overview,
+  actions,
+}: {
+  overview: CardOverview
+  actions?: ActionsData
+}) {
+  const content = (
     <div className="grid gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start">
       <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-1">
         <StatementHero overview={overview} />
@@ -500,9 +532,10 @@ export function CardOverviewView({ overview }: { overview: CardOverview }) {
         <Installments overview={overview} />
       </div>
       <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-2">
-        <Entries overview={overview} />
+        <Entries overview={overview} actions={actions} />
         <Past overview={overview} />
       </div>
     </div>
   )
+  return actions ? <CardActions data={actions}>{content}</CardActions> : content
 }

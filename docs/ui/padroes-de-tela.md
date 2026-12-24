@@ -84,7 +84,7 @@ Foco: para onde vai a renda do ciclo.
 
 Foco: a fatura e quando ela vence.
 
-### Implementado (FC2-F3-06, somente leitura)
+### Implementado (FC2-F3-06 e FC2-F3-08)
 
 Estado desta seção: implementado (o `estado: planejado` do arquivo vale para as telas ainda não entregues). Sem verificação em navegador.
 
@@ -98,16 +98,18 @@ Estado desta seção: implementado (o `estado: planejado` do arquivo vale para a
 - Ordem no celular: fatura atual, anteriores em aberto, limite, próximas, parcelas, compras. A partir de 1024px: fatura e compras à esquerda, o resto à direita.
 - Estados: sem cartão, cartão não configurado, fatura sem lançamentos, fatura com crédito, carregando (skeleton), erro de leitura (`error.tsx`, com "Tentar de novo").
 
+### Ações (FC2-F3-08)
+
+Um único `Sheet` por tela (`_components/card-actions.tsx`); os formulários estão em `action-sheets.tsx` e o view-model em `actions-ui.ts`. Chamam as rotas de `/api/statements`, `/api/purchases` e `/api/transactions/[id]`; depois do sucesso, toast e `router.refresh()`.
+
+- **Pagar fatura** (fatura atual, próxima a pagar do resumo de anteriores e fatura selecionada): total ou parcial, conta de origem (pré-selecionada a de maior saldo), data. Avisa o uso do cheque especial e bloqueia acima do limite.
+- **Lançamento** (toque na linha): mover para outra fatura (toast com Desfazer), estornar total ou parcial (com fatura do crédito opcional).
+- **Compra parcelada** (toque na linha da compra ou na parcela): antecipar parcelas com desconto opcional e excluir a compra.
+- Pagar, estornar, antecipar e excluir pedem um segundo toque; o botão fica bloqueado durante o envio e o sheet não fecha no meio dele. O erro aparece em `Banner` dentro do sheet.
+
 ### Planejado
 
-Pendentes: visual por emissor, pagar, mover, estornar e antecipar.
-
-1. **Carrossel de cartões** (`CardCarousel`) com gradiente por emissor.
-2. **Fatura atual**: aberta ou fechada, "vence em N dias", total, `ProgressTrack` do limite usado.
-3. **Ações**: "Pagar fatura" sugerindo a conta de maior saldo e avisando quando usaria cheque especial.
-4. **Próximas faturas**: valor por mês com a parte vinda de parcelas.
-5. **Parcelas ativas**: lista com parcela atual de total e saldo restante.
-6. Menu de lançamento: mover para outra fatura; estorno abatendo a fatura.
+Visual por emissor (`CardCarousel` com gradiente, com contraste de 4,5:1) e custo estimado de juros no aviso de cheque especial.
 
 ## Mais
 
