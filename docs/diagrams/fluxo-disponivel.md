@@ -1,13 +1,13 @@
 ---
-estado: planejado
+estado: real
 fonte: docs/product/especificacao-fc2.md (§4.1, §5.1); ADR-021, ADR-022, ADR-029
-ultima-revisao: bootstrap-init 2026-10-05
+ultima-revisao: 2026-12-24
 ---
 
 # Fluxo do cálculo "Disponível"
 
 - **Propósito:** como a engine Disponível transforma saldos, previstos e flex em modo, valor livre e R$/dia. Funções puras; fórmulas na especificação §5.1.
-- **status:** rascunho
+- **status:** implementado (FC2-F3-02); detalhe em [`../domain/disponivel.md`](../domain/disponivel.md)
 - **Relacionados:** [`../architecture/components.md`](../architecture/components.md)
 
 ## Fluxo principal
@@ -45,7 +45,7 @@ sequenceDiagram
   participant DB as Postgres
 
   U->>P: abre o app
-  P->>B: getDisponivel(userId, hoje)
+  P->>B: getAvailable(userId, hoje)
   B->>L: saldos e limite por conta
   L->>DB: leitura (AccountBalance, Transaction)
   B->>R: previstos e renda do ciclo
@@ -55,6 +55,6 @@ sequenceDiagram
   P-->>U: hero com aura e lista "vence em breve"
 ```
 
-## Estado atual (1.x)
+## Legado 1.x
 
-Não existe esta engine. `application/forecast/calculate-forecast.ts` projeta receita menos despesa sem tratar faturas e transferências, e o "resumo do mês" em `application/analytics/monthly-summary.ts` soma só o mês corrente e ignora transferências. O forecast fica fora do layout principal. Documento legado: [`../architecture/flows.md`](../architecture/flows.md).
+`application/forecast/calculate-forecast.ts` projetava receita menos despesa sem tratar faturas e transferências. Substituído por esta engine; documento legado: [`../architecture/flows.md`](../architecture/flows.md).

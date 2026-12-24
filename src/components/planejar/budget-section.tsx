@@ -1,0 +1,177 @@
+import { PiggyBank } from 'lucide-react'
+
+import {
+  AmountText,
+  Banner,
+  Button,
+  CategoryIcon,
+  EmptyState,
+  GlassCard,
+  ProgressBar,
+  type ProgressTone,
+} from '@/components/fc'
+import { Section } from '@/components/insights'
+import { formatCurrency } from '@/lib/format'
+import { shortDay } from '@/lib/period'
+import { cn } from '@/lib/utils'
+import type { PlanFlex, PlanView } from '@/server/modules/budget'
+
+import { fillPercent, markerAmountCents, markerPercent } from './marker-position'
+
+const STATUS = {
+  OK: { label: 'OK', tone: 'in', text: 'text-fc-in' },
+  WARN: { label: 'Atenção', tone: 'pend', text: 'text-fc-pend' },
+  OVER: { label: 'Estourado', tone: 'out', text: 'text-fc-out' },
+} as const
+
+const overallTone = (flex: PlanFlex): ProgressTone =>
+  flex.remainingCents < 0 ? 'out' : flex.pace !== null && flex.pace > 1 ? 'pend' : 'iris'
+
+export function BudgetSection({
+  plan,
+  busy,
+  onEdit,
+  onUseSuggestion,
+}: {
+  plan: PlanView
+  busy: boolean
+  onEdit: () => void
+  onUseSuggestion: (cents: number) => void
+}) {
+  const { flex, cycle } = plan
+  const hint = `${shortDay(cycle.start)} a ${shortDay(cycle.end)} · dia ${cycle.dayIndex} de ${cycle.daysInCycle}`
+
+  if (!flex) {
+    return (
+      <Section title="Orçamento do ciclo" hint={hint}>
+        <EmptyState title="Não foi possível carregar o orçamento" description="Tente de novo." />
+      </Section>
+    )
+  }
+
+  const hasFlex = flex.flexCents > 0
+  const marker = markerPercent(cycle.dayIndex, cycle.daysInCycle)
+  const { suggestion } = flex
+
+  return (
+    <Section title="Orçamento do ciclo" hint={hint}>
+      {flex.inheritedFrom ? (
+        <Banner tone="info" title="Herdado do ciclo anterior">
+          Confira os valores e ajuste se precisar.
+        </Banner>
+      ) : null}
+
+      {hasFlex ? (
+        <GlassCard className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div className="flex flex-col gap-1">
+              <span className="fc-text-caption text-fc-text-2 uppercase">Restante do flex</span>
+              <AmountText
+                cents={flex.remainingCents}
+                tone={flex.remainingCents < 0 ? 'out' : 'neutral'}
+                className="fc-text-title"
+              />
+            </div>
+            <Button variant="glass" onClick={onEdit}>
+              Editar flex
+            </Button>
+          </div>
+          <ProgressBar
+            label="Gasto do flex no ciclo"
+            value={fillPercent(flex.spentCents, flex.flexCents) / 100}
+            markerAt={marker / 100}
+            tone={overallTone(flex)}
+          />
+          <p className="fc-text-sub text-fc-text-2">
+            {formatCurrency(flex.spentCents)} de {formatCurrency(flex.flexCents)} · ideal até hoje{' '}
+            {formatCurrency(flex.idealSpentTodayCents)}
+          </p>
+          <p className="fc-text-sub text-fc-text-2">Colchão {formatCurrency(flex.cushionCents)}</p>
+        </GlassCard>
+      ) : (
+        <EmptyState
+          icon={<PiggyBank />}
+          title="Defina o flex deste ciclo"
+          description={`Quanto você pode gastar no dia a dia. Já foram ${formatCurrency(flex.spentCents)}.`}
+          action={<Button onClick={onEdit}>Definir flex</Button>}
+        />
+      )}
+
+      {suggestion && suggestion.flexCents !== flex.flexCents ? (
+        <GlassCard className="flex flex-wrap items-center justify-between gap-2">
+          <p className="fc-text-sub text-fc-text-2">
+            Sugerido: {formatCurrency(suggestion.flexCents)}
+          </p>
+          <Button
+            variant="glass"
+            disabled={busy}
+            onClick={() => onUseSuggestion(suggestion.flexCents)}
+          >
+            usar
+          </Button>
+        </GlassCard>
+      ) : null}
+
+      {flex.categories.length > 0 ? (
+        <GlassCard aria-label="Gasto flex por categoria">
+          <ul className="flex flex-col gap-4">
+            {flex.categories.map((category) => {
+              const planned = category.plannedCents
+              const reference = planned ?? flex.flexCents
+              return (
+                <li key={category.categoryId ?? 'none'} className="flex items-center gap-3">
+                  <CategoryIcon
+                    icon={category.icon ?? undefined}
+                    colorKey={category.colorKey ?? undefined}
+                    size="sm"
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="fc-text-body text-fc-text truncate">{category.name}</span>
+                      <AmountText
+                        cents={category.spentCents}
+                        tone="neutral"
+                        className="fc-text-label shrink-0"
+                      />
+                    </div>
+                    <ProgressBar
+                      label={`Gasto em ${category.name}`}
+                      value={fillPercent(category.spentCents, reference) / 100}
+                      markerAt={planned === null ? undefined : marker / 100}
+                      tone={STATUS[category.status].tone}
+                    />
+                    {planned !== null ? (
+                      <span className="fc-text-sub text-fc-text-2">
+                        de {formatCurrency(planned)} · ideal até hoje{' '}
+                        {formatCurrency(
+                          markerAmountCents(planned, cycle.dayIndex, cycle.daysInCycle),
+                        )}
+                      </span>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </GlassCard>
+      ) : null}
+
+      {flex.watchlists.length > 0 ? (
+        <GlassCard aria-label="Categorias vigiadas" className="flex flex-col gap-2">
+          <h3 className="fc-text-caption text-fc-text-2 uppercase">Vigiadas</h3>
+          <ul className="flex flex-col gap-2">
+            {flex.watchlists.map((watch) => (
+              <li key={watch.categoryId} className="flex items-baseline justify-between gap-3">
+                <span className="fc-text-body text-fc-text min-w-0 truncate">{watch.name}</span>
+                <span className={cn('fc-text-label shrink-0', STATUS[watch.status].text)}>
+                  {STATUS[watch.status].label} · {Math.round(watch.pct)}% de{' '}
+                  {formatCurrency(watch.limitCents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </GlassCard>
+      ) : null}
+    </Section>
+  )
+}

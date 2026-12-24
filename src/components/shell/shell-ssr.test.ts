@@ -9,7 +9,6 @@ vi.mock('next/navigation', () => ({
 }))
 
 import MaisPage from '@/app/(app)/mais/page'
-import PlanejarPage from '@/app/(app)/planejar/page'
 
 import { CaptureProvider } from './capture-provider'
 import { ScreenHeader } from './screen-header'
@@ -94,17 +93,6 @@ describe('ShellAura', () => {
 })
 
 describe('páginas (CA-01, RN-06)', () => {
-  it.each([['Planejar', PlanejarPage]])(
-    '%s: ScreenHeader + empty state "Em breve", sem valores monetários',
-    (title, Page) => {
-      const html = render(createElement(Page))
-      expect(html).toContain(`>${title}</h1>`)
-      expect(html).toContain('data-slot="empty-state"')
-      expect(html).toContain('Em breve')
-      expect(html).not.toMatch(/R\$/)
-    },
-  )
-
   it('Mais: lista os 7 destinos; Análise, Contas e Importar têm rota, os outros 4 seguem "Em breve"', () => {
     const html = render(createElement(MaisPage))
     for (const label of [

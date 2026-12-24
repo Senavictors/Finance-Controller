@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-02
 title: Engine Disponível (ciclo de renda, caixa, flex, ritmo, modo Aperto, série de caixa)
-status: backlog
+status: completed
 type: feature
 phase: F3
 wave: 2
 owner: dominio-financeiro
 depends_on: [FC2-F3-01, FC2-F1-05, FC2-F1-06]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [budget, ledger, cards, debts, income, recurring]
 related_use_cases: []
 related_adrs: [ADR-002, ADR-019, ADR-021, ADR-022, ADR-028, ADR-029]
@@ -159,17 +159,17 @@ Default do dono: `INCOME_CYCLE` com `payDay` vindo da `IncomeRule` (F1-06).
 - RN-12: dados de teste e exemplos só com valores fictícios (Constituição).
 
 ## Critérios de aceitação
-- [ ] CA-01: `computeAvailable` implementa as fórmulas de §5.1 e passa todos os cenários numéricos abaixo.
-- [ ] CA-02: cenário "saldo negativo com cheque especial": `availableNow = 70000`, `shortfall = 20000`, `mode = 'APERTO'`, `firstBelowFloorDate = 2026-10-25`.
-- [ ] CA-03: cenário "faturas antes da renda" (sem cheque): `shortfall = 30000`, `mode = 'APERTO'`.
-- [ ] CA-04: cenário "renda recebida": `mode = 'NORMAL'`, `shortfall = 0`, `freeCents = 150000`, `limitedBy = 'flex'`, `perDayCents = 4838`, `pace = 0`, `state = 'calm'`.
-- [ ] CA-05: cenário "parcela atrasada": com a parcela vencida, `shortfall = 10000` e APERTO; sem ela, `shortfall = 0` e NORMAL.
-- [ ] CA-06: `resolveCycle` correto para `payDay = 5` em 2026-10-05 (inicia no próprio dia) e 2026-10-04, `payDay = 31` em fevereiro e modo mês calendário.
-- [ ] CA-07: a série de caixa começa em hoje, tem um ponto por dia até `max(cycle.end, dataRenda)`, atrasados caem em hoje e `floorCents = −Σ limites`.
-- [ ] CA-08: sem renda pendente, `mode = 'NORMAL'` e `squeeze = null`, mesmo com `falta` positiva.
-- [ ] CA-09: o módulo `domain/` não importa Prisma, `next` nem `Date.now`; `get-available.ts` filtra por `userId` e deduplica itens (teste de integração).
-- [ ] CA-10: rota `GET /api/available` autenticada devolve `AvailableResult` e executa em menos de 300 ms com 500 itens (teste de performance do use-case com repositório simulado).
-- [ ] CA-11: `npm run lint`, `npm test`, `npx next build` passam.
+- [x] CA-01: `computeAvailable` implementa as fórmulas de §5.1 e passa todos os cenários numéricos abaixo.
+- [x] CA-02: cenário "saldo negativo com cheque especial": `availableNow = 70000`, `shortfall = 20000`, `mode = 'APERTO'`, `firstBelowFloorDate = 2026-10-25`.
+- [x] CA-03: cenário "faturas antes da renda" (sem cheque): `shortfall = 30000`, `mode = 'APERTO'`.
+- [x] CA-04: cenário "renda recebida": `mode = 'NORMAL'`, `shortfall = 0`, `freeCents = 150000`, `limitedBy = 'flex'`, `perDayCents = 4838`, `pace = 0`, `state = 'calm'`.
+- [x] CA-05: cenário "parcela atrasada": com a parcela vencida, `shortfall = 10000` e APERTO; sem ela, `shortfall = 0` e NORMAL.
+- [x] CA-06: `resolveCycle` correto para `payDay = 5` em 2026-10-05 (inicia no próprio dia) e 2026-10-04, `payDay = 31` em fevereiro e modo mês calendário.
+- [x] CA-07: a série de caixa começa em hoje, tem um ponto por dia até `max(cycle.end, dataRenda)`, atrasados caem em hoje e `floorCents = −Σ limites`.
+- [x] CA-08: sem renda pendente, `mode = 'NORMAL'` e `squeeze = null`, mesmo com `falta` positiva.
+- [x] CA-09: o módulo `domain/` não importa Prisma, `next` nem `Date.now`; `get-available.ts` filtra por `userId` e deduplica itens (teste de integração).
+- [x] CA-10: rota `GET /api/available` autenticada devolve `AvailableResult` e executa em menos de 300 ms com 500 itens (teste de performance do use-case com repositório simulado).
+- [x] CA-11: `npm run lint`, `npm test`, `npx next build` passam.
 
 ## Impacto técnico
 ### Backend
@@ -219,13 +219,73 @@ Todos os valores são fictícios; centavos entre parênteses.
 
 ## Registro de execução
 ### Alterações realizadas
+- Engine pura `computeAvailable` (caixa, livre, R$/dia, ritmo, Aperto, série, aura) e montagem pura dos itens sem dupla contagem (`buildDueItems`).
+- Use-case `getAvailable`, leitor Prisma somente leitura, leitor em memória, `getAvailableDeps()` e rota `GET /api/available`.
+- Correção do achado do QA da F3-03: o leitor do flex conta parcela de cartão `PLANNED` com data já alcançada (sem escrever no banco). A porta `listCycleTransactions` passou a receber `today`.
+- `cycle.ts` reutilizado sem alteração. Sem migration.
+
 ### Arquivos principais
+- `src/server/modules/budget/domain/{available.types,available,squeeze,cash-series,due-items}.ts` e testes
+- `src/server/modules/budget/application/get-available.ts` (e `ports.ts`, `get-flex.ts`)
+- `src/server/modules/budget/infra/{available-repository,in-memory-available-reader,default-deps,budget-repository}.ts`
+- `src/app/api/available/route.ts`; `docs/domain/disponivel.md`
+
 ### Decisões
+- Previsto ligado a empréstimo conta uma vez, pelo previsto, classificado como `LOAN_INSTALLMENT`; vínculo direto ou vencimento a até 16 dias. Previsto de parcela paga ou ignorada é descartado.
+- Pagamento de fatura agendado e ligado: conta o previsto (nunca depois do vencimento) e o restante da fatura. Estimativa de série sem vínculo: descartada se há fatura do cartão a até 15 dias.
+- Orçamento virtual: flex e gasto entram como zero (`pace = null`); o colchão das configurações continua valendo.
+- `overdraftUse.usedCents` sai sem clamp, para o excedente ser derivável (`usado > limite`); a UI aplica o `min`.
+- `squeeze` existe sempre que há renda pendente, inclusive em modo Normal.
+- O ciclo usa o `payDay` nominal; Aperto e fim da série usam a data real do previsto de renda (ajustada para dia útil).
+
 ### Divergências
+- ADR-021 itens 6 e 7 (aura com faixa de ritmo 1,15 e `floor` no R$/dia) divergem da task (RN-08 e `trunc`). Implementada a task; sugerida errata do ADR. Os cenários A a D conferem com as fórmulas.
+- Passo 8 do cálculo pede `usedCents` limitado e ao mesmo tempo excedente por `usedCents > limitCents`; prevaleceu o valor sem clamp.
+
 ### Pendências
+- Lançamento de cartão sem fatura vinculada só entra no caixa depois de `syncCardStatuses` (o total da fatura é o cache do módulo de cartões).
+- Previsto de renda antigo não confirmado mantém a data de renda no passado.
+- Parcela representada por previsto não soma encargos de atraso.
+- Ratificar errata do ADR-021; atualizar `CONTEXT.md` e `PLANS.md` (fora do escopo deste agente).
+- Teste manual de `GET /api/available` contra banco não feito (sem `.env`).
 
 ## Validação
-Comandos e resultados.
+Executado em 2026-12-24.
+
+| Comando | Resultado |
+| --- | --- |
+| `npx vitest run` | 130 arquivos passaram, 11 pulados; 1977 testes, 104 pulados |
+| `npx tsc --noEmit` | sem erros |
+| `npm run lint` | sem erros |
+| `npm run guard:data` | 195 testes passaram |
+| `npx next build` | concluído |
+| `npx prettier --check --end-of-line auto` | arquivos alterados formatados |
+| Cobertura de `budget` | linhas 99%, branches 94,83% (domínio: linhas 100%, branches 94,51%) |
+
+### Parecer do qa-revisor (2026-12-24): APROVADO, com correções feitas na revisão
+
+Quatro casos em que a deduplicação escondia obrigação foram reproduzidos em teste e corrigidos em `budget/domain/due-items.ts`:
+
+1. Entrada com `loanId` (liberação do empréstimo) cobria a parcela. Agora só saídas casam com parcelas.
+2. Previsto datado depois do vencimento adiava a parcela (podia sair de `devidoAntes`). Agora a data é limitada ao vencimento.
+3. Pagamento ligado a fatura fora da leitura era descartado como estimativa. Agora só `statementId` nulo é estimativa.
+4. Uma fatura absorvia várias estimativas. Agora absorve uma, a mais próxima (empate: a anterior).
+
+O item "data do previsto" do registro de execução passa a valer com o limite do item 2. `docs/domain/disponivel.md` foi ajustado.
+
+Ocorrência da revisão: `src/app/api/available/route.test.ts` já existia e foi sobrescrito por engano pelo revisor; o arquivo atual (4 testes) o substitui.
+
+| Comando (após as correções) | Resultado |
+| --- | --- |
+| `npx vitest run` | 130 arquivos passaram, 11 pulados; 1984 testes, 104 pulados |
+| `npx tsc --noEmit` | sem erros |
+| `npm run lint` | sem erros |
+| `npm run format:check` | sem pendências |
+| `npm run guard:data` | 195 testes passaram |
+| `npx next build` | concluído, `/api/available` listada |
+| Cobertura de `budget` | linhas 99,03%, branches 94,98% |
+
+Ressalvas não bloqueantes: renda antiga nunca confirmada mantém a data de renda no passado e reduz o Aperto aos atrasados (conforme a task, rever o produto); pagamento ligado agendado mais de 16 dias após o horizonte abate a fatura sem ser lido; sem teste contra banco real nem teste manual da rota; `CONTEXT.md` e errata do ADR-021 pendentes.
 
 ## Handoff
-Link para o handoff ativo, quando aplicável.
+Não aplicável. Aguarda `qa-revisor`.

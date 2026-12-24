@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-01
 title: Recorrências como série RRULE, PLANNED, cron diário, matching e atrasados
-status: backlog
+status: completed
 type: feature
 phase: F3
 wave: 1
 owner: dominio-financeiro
 depends_on: [FC2-F1-01]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [recurring, ledger, capture]
 related_use_cases: []
 related_adrs: [ADR-002, ADR-019, ADR-020, ADR-030]
@@ -87,16 +87,16 @@ Estado derivado, não coluna: `OUTSTANDING` = `status = PLANNED` e `date < today
 - RN-12: séries `INCOME` usam `IncomeRule` (F1-06) como fonte do valor quando `seriesId` aponta para renda MEI; esta task só materializa e casa o que a regra informar.
 
 ## Critérios de aceitação
-- [ ] CA-01: `expandRRule` passa a tabela de testes de RRULE abaixo, incluindo último dia do mês e dias 29/30/31.
-- [ ] CA-02: uma série mensal no dia 31 gera 31/01, 28/02, 31/03, 30/04 (datas do exemplo), e dia 30 gera 28/02 (2026) e 29/02 (2028, ano bissexto).
-- [ ] CA-03: `materializeSeries` cria PLANNED até hoje + 90 dias e rodar duas vezes cria zero novos.
-- [ ] CA-04: `GET /api/cron/recurring` responde 401 sem o header e 200 com `Bearer CRON_SECRET`; `vercel.json` define o cron diário.
-- [ ] CA-05: `matchPlanned` casa o caso feliz (mesma conta, 1 dia de diferença, 2% de variação, merchant igual) com `MATCHED`.
-- [ ] CA-06: dois PLANNED parecidos geram `AMBIGUOUS` e a transação nova fica NEEDS_REVIEW sem alterar nenhum PLANNED.
-- [ ] CA-07: PLANNED vencido há mais de a tolerância e sem match aparece em `listOutstanding` com `daysOverdue` correto.
-- [ ] CA-08: com `autoConfirm = true`, o job converte o PLANNED do dia em CLEARED com NEEDS_REVIEW.
-- [ ] CA-09: a lógica do 1.x (`apply/route.ts`, `project-recurrences.ts`, `recurring-rules/**`) não é importada em nenhum código novo.
-- [ ] CA-10: `npm run lint`, `npm test`, `npx next build` passam.
+- [x] CA-01: `expandRRule` passa a tabela de testes de RRULE abaixo, incluindo último dia do mês e dias 29/30/31.
+- [x] CA-02: uma série mensal no dia 31 gera 31/01, 28/02, 31/03, 30/04 (datas do exemplo), e dia 30 gera 28/02 (2026) e 29/02 (2028, ano bissexto).
+- [x] CA-03: `materializeSeries` cria PLANNED até hoje + 90 dias e rodar duas vezes cria zero novos.
+- [x] CA-04: `GET /api/cron/recurring` responde 401 sem o header e 200 com `Bearer CRON_SECRET`; `vercel.json` define o cron diário. (401/200 atendidos; `vercel.json` substituído por serviço cron na Railway, ADR-033: ver Divergências)
+- [x] CA-05: `matchPlanned` casa o caso feliz (mesma conta, 1 dia de diferença, 2% de variação, merchant igual) com `MATCHED`.
+- [x] CA-06: dois PLANNED parecidos geram `AMBIGUOUS` e a transação nova fica NEEDS_REVIEW sem alterar nenhum PLANNED.
+- [x] CA-07: PLANNED vencido há mais de a tolerância e sem match aparece em `listOutstanding` com `daysOverdue` correto.
+- [x] CA-08: com `autoConfirm = true`, o job converte o PLANNED do dia em CLEARED com NEEDS_REVIEW.
+- [x] CA-09: a lógica do 1.x (`apply/route.ts`, `project-recurrences.ts`, `recurring-rules/**`) não é importada em nenhum código novo.
+- [x] CA-10: `npm run lint`, `npm test`, `npx next build` passam.
 
 ## Impacto técnico
 ### Backend
@@ -115,13 +115,13 @@ Vercel Cron (header `Authorization: Bearer ${CRON_SECRET}`). Variável de ambien
 Endpoint de cron protegido por segredo; comparação em tempo constante (`crypto.timingSafeEqual`); sem dados em logs além de contagens; todas as consultas por `userId`.
 
 ## Plano de implementação
-- [ ] Etapa 1: `rrule.ts` (parse, validação, expansão) e a tabela de testes.
-- [ ] Etapa 2: `buildMonthlyRRule` e testes de dias 29/30/31 e último dia.
-- [ ] Etapa 3: `materialize.ts` puro (ocorrências a criar dado o estado) e testes.
-- [ ] Etapa 4: `match-planned.ts` (pontuação, decisão) e testes.
-- [ ] Etapa 5: `outstanding.ts` e testes.
-- [ ] Etapa 6: repositório e use-cases (`create/update/deactivate`, `materialize-series`, `apply-match`, `confirm-planned`).
-- [ ] Etapa 7: `run-daily-job.ts`, rota de cron, `vercel.json`, segredo.
+- [x] Etapa 1: `rrule.ts` (parse, validação, expansão) e a tabela de testes.
+- [x] Etapa 2: `buildMonthlyRRule` e testes de dias 29/30/31 e último dia.
+- [x] Etapa 3: `materialize.ts` puro (ocorrências a criar dado o estado) e testes.
+- [x] Etapa 4: `match-planned.ts` (pontuação, decisão) e testes.
+- [x] Etapa 5: `outstanding.ts` e testes.
+- [x] Etapa 6: repositório e use-cases (`create/update/deactivate`, `materialize-series`, `apply-match`, `confirm-planned`).
+- [x] Etapa 7: `run-daily-job.ts`, rota de cron, `vercel.json`, segredo.
 - [ ] Etapa 8: registrar o matching no gancho `afterCreate` da FC2-F2-03.
 - [ ] Etapa 9: rotas finas de CRUD e `docs/domain/` (recorrências, ADR-020 referenciado), `.agents/context/CONTEXT.md`.
 
@@ -155,14 +155,74 @@ Fixture: `today = '2026-10-05'`.
 - Rollback: tabelas e colunas aditivas; remover a entrada de cron em `vercel.json` desliga a materialização; PLANNED gerados podem ser apagados por `deactivate`.
 
 ## Registro de execução
+
 ### Alterações realizadas
+- Novo módulo `recurring`: RRULE própria (subset), materialização, matching, atrasados (domínio puro), use-cases, repositórios Prisma e em memória, HTTP (Zod 4).
+- Rotas `GET/POST /api/recurring`, `PATCH/DELETE /api/recurring/[id]`, `GET /api/cron/recurring`.
+- `docs/domain/recorrencias.md` (inclui como agendar o cron na Railway e como chamar cada use-case).
+
 ### Arquivos principais
+- `src/server/modules/recurring/{domain,application,infra,http}/`, `index.ts` (API pública), `infra/default-deps.ts` (borda)
+- `src/app/api/recurring/**`, `src/app/api/cron/recurring/route.ts`
+- `docs/domain/recorrencias.md`
+
 ### Decisões
+- Valor entra em módulo nos use-cases/API (como no ledger); é guardado assinado na série.
+- `BYMONTHDAY=29..31` literal ou implícito é reescrito para `BYSETPOS=-1` (ADR-020 item 3, RN-04).
+- Edição da série atualiza os previstos futuros no lugar (`userLocked` preservado) em vez de apagar e recriar; transferências são recriadas.
+- Desativar apaga só ocorrências >= hoje; atrasados ficam.
+- `autoConfirm` não é retroativo (datas anteriores à criação da série ficam `PLANNED`), para não mexer no saldo com histórico.
+- O ledger não edita `review`: `autoConfirm` e o caso `AMBIGUOUS` apagam e recriam o lançamento na mesma unit of work (id novo).
+- `applyMatch` e a marcação para revisão recusam lançamentos com parcela de cartão (FK com cascade), parcela de empréstimo, estorno ou conciliação.
+- `applyMatch` grava os dados reais como edição do usuário (o real vence o previsto; valor/data/descrição ficam em `userLocked`); categoria/notas/tags travadas no previsto são respeitadas.
+- Séries com `incomeRuleId` não são materializadas aqui (RN-12).
+- Cron responde 500 (com as contagens) se alguma série falhar; o 200 traz `{ series, created, confirmed, outstanding, failed }`.
+- `confirmPlanned` recusa renda MEI (`income:`), que precisa recalcular o `MeiLedger`.
+
 ### Divergências
+- Schema final: `amount` assinado (não `amountCents`), `merchantId` (não `merchantKey`), `dayTolerance` (não `dateToleranceDays`), `amountTolerancePct` default 10 (task dizia 5), sem `amountMinCents/amountMaxCents` (o domínio aceita faixa; a infra não preenche).
+- `Transaction` sem `occurrenceDate`/`matchedTransactionId`/`matchedAt`/`matchCandidates`: idempotência por `occurrenceKey = <seriesId>:<data>`; "já casado" = deixou de ser `PLANNED`; candidatos ambíguos só no retorno. Nenhuma migration.
+- Sem `vercel.json` (ADR-033): serviço cron na Railway; variáveis `CRON_SECRET` e `APP_URL` no serviço cron.
+- Gancho `afterCreate` da F2-03 não existe: captura/importação devem chamar `matchIncomingTransaction` (Etapa 8 pendente).
+- Limiares de matching da task (0,75 / margem 0,15) diferem do ADR-020 (0,8 / 0,1).
+- ADR-020 diz que o real vira a ocorrência e o `PLANNED` é removido; a task e a orientação do orquestrador mandam o inverso, que foi o implementado.
+- ADR-020 cita a biblioteca `rrule` e edição "esta e as seguintes"/`EXDATE`: não implementados (implementação própria, sem dependência).
+
 ### Pendências
+- Ledger: expor `review` em `updateTransaction` (dispensa o apagar/recriar).
+- ADR: alinhar ADR-020 (limiares, direção do match, biblioteca) e ADR-030 (Vercel Cron) ao implementado.
+- Captura/importação (F2-03, F4-04): chamar `matchIncomingTransaction` e usar o `transactionId` devolvido. Importação que chega depois do `autoConfirm` duplica: a F4-04 deve considerar os `NEEDS_REVIEW` de séries.
+- `applyMatch` não leva `rawDescription`/`source` do real (o ledger não os edita).
+- Previsto de renda MEI casado por matching não recalcula o `MeiLedger` na hora (rodar `recomputeMeiLedger`).
+- Previsto de série em cartão nasce sem `statementId` (cartões/engine Disponível).
+- F3-02: série `LOAN_INSTALLMENT` e as parcelas do módulo `debts`, ou série `TAX` e o DAS do `income`, contam em dobro se cadastradas para a mesma obrigação.
+- Ocorrência futura apagada à mão volta se a série for editada (sem `EXDATE`).
+- UI (F3-05): sugerir `dtstart` >= hoje; `dtstart` antigo gera atrasados.
+- Materialização "preguiçosa" na abertura do app e `JobRun` (ADR-030) não implementados.
+- Configurar o serviço cron na Railway e `CRON_SECRET` (dono/orquestrador).
+- `.agents/context/CONTEXT.md` não foi atualizado (fora do escopo desta delegação; parte da Etapa 9).
+- Sem teste de integração Postgres do repositório Prisma (não há banco neste worktree); teste manual no Prisma Studio não feito.
 
 ## Validação
-Comandos e resultados.
+Executado em 2026-12-23 no worktree, sem banco:
+- `npx vitest run`: 113 arquivos passaram, 11 pulados (integração sem banco); 1790 testes passaram, 104 pulados. O módulo `recurring` tem 8 arquivos e 107 testes.
+- Cobertura de `recurring/domain`: 100% de linhas, 99,25% de branches.
+- `npx tsc --noEmit`: sem erros.
+- `npm run lint`: sem erros.
+- `npm run guard:data`: 4 arquivos, 195 testes passaram.
+- `npx prettier --check --end-of-line auto` nos arquivos da task: ok.
+- `npx next build`: ok, com `/api/recurring`, `/api/recurring/[id]` e `/api/cron/recurring`.
+- CA-09: nenhum código novo importa `recurring-rules` ou `project-recurrences`.
+- CA-10: atendido pelos itens acima.
+
+### Parecer do qa-revisor (2026-12-23): APROVADO, com correções feitas pelo próprio QA
+
+- CA-01 a CA-10 atendidos (CA-04 com serviço cron na Railway no lugar de `vercel.json`, ADR-033).
+- Corrigido no QA (código de produção, autorizado pelo orquestrador para correções pequenas):
+  - bloqueante: parcela prevista de cartão (PLANNED sem série) era candidata ao matching e absorvia uma compra nova, que sumia do ledger; previstos sem série com vínculo de parcela ou conciliação agora ficam fora do matching e do `applyMatch`;
+  - importante: `autoConfirm` em conta arquivada fazia o job falhar (500) a cada execução.
+- Após as correções: vitest 1792 passaram (104 pulados), tsc, lint, guard:data (195) e next build ok; recurring/domain com 100% de linhas e 99,25% de branches.
+- Pendências não bloqueantes: `autoConfirm` perde `userLocked` ao recriar o previsto e não checa vínculos; `applyMatch` não leva `rawDescription`/`source`; documentar a exclusão de parcelas em `docs/domain/recorrencias.md`; repositório Prisma sem teste de integração.
 
 ## Handoff
-Link para o handoff ativo, quando aplicável.
+Não há: aguardando QA.

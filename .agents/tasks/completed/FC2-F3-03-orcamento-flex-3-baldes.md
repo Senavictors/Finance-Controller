@@ -1,14 +1,14 @@
 ---
 id: FC2-F3-03
 title: Orçamento Flex em 3 baldes e watchlists
-status: backlog
+status: completed
 type: feature
 phase: F3
 wave: 1
 owner: dominio-financeiro
 depends_on: [FC2-F1-01]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-23
 affected_modules: [budget, ledger]
 related_use_cases: []
 related_adrs: [ADR-002, ADR-021, ADR-022]
@@ -92,13 +92,13 @@ Entra no gasto: transações `EXPENSE` na categoria FLEX (ou sem categoria, trat
 - RN-10: valores de exemplo fictícios.
 
 ## Critérios de aceitação
-- [ ] CA-01: `computeFlex` calcula gasto, restante, ritmo e distribuição conforme os casos abaixo.
-- [ ] CA-02: compra de cartão entra no gasto flex pela data da compra, mesmo com fatura vencendo no ciclo seguinte.
-- [ ] CA-03: transferência, pagamento de fatura, juros, tarifas, ajustes e PLANNED nunca entram no gasto flex.
-- [ ] CA-04: `suggestFlex` devolve zero (nunca negativo) quando as obrigações superam a renda.
-- [ ] CA-05: watchlist alerta em 80% e 100% do limite.
-- [ ] CA-06: use-cases `getBudgetCycle`, `upsertBudgetCycle`, `upsertBudgetLine`, `removeBudgetLine` filtram por `userId`.
-- [ ] CA-07: `npm run lint`, `npm test`, `npx next build` passam.
+- [x] CA-01: `computeFlex` calcula gasto, restante, ritmo e distribuição conforme os casos abaixo.
+- [x] CA-02: compra de cartão entra no gasto flex pela data da compra, mesmo com fatura vencendo no ciclo seguinte.
+- [x] CA-03: transferência, pagamento de fatura, juros, tarifas, ajustes e PLANNED nunca entram no gasto flex.
+- [x] CA-04: `suggestFlex` devolve zero (nunca negativo) quando as obrigações superam a renda.
+- [x] CA-05: watchlist alerta em 80% e 100% do limite.
+- [x] CA-06: use-cases `getBudgetCycle`, `upsertBudgetCycle`, `upsertBudgetLine`, `removeBudgetLine` filtram por `userId`.
+- [x] CA-07: `npm run lint`, `npm test`, `npx next build` passam.
 
 ## Impacto técnico
 ### Backend
@@ -116,11 +116,11 @@ Nenhuma.
 `requireAuth`; validação Zod; `userId` em todas as consultas.
 
 ## Plano de implementação
-- [ ] Etapa 1: tipos e `computeFlex` com testes.
-- [ ] Etapa 2: `suggestFlex` com testes.
-- [ ] Etapa 3: repositório e use-cases do ciclo e das linhas.
-- [ ] Etapa 4: `get-flex` (carrega transações do ciclo por data de compra) com testes de integração.
-- [ ] Etapa 5: rotas finas e schemas.
+- [x] Etapa 1: tipos e `computeFlex` com testes.
+- [x] Etapa 2: `suggestFlex` com testes.
+- [x] Etapa 3: repositório e use-cases do ciclo e das linhas.
+- [x] Etapa 4: `get-flex` (carrega transações do ciclo por data de compra) com testes de integração.
+- [x] Etapa 5: rotas finas e schemas.
 - [ ] Etapa 6: `docs/domain/flex.md` e `.agents/context/CONTEXT.md`.
 
 ## Estratégia de testes
@@ -144,13 +144,98 @@ Edge cases: categoria apagada (cai em "Sem categoria"); ciclo sem transações; 
 
 ## Registro de execução
 ### Alterações realizadas
+- Módulo `budget` novo (domínio puro, use-cases, repositório Prisma e em memória, schemas e casca HTTP, API pública) com testes.
+- Rotas `GET/PUT /api/budget`, `POST /api/budget/lines`, `PATCH/DELETE /api/budget/lines/[id]`, `GET /api/budget/flex`.
+- `resolveCycle` criado em `budget/domain/cycle.ts` (a F2-03 não foi feita); a F3-02 reutiliza.
+- `docs/domain/flex.md` novo; índice em `docs/domain/README.md` atualizado.
+
 ### Arquivos principais
+- `src/server/modules/budget/domain/{cycle,flex,suggest-flex,non-monthly,buckets,ledger-rows,types,errors}.ts`
+- `src/server/modules/budget/application/{get-flex,get-budget-cycle,upsert-budget-cycle,upsert-budget-line,remove-budget-line,shared,ports}.ts`
+- `src/server/modules/budget/infra/{budget-repository,in-memory-budget-repository,default-deps}.ts`
+- `src/server/modules/budget/http/{schemas,route}.ts`, `src/server/modules/budget/index.ts`, `src/app/api/budget/**`
+
 ### Decisões
+- Linha `NON_MONTHLY` guarda o valor anual em `plannedCents`; provisão do ciclo = `ceil(planned / 12)`.
+- Linha `FLEX` com categoria e valor > 0 é o planejado e a watchlist (80% / 100%).
+- Uma linha por categoria no ciclo; a categoria herda o balde do ancestral mais próximo com linha; watchlist soma as subcategorias (`memberCategoryIds`, campo opcional).
+- Categoria com watchlist usa o limite próprio para ritmo e status em `byCategory`; sem limite, 40% / 60% do flex.
+- Estorno (`INCOME` com `refundOfId` de uma despesa) reduz o flex e herda `excludeFromBudget` do original.
+- `payDay`: regra de renda ativa e vigente de maior base; sem regra, mês calendário, com premissa explícita.
+- `suggestFlex` devolve a capacidade (contrato da task); com `recentFlexSpentCents` aplica o ADR-022 (média de 3 ciclos ou 30% da renda, limitado à capacidade).
+
 ### Divergências
+- `BudgetCycle` real é `startDate, endDate, flexAmount, cushion, expectedIncome?`: não há `mode`; o modo vem de `UserSettings.cycleMode` e o colchão padrão de `UserSettings.cushionCents`.
+- `BudgetLine` real não tem `userId` (escopo pelo ciclo), `seriesId`, `annualCents`, `watch` nem `watchLimitCents`; substituídos pelas convenções acima. Nenhuma migration.
+- `FlexInputTx` ganhou `status?` (para a engine excluir `PLANNED`) e a watchlist ganhou `memberCategoryIds?`.
+- `FEE`/`INTEREST`/`ADJUSTMENT` ficam fora conforme a task e o ADR-022.
+- Ciclo de renda sem ajuste de dia útil (o ADR-021 cita o ajuste; os casos obrigatórios da task usam o dia nominal).
+- ADR-022 limita a 5 watchlists; a convenção adotada não impõe o teto.
+- ADR-022 cita `BudgetLine.targetCents` e `flexAmountCents`; no schema são `plannedCents` e `flexAmount`.
+- Parcelado: cada parcela conta na própria data (compra + n-1 meses), não o total no mês da compra; parcela antecipada passa para a data da antecipação.
+- Etapa 6: `.agents/context/CONTEXT.md` não foi alterado (fica com o orquestrador).
+
 ### Pendências
+- Parcela ou previsto com data já alcançada continua `PLANNED` (fora do flex) até o sync de status do cartão rodar.
+- Estorno importado sem `refundOfId` (entrada comum) não reduz o flex; idem desconto de antecipação que o módulo de cartões não conseguiu vincular.
+- Ciclo novo nasce vazio (sem cópia de flex e linhas do ciclo anterior): decidir na F3-05.
+- `suggestFlex` não tem use-case que junte renda, fixas, parcelas, DAS e histórico (F3-05).
+- Linhas `FIXED` não são geradas a partir de séries/empréstimos (F3-01/F3-05); abatimento da reserva `NON_MONTHLY` pelo gasto real não implementado.
+- F3-02: alinhar o ciclo com a data ajustada da renda (`paymentAdjust`).
+- Unicidade de linha por categoria é checada no use-case (sem índice no banco).
+- Repositório Prisma sem teste de integração (não há banco neste ambiente); conferência manual de `GET /api/budget/flex` não feita.
+- Tools (ADR-025) para o orçamento não foram registradas.
 
 ## Validação
-Comandos e resultados.
+Executado em 2026-12-23, sem `.env` e sem banco.
+
+| Comando | Resultado |
+| --- | --- |
+| `npx vitest run` | 111 arquivos passaram, 11 pulados; 1759 testes passaram, 104 pulados |
+| `npx tsc --noEmit` | sem erros |
+| `npm run lint` | sem erros nem avisos |
+| `npm run guard:data` | 195 testes passaram |
+| `npx next build` | compilado; rotas `/api/budget`, `/api/budget/flex`, `/api/budget/lines`, `/api/budget/lines/[id]` |
+| cobertura de `budget/domain` | linhas, instruções e funções 100%; ramos 93,81% |
+| `npx prettier --check --end-of-line auto` (arquivos da task) | sem diferenças |
+
+Os testes de `get-flex` usam o repositório em memória com dados sintéticos definidos no próprio teste (não em `tests/fixtures/`).
+
+### Parecer do qa-revisor (2026-12-24): APROVADO
+
+Sem bloqueantes. CA-01 a CA-07 atendidos.
+
+| Comando (após a correção de QA) | Resultado |
+| --- | --- |
+| `npx vitest run` (isolado) | 112 arquivos passaram, 11 pulados; 1764 testes passaram, 104 pulados |
+| `npx tsc --noEmit` | sem erros |
+| `npm run lint` | sem erros |
+| `npm run guard:data` | 195 testes passaram |
+| `npx next build` | compilado, 4 rotas de orçamento |
+| `npx prettier --check --end-of-line auto .` | sem diferenças (sem a flag, a árvore acusa CRLF do checkout) |
+| cobertura de `src/server/modules/budget` | 98,15% instruções, 93,72% ramos, 98,97% linhas |
+
+Duas execuções completas anteriores, feitas em paralelo e atravessando a suspensão da máquina, tiveram falhas (2 testes numa, 6 erros na outra) que não se repetiram na execução isolada.
+
+Ajustes da revisão: regra de renda com início futuro não desloca mais o ciclo enquanto outra estiver em vigor (`application/shared.ts`, com teste); teste do repositório Prisma com cliente falso (`infra/budget-repository.test.ts`, escopo por `userId`).
+
+Importantes, a tratar fora desta task:
+
+- Parcela com data já alcançada fica `PLANNED` até `syncCardStatuses` rodar (hoje só ao listar faturas, `cards/application/queries.ts`); `getFlex` não sincroniza e pode subestimar o gasto (F3-02/F3-04).
+- Ciclo novo nasce sem linhas: na virada, categorias FIXED e NON_MONTHLY voltam a contar como FLEX e o flex volta a 0 (F3-05).
+- Ciclo de renda sem ajuste de dia útil, previsto no ADR-021 (F3-02).
+
+Menores: sem teto de 5 watchlists (ADR-022); em categoria pai vigiada, `byCategory.spentCents` traz só o gasto próprio e `status` considera as filhas; o filtro de documento no nome da linha existe só no Zod, não no use-case; unicidade de linha por categoria sem índice; integração sem `tests/fixtures/`; Etapa 6 (`CONTEXT.md`) e conferência manual de `GET /api/budget/flex` pendentes.
+
+### Conferência do parecer (segundo qa-revisor, 2026-12-24): APROVADO, com um achado a mais
+
+Sobre o commit `1e22010`. Reexecutados: `vitest run`, `tsc --noEmit`, `lint`, `guard:data` e cobertura do módulo. O revisor não pôde gravar no worktree; o orquestrador aplicou na integração os dois casos de teste que ele propôs em `infra/budget-repository.test.ts` (filtro `OR` de despesa/estorno e `insertLine`) e rodou o build.
+
+Importante, a resolver na F3-05 ou F3-02:
+
+- Risco de desconto em dobro das parcelas: cada parcela de cartão consome o flex (`getFlex`), e `suggestFlex` ainda subtrai `installmentsCents`. O ADR-022 diz que parcelas são FIXED e não consomem o flex. O mesmo vale para parcela de empréstimo, DAS e contas fixas em categoria sem linha `FIXED`.
+
+Menor: `toFlexTx` herda do original a exclusão, mas não a categoria; um estorno lançado sem a categoria da despesa FIXED reduz o flex (o estorno de cartão herda a categoria).
 
 ## Handoff
-Link para o handoff ativo, quando aplicável.
+Não se aplica.
