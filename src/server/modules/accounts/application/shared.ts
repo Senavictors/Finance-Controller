@@ -1,3 +1,5 @@
+import type { AccountPosition } from '@/server/modules/ledger'
+
 import { AccountError } from '../domain/errors'
 import { toAccountView, type AccountView } from '../domain/rules'
 import type { AccountRecord } from '../domain/types'
@@ -39,5 +41,18 @@ export async function viewOf(
   account: AccountRecord,
 ): Promise<AccountView> {
   const position = await deps.ledger.getAccountPosition({ userId }, account.id)
-  return toAccountView(account, position)
+  return viewFrom(deps, userId, account, position)
+}
+
+/** `AccountView` de uma posição já lida, com o limite usado do cartão vindo de `cards`. */
+export async function viewFrom(
+  deps: AccountDeps,
+  userId: string,
+  account: AccountRecord,
+  position: AccountPosition,
+): Promise<AccountView> {
+  const view = toAccountView(account, position)
+  if (account.type !== 'CREDIT_CARD' || !deps.cardUsage) return view
+  const usage = await deps.cardUsage(userId, account.id, view.usage.limit)
+  return { ...view, usage: { ...view.usage, ...usage } }
 }

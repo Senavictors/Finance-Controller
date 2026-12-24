@@ -8,8 +8,7 @@ import {
   validateOpeningBalance,
 } from '../domain/validation'
 import type { AccountDeps, AccountWarning } from './ports'
-import { assertNameAvailable } from './shared'
-import { toAccountView } from '../domain/rules'
+import { assertNameAvailable, viewFrom } from './shared'
 
 export interface CreateAccountInput extends AccountFields {
   /**
@@ -74,7 +73,7 @@ export async function createAccount(
   })
 
   return {
-    account: toAccountView(record, position),
+    account: await viewFrom(deps, userId, record, position),
     warnings: position.warnings.map((warning) => warning.code),
   }
 }

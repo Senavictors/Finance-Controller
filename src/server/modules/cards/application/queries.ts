@@ -1,5 +1,5 @@
 import type { AccountPosition, LedgerTxn } from '@/server/modules/ledger'
-import { cardUsage } from '../domain/card-usage'
+import { cardUsage, type CardUsage } from '../domain/card-usage'
 import { CardsError } from '../domain/errors'
 import { suggestPaymentAccount } from '../domain/payment'
 import { addMonthsToKey } from '../domain/calendar'
@@ -131,6 +131,22 @@ export interface CardSummary {
   installmentsRemainingAmount: number
 }
 
+/**
+ * Limite usado, disponível e excedente de um cartão: o mesmo número para Cartões, Contas e
+ * tools. Não exige fechamento/vencimento configurados.
+ */
+export async function getCardUsage(
+  deps: CardsDeps,
+  ctx: CardsContext,
+  accountId: string,
+  limit: number,
+): Promise<CardUsage> {
+  const transactions = await deps.ledger.runInTransaction(ctx, (uow) =>
+    listAllTransactions(uow, { accountId }),
+  )
+  return cardUsage({ limit, today: todayOf(deps), transactions })
+}
+
 /** Resumo do cartão para a tela: limite, usado, disponível, fatura atual/próxima e parcelas ativas. */
 export async function getCardSummary(
   deps: CardsDeps,
@@ -143,14 +159,7 @@ export async function getCardSummary(
   const position = await deps.ledger.getAccountPosition(ctx, accountId)
   const statements = await deps.repo.listStatements(ctx.userId, accountId)
   const summaries = statements.map((row) => toSummary(row, now, deps.timeZone))
-  const txns = await deps.ledger.runInTransaction(ctx, (uow) =>
-    listAllTransactions(uow, { accountId }),
-  )
-  const usage = cardUsage({
-    limit: position.usage.limit,
-    statements: summaries,
-    unbilled: txns.filter((txn) => txn.statementId === null),
-  })
+  const usage = await getCardUsage(deps, ctx, accountId, position.usage.limit)
 
   const currentKey = getStatementCycle({
     purchaseDate: today,

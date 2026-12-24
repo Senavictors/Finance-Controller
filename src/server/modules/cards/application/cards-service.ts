@@ -11,6 +11,7 @@ import type { CardsContext, CardsDeps } from './ports'
 import { rebuildCardStatements, type RebuildCardStatementsInput } from './rebuild-card-statements'
 import {
   getCardSummary,
+  getCardUsage,
   getStatementDetail,
   listStatements,
   type ListStatementsOptions,
@@ -44,6 +45,8 @@ export function createCardsService(deps: CardsDeps) {
     getStatementDetail: (ctx: CardsContext, statementId: string) =>
       getStatementDetail(deps, ctx, statementId),
     getCardSummary: (ctx: CardsContext, accountId: string) => getCardSummary(deps, ctx, accountId),
+    getCardUsage: (ctx: CardsContext, accountId: string, limit: number) =>
+      getCardUsage(deps, ctx, accountId, limit),
     getCardOverview: (ctx: CardsContext, accountId: string, options?: CardOverviewOptions) =>
       getCardOverview(deps, ctx, accountId, options),
   }
