@@ -14,7 +14,6 @@ import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
 import { getRulesService } from '@/server/modules/rules/service'
 
 import { createReviewService, type ReviewService } from './application/review-service'
-import { createReviewStateStore } from './infra/review-state'
 
 let service: ReviewService | undefined
 
@@ -35,7 +34,6 @@ export function getReviewService(): ReviewService {
   }
   service = createReviewService({
     ledger,
-    state: createReviewStateStore(prisma),
     categories,
     accounts: {
       async list(userId) {

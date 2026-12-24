@@ -46,9 +46,6 @@ function useDeferredReview() {
     const controller = createDeferredDelete({
       async send(id) {
         const result = await actions.get(id)!()
-        if (result.ok && !result.reviewed) {
-          toast({ tone: 'warning', message: 'Categoria salva. Ainda falta marcar como revisado.' })
-        }
         return result.ok ? { ok: true } : { ok: false, error: result.error }
       },
       onCommit: (id) => {

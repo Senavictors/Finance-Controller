@@ -9,7 +9,7 @@ import { ReviewError } from '@/server/modules/review'
 import { getReviewService } from '@/server/modules/review/service'
 import { RuleError } from '@/server/modules/rules'
 
-export type ReviewActionResult = { ok: true; reviewed: boolean } | { ok: false; error: string }
+export type ReviewActionResult = { ok: true } | { ok: false; error: string }
 
 const id = z.string().min(1).max(64)
 const resolveSchema = z.object({
@@ -19,13 +19,13 @@ const resolveSchema = z.object({
   alwaysForMerchant: z.boolean().optional(),
 })
 
-async function run(fn: (userId: string) => Promise<boolean>): Promise<ReviewActionResult> {
+async function run(fn: (userId: string) => Promise<unknown>): Promise<ReviewActionResult> {
   const session = await validateSession()
   if (!session) return { ok: false, error: 'Sua sessão expirou. Entre de novo.' }
   try {
-    const reviewed = await fn(session.userId)
+    await fn(session.userId)
     revalidatePath('/lancamentos', 'layout')
-    return { ok: true, reviewed }
+    return { ok: true }
   } catch (error) {
     if (
       error instanceof ReviewError ||
@@ -42,13 +42,12 @@ async function run(fn: (userId: string) => Promise<boolean>): Promise<ReviewActi
 export async function resolveReviewAction(input: unknown): Promise<ReviewActionResult> {
   return run(async (userId) => {
     const parsed = resolveSchema.parse(input)
-    return (await getReviewService().resolveReviewItem(userId, parsed)).reviewed
+    return getReviewService().resolveReviewItem(userId, parsed)
   })
 }
 
 export async function snoozeReviewAction(input: unknown): Promise<ReviewActionResult> {
   return run(async (userId) => {
-    await getReviewService().snoozeReviewItem(userId, z.object({ id }).parse(input))
-    return true
+    return getReviewService().snoozeReviewItem(userId, z.object({ id }).parse(input))
   })
 }

@@ -1,11 +1,9 @@
 /** Inbox de revisão sobre o ledger em memória. Dados sintéticos. */
 import { describe, expect, it, vi } from 'vitest'
 
-import type { LedgerUnitOfWork } from '@/server/modules/ledger'
 import { USER, OTHER_USER, day, makeLedgerEnv } from '@/server/modules/ledger/testing'
 import { createInMemoryRuleRepository, createRulesService } from '@/server/modules/rules'
 
-import type { ReviewStatePatch } from './ports'
 import { createReviewService } from './review-service'
 
 const categories = [
@@ -13,9 +11,8 @@ const categories = [
   { id: 'c-pay', name: 'sintetico-salario', type: 'INCOME' as const, isArchived: false },
 ]
 
-async function setup({ writable = true } = {}) {
+async function setup(today = () => '2026-10-05') {
   const env = makeLedgerEnv()
-  const snoozed = new Map<string, Date>()
   const rules = createRulesService({
     rules: createInMemoryRuleRepository(),
     categories: { listByUser: async () => categories },
@@ -23,20 +20,14 @@ async function setup({ writable = true } = {}) {
     merchants: { resolve: async () => null },
     clock: () => new Date('2026-10-05T12:00:00.000Z'),
   })
-  const write = vi.fn(async (_uow: LedgerUnitOfWork, id: string, patch: ReviewStatePatch) => {
-    if (patch.snoozedUntil) snoozed.set(id, patch.snoozedUntil)
-    // O ledger em memória não expõe a escrita: o teste altera a linha como ele faria.
-    if (patch.review) env.repo.txns.get(id)!.review = patch.review
-  })
   const service = createReviewService({
     ledger: env.svc,
-    state: { snoozes: async () => snoozed, canWrite: () => writable, write },
     categories: { listByUser: async () => categories },
     accounts: { list: async () => [{ id: 'acc-a', name: 'sintetico-conta' }] },
     rules,
     merchants: { memory: async () => ({ merchants: [], recent: [] }), refresh: async () => {} },
     transferCandidates: async () => new Set(),
-    today: () => '2026-10-05',
+    today,
   })
   const add = async (description: string, patch: Record<string, unknown> = {}) =>
     (
@@ -50,7 +41,7 @@ async function setup({ writable = true } = {}) {
         ...patch,
       })
     ).transaction
-  return { env, service, rules, add, write }
+  return { env, service, rules, add }
 }
 
 describe('fila de revisão', () => {
@@ -118,8 +109,9 @@ describe('fila de revisão', () => {
     expect(result.skipped).toEqual([{ id: bare.id, reason: 'Sem categoria.' }])
   })
 
-  it('adiar tira da fila sem mudar a revisão', async () => {
-    const { service, add, env } = await setup()
+  it('adiar grava a data e tira o item da fila até lá', async () => {
+    let today = '2026-10-05'
+    const { service, add, env } = await setup(() => today)
     const txn = await add('sintetico adiar')
     await expect(
       service.snoozeReviewItem(USER, { id: txn.id, until: '2026-10-05' }),
@@ -128,16 +120,28 @@ describe('fila de revisão', () => {
       until: '2026-10-06',
     })
     expect(await service.listReviewQueue(USER)).toEqual({ items: [], snoozed: 1 })
+    expect(await service.pendingCount(USER)).toBe(0)
+    expect((await env.svc.listReviewSnoozes(env.ctx)).get(txn.id)).toEqual(day('2026-10-06'))
     expect(env.repo.txns.get(txn.id)!.review).toBe('NEEDS_REVIEW')
+
+    today = '2026-10-06'
+    expect(await service.pendingCount(USER)).toBe(1)
+    await service.resolveReviewItem(USER, { id: txn.id, categoryId: 'c-food' })
+    expect(await env.svc.listReviewSnoozes(env.ctx)).toEqual(new Map())
+    expect(await service.listReviewQueue(USER)).toEqual({ items: [], snoozed: 0 })
   })
 
-  it('sem a escrita no ledger: grava a categoria, avisa e não adia', async () => {
-    const { service, add, env, write } = await setup({ writable: false })
-    const txn = await add('sintetico limite')
-    const result = await service.resolveReviewItem(USER, { id: txn.id, categoryId: 'c-food' })
-    expect(result.reviewed).toBe(false)
-    expect(env.repo.txns.get(txn.id)!.categoryId).toBe('c-food')
-    await expect(service.snoozeReviewItem(USER, { id: txn.id })).rejects.toThrow('ledger')
-    expect(write).not.toHaveBeenCalled()
+  it('lote revisa vários e a fila consulta só pendentes e dias vizinhos', async () => {
+    const { service, add, env } = await setup()
+    const a = await add('sintetico um', { categoryId: 'c-food' })
+    const b = await add('sintetico dois', { categoryId: 'c-food', amount: 200 })
+    await add('sintetico antigo', { date: day('2020-01-01'), review: 'REVIEWED' })
+    const list = vi.spyOn(env.repo, 'listTransactions')
+    const result = await service.markReviewed(USER, { ids: [a.id, b.id] })
+    expect(result.reviewed).toEqual([a.id, b.id])
+    expect(await service.pendingCount(USER)).toBe(0)
+    for (const [, filter] of list.mock.calls) {
+      expect(filter.review === 'NEEDS_REVIEW' || filter.dates !== undefined).toBe(true)
+    }
   })
 })

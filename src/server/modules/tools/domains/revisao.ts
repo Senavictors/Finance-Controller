@@ -122,7 +122,7 @@ export const REVISAO_TOOLS: DomainTool<RevisaoDeps>[] = [
     name: 'revisar_lancamento',
     title: 'Revisar um lançamento',
     description:
-      'Define a categoria (category) ou aceita a primeira sugestão (acceptSuggestion) e marca como revisado. alwaysForMerchant cria ou atualiza a regra do estabelecimento. revisado false: a categoria foi gravada, mas o item continua na fila.',
+      'Define a categoria (category) ou aceita a primeira sugestão (acceptSuggestion) e marca como revisado. alwaysForMerchant cria ou atualiza a regra do estabelecimento.',
     write: true,
     schema: z.object({
       id,

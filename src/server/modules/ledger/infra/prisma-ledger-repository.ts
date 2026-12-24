@@ -5,6 +5,7 @@ import type {
   LedgerReader,
   LedgerRepository,
   LedgerTx,
+  ReviewStatePatch,
   TransactionHandle,
   TransactionOptions,
   TxnListFilter,
@@ -234,6 +235,14 @@ class PrismaLedgerReader implements LedgerReader {
     return { statement: statement > 0, series: series > 0, importBatch: importBatch > 0 }
   }
 
+  async listReviewSnoozes(userId: string): Promise<Map<string, Date>> {
+    const rows = await this.db.transaction.findMany({
+      where: { userId, review: 'NEEDS_REVIEW', reviewSnoozedUntil: { not: null } },
+      select: { id: true, reviewSnoozedUntil: true },
+    })
+    return new Map(rows.map((row) => [row.id, row.reviewSnoozedUntil!]))
+  }
+
   async listTransactions(userId: string, filter: TxnListFilter): Promise<TxnPage> {
     const q = filter.q?.trim()
     const rows = await this.db.transaction.findMany({
@@ -253,6 +262,8 @@ class PrismaLedgerReader implements LedgerReader {
           : {}),
         ...(filter.importHash ? { importHash: filter.importHash } : {}),
         ...(filter.kind ? { kind: filter.kind } : {}),
+        ...(filter.review ? { review: filter.review } : {}),
+        ...(filter.dates ? { AND: { date: { in: [...filter.dates] } } } : {}),
         ...(filter.statementId ? { statementId: filter.statementId } : {}),
         ...(filter.seriesId ? { seriesId: filter.seriesId } : {}),
         ...(filter.refundOfId ? { refundOfId: filter.refundOfId } : {}),
@@ -353,6 +364,14 @@ class PrismaLedgerTx extends PrismaLedgerReader implements LedgerTx {
     } catch (error) {
       throw translateDuplicate(error)
     }
+  }
+
+  async updateReviewState(userId: string, id: string, patch: ReviewStatePatch) {
+    const updated = await this.db.transaction.update({
+      where: { id, userId },
+      data: { review: patch.review, reviewSnoozedUntil: patch.snoozedUntil },
+    })
+    return toLedgerTxn(updated)
   }
 
   async switchReconciled(userId: string, ids: string[], from: 'CLEARED' | 'RECONCILED') {
