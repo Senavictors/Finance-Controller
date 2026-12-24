@@ -1,7 +1,7 @@
 ---
 id: FC2-F2-02
 title: Memória de merchant e defaults de captura
-status: active
+status: completed
 type: feature
 phase: F2
 wave: 2
@@ -187,5 +187,35 @@ Rodado no worktree, sem `.env` nem banco.
 `format:check` não foi usado como critério (falha local por CRLF); `prettier --write` aplicado nos arquivos alterados.
 
 
+## Revisão QA
+Data: 2026-12-24. Commit revisado: `9c6a71f`. Parecer: **APROVADO** (nenhum bloqueante).
+
+Critérios: CA-01, 02, 03, 05, 06, 07, 08 (via recálculo idempotente) e 09 atendidos, com testes em `src/server/modules/merchants/`. CA-04 não atendido, justificado: exige coluna nova, fora do escopo decidido pelo orquestrador. Teste manual da sheet depende da F2-04.
+
+| Comando | Resultado |
+| --- | --- |
+| `npx vitest run` (antes do ajuste de QA) | 2045 passaram, 104 pulados, 1 falha por timeout de 30 s em `no-literal-colors`; isolado: 108/108 |
+| cobertura do domínio | 70 testes; 99,29% statements, 99,09% branches, 100% funções e linhas |
+| `npx tsc --noEmit`, `npm run lint`, `npm run guard:data` (195), `npx next build` | passaram |
+| `npx vitest run src/server/modules/merchants src/app/api/merchants` (após o ajuste) | 92/92 |
+
+Ajuste de QA: "compra no débito"/"compra no crédito" sem nome gerava a chave `no debito`/`no credito`; agora é vazia (`normalize-merchant.ts`, `LEADING_PAYMENT`). Testes novos em `domain/qa-review.test.ts`.
+
+Achados não bloqueantes:
+- "Compra com cartão - Loja" e "Compra cartão - Loja" viram `com cartao`/`cartao` (o nome se perde e lojas colidem). Formato não coberto por `merchantName`.
+- A marca `/\buber/` de `reports` faz "Uberlandia Supermercado" virar `uber`; "UBER *EATS" vira `uber`, não `uber eats`.
+- Só 2 palavras: "mercado sao jose" e "mercado sao joao" colidem (RN-01, por desenho).
+- Com categoria apagada ou de outro tipo entre as 3 recentes, o `reason` diz "nas últimas 2 vezes" sem serem as últimas; entrada e despesa dividem as 3 vagas.
+- A conta sugerida ignora o tipo (compra parcelada pode receber conta que não é cartão): tratar na F2-03/04.
+- Recategorizar uma única parcela pode não ser aprendido (vale a parcela efetivada mais recente).
+- Cada recálculo sobrescreve `defaultCategoryId`: a futura trava precisa de guarda.
+- Riscos só visíveis com banco real: consultas do repositório Prisma (`createMany` com `skipDuplicates`, `groupBy` por `_max.date`, `select` aninhado) conferidas por tipos, não executadas.
+
 ## Handoff
 Link para o handoff ativo, quando aplicável.
+
+### Integração (orquestrador, 2026-12-24)
+- Parecer do QA: APROVADO (seção "Revisão QA"). Commit do QA incorporado.
+- `src/server/modules/capture/infra/merchants-adapter.ts` liga a captura a `getMerchantsService()` (commit da FC2-F2-03).
+- `PATCH`/`DELETE /api/transactions/[id]` passam a recalcular a memória do estabelecimento (3 testes de rota em `src/server/modules/ledger/http/routes.test.ts`).
+- Pendências herdadas do QA, não tratadas aqui: marca `uber` casando com `Uberlandia` (em `reports/domain/merchant.ts`, fora do escopo); chave limitada a 2 palavras pode misturar lojas de nome parecido; vagas de categoria divididas entre entrada e despesa; repositório Prisma sem execução contra banco real.

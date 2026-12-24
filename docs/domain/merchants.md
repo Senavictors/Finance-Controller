@@ -36,3 +36,9 @@ Parte de `merchantName` (ver [`reports.md`](reports.md): prefixos de banco e gat
 - Puro (cliente ou servidor): `@/server/modules/merchants` (`enrichDraft`, `normalizeMerchantKey`, tipos).
 - Servidor: `getMerchantsService()` de `@/server/modules/merchants/service`. Ao gravar um lançamento: `resolveMerchant` para obter o `merchantId`, gravar pelo ledger e então `refreshMerchantMemory`. Ao editar ou apagar: `refreshMerchantMemory` do merchant anterior e do novo.
 - `categories` e `recentAccountId` são fornecidos pelo chamador (passe só categorias e contas ativas).
+
+## Quem recalcula hoje
+
+- Captura (`createFromDraft` e `undoCapture`, FC2-F2-03): resolve o estabelecimento antes de gravar e recalcula depois.
+- `PATCH` e `DELETE /api/transactions/[id]` (tela Lançamentos): recalculam o estabelecimento do lançamento depois da mutação. Falha no recálculo é registrada e não desfaz a edição.
+- Importação em lote e compras criadas pela aba Cartões ainda não gravam `merchantId`: a memória aprende só pelos lançamentos da captura.

@@ -20,7 +20,8 @@ const PAYMENT_LINKS: ReadonlySet<string> = new Set(['no', 'na'])
 const STOPWORDS: ReadonlySet<string> = new Set(['de', 'da', 'do', 'dos', 'das', 'e'])
 const BRANCH_NUMBER = /^\d+h?$/
 const DOMAIN_SUFFIX = /(?:\.(?:com|net|org)(?:\.br)?|\.br)(?![\p{L}\p{N}])/giu
-const LEADING_PAYMENT = /^\s*(?:pix|compra|pgto|d[eé]bito|cr[eé]dito|pag)(?![\p{L}\p{N}])[\s:*-]*/iu
+const LEADING_PAYMENT =
+  /^\s*(?:pix|compra|pgto|d[eé]bito|cr[eé]dito|pag)(?![\p{L}\p{N}])(?:\s+n[oa](?![\p{L}\p{N}]))?[\s:*-]*/iu
 const SIGNIFICANT_WORDS = 2
 
 function fold(word: string): string {
