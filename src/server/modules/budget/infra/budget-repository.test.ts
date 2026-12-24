@@ -107,19 +107,39 @@ describe('repositório Prisma do orçamento', () => {
 
   it('lê lançamentos e categorias só do usuário, sem PLANNED', async () => {
     const { db, repo } = setup()
-    db.transaction.findMany.mockResolvedValue([{ id: 't1', date: noon('2026-10-06') }])
-    const rows = await repo.listCycleTransactions(USER, { start: '2026-10-05', end: '2026-11-04' })
-    expect(rows).toEqual([{ id: 't1', date: '2026-10-06' }])
+    db.transaction.findMany.mockResolvedValue([
+      { id: 't1', date: noon('2026-10-06'), status: 'CLEARED' },
+      { id: 't2', date: noon('2026-10-07'), status: 'PLANNED' },
+    ])
+    const rows = await repo.listCycleTransactions(USER, {
+      start: '2026-10-05',
+      end: '2026-11-04',
+      today: '2026-10-08',
+    })
+    expect(rows).toEqual([
+      { id: 't1', date: '2026-10-06', status: 'CLEARED' },
+      { id: 't2', date: '2026-10-07', status: 'PENDING' },
+    ])
     expect(db.transaction.findMany.mock.calls[0]![0].where).toMatchObject({
       userId: USER,
-      status: { not: 'PLANNED' },
       date: {
         gte: new Date('2026-10-05T00:00:00.000Z'),
         lte: new Date('2026-11-04T23:59:59.999Z'),
       },
     })
     // Só despesa e estorno de despesa: receita comum, transferência e fatura nem são lidas.
-    expect(db.transaction.findMany.mock.calls[0]![0].where.OR).toEqual([
+    const [byStatus, byKind] = db.transaction.findMany.mock.calls[0]![0].where.AND
+    // `PLANNED` só entra se for parcela de cartão com data já alcançada.
+    expect(byStatus.OR).toEqual([
+      { status: { not: 'PLANNED' } },
+      {
+        status: 'PLANNED',
+        date: { lte: new Date('2026-10-08T23:59:59.999Z') },
+        account: { is: { type: 'CREDIT_CARD' } },
+        cardInstallment: { isNot: null },
+      },
+    ])
+    expect(byKind.OR).toEqual([
       { kind: 'EXPENSE' },
       { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE' } } },
     ])

@@ -32,7 +32,7 @@ export async function getFlex(
   const window = { start: budget.cycle.start, end: budget.cycle.end }
   const [categories, rows] = await Promise.all([
     deps.repo.listExpenseCategories(userId),
-    deps.repo.listCycleTransactions(userId, window),
+    deps.repo.listCycleTransactions(userId, { ...window, today: input.today }),
   ])
   const buckets = categoryBuckets(categories, budget.lines)
 

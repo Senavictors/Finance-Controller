@@ -136,15 +136,28 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
     },
 
     async listCycleTransactions(userId, window) {
+      const endOfDay = (iso: string) => new Date(`${iso}T23:59:59.999Z`)
       const rows = await db.transaction.findMany({
         where: {
           userId,
-          status: { not: 'PLANNED' },
-          date: {
-            gte: new Date(`${window.start}T00:00:00.000Z`),
-            lte: new Date(`${window.end}T23:59:59.999Z`),
-          },
-          OR: [{ kind: 'EXPENSE' }, { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE' } } }],
+          date: { gte: new Date(`${window.start}T00:00:00.000Z`), lte: endOfDay(window.end) },
+          AND: [
+            {
+              OR: [
+                { status: { not: 'PLANNED' } },
+                // Parcela de compra que já venceu e o sync de status ainda não promoveu.
+                {
+                  status: 'PLANNED',
+                  date: { lte: endOfDay(window.today) },
+                  account: { is: { type: 'CREDIT_CARD' } },
+                  cardInstallment: { isNot: null },
+                },
+              ],
+            },
+            {
+              OR: [{ kind: 'EXPENSE' }, { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE' } } }],
+            },
+          ],
         },
         select: {
           id: true,
@@ -157,7 +170,12 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
           refundOf: { select: { kind: true, excludeFromBudget: true } },
         },
       })
-      return rows.map((row) => ({ ...row, date: toIso(row.date) }))
+      // O filtro acima só deixa passar `PLANNED` de parcela vencida: já é gasto.
+      return rows.map((row) => ({
+        ...row,
+        status: row.status === 'PLANNED' ? ('PENDING' as const) : row.status,
+        date: toIso(row.date),
+      }))
     },
   }
 }

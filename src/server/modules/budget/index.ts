@@ -17,9 +17,19 @@ export { upsertBudgetLine, type UpsertBudgetLineInput } from './application/upse
 export { removeBudgetLine } from './application/remove-budget-line'
 export type { BudgetAssumption, BudgetAssumptionCode } from './application/shared'
 
+export {
+  AVAILABLE_ACCOUNT_TYPES,
+  getAvailable,
+  type AvailableView,
+  type OutstandingDueItem,
+} from './application/get-available'
+
 // ---- portas --------------------------------------------------------------------------
 export type {
+  AvailableDeps,
+  AvailableReader,
   BudgetCategory,
+  CashAccountRow,
   BudgetCycleRecord,
   BudgetDeps,
   BudgetLineRecord,
@@ -29,6 +39,25 @@ export type {
 } from './application/ports'
 
 // ---- domínio puro --------------------------------------------------------------------
+export {
+  computeAvailable,
+  type AvailableInput,
+  type AvailableResult,
+  type CashAccount,
+  type CashSeriesPoint,
+  type DateStr,
+  type DueItem,
+  type SqueezeResult,
+} from './domain/available'
+export { computeSqueeze } from './domain/squeeze'
+export { buildCashSeries } from './domain/cash-series'
+export {
+  buildDueItems,
+  type InstallmentRef,
+  type ObligationDue,
+  type PlannedRow,
+  type StatementDue,
+} from './domain/due-items'
 export {
   BUDGET_TIME_ZONE,
   calendarDayInZone,

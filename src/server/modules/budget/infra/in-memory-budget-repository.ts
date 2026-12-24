@@ -12,7 +12,8 @@ export interface InMemoryBudgetStore {
   cycles: BudgetCycleRecord[]
   lines: BudgetLineRecord[]
   categories: Array<BudgetCategory & { userId: string }>
-  transactions: Array<BudgetLedgerRow & { userId: string }>
+  /** `isCardInstallment`: parcela de compra em conta CREDIT_CARD. */
+  transactions: Array<BudgetLedgerRow & { userId: string; isCardInstallment?: boolean }>
 }
 
 function withoutOwner<T extends { userId: string }>(item: T): Omit<T, 'userId'> {
@@ -101,16 +102,22 @@ export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore
       return store.categories.filter((category) => category.userId === userId).map(withoutOwner)
     },
     async listCycleTransactions(userId, window) {
+      const isDueInstallment = (row: (typeof store.transactions)[number]) =>
+        row.status === 'PLANNED' && row.isCardInstallment === true && row.date <= window.today
       return store.transactions
         .filter(
           (row) =>
             row.userId === userId &&
-            row.status !== 'PLANNED' &&
+            (row.status !== 'PLANNED' || isDueInstallment(row)) &&
             row.date >= window.start &&
             row.date <= window.end &&
             (row.kind === 'EXPENSE' || (row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE')),
         )
-        .map(withoutOwner)
+        .map((row) => {
+          const copy: BudgetLedgerRow & { isCardInstallment?: boolean } = withoutOwner(row)
+          delete copy.isCardInstallment
+          return isDueInstallment(row) ? { ...copy, status: 'PENDING' as const } : copy
+        })
     },
   }
   return { repo, store }

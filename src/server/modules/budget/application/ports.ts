@@ -1,4 +1,6 @@
+import type { DebtObligation } from '@/server/modules/debts'
 import type { CycleMode } from '../domain/cycle'
+import type { InstallmentRef, PlannedRow, StatementDue } from '../domain/due-items'
 import type { BudgetLedgerRow } from '../domain/ledger-rows'
 import type { BudgetBucket } from '../domain/types'
 
@@ -70,12 +72,13 @@ export interface BudgetRepository {
   /** Categorias de DESPESA do usuário, inclusive arquivadas. */
   listExpenseCategories(userId: string): Promise<BudgetCategory[]>
   /**
-   * Somente leitura do ledger: despesas e estornos não `PLANNED` com data na janela. Só o
-   * módulo `ledger` grava lançamentos.
+   * Somente leitura do ledger: despesas e estornos não `PLANNED` com data na janela. Parcelas de
+   * cartão `PLANNED` com data `<= today` já são gasto (o sync de status pode não ter rodado) e
+   * voltam como `PENDING`. Só o módulo `ledger` grava lançamentos.
    */
   listCycleTransactions(
     userId: string,
-    window: { start: string; end: string },
+    window: { start: string; end: string; today: string },
   ): Promise<BudgetLedgerRow[]>
 }
 
@@ -98,4 +101,41 @@ export interface IncomeRulesReader {
 export interface BudgetDeps {
   repo: BudgetRepository
   income: IncomeRulesReader
+}
+
+// ---- engine Disponível (FC2-F3-02): somente leitura ----------------------------------
+
+export interface CashAccountRow {
+  id: string
+  overdraftLimitCents: number
+  /** `balanceCleared` e `balancePending` do cache `AccountBalance`. */
+  balanceClearedCents: number
+  balancePendingCents: number
+}
+
+/** Leituras agregadas da engine Disponível. Toda operação é escopada por `userId`. */
+export interface AvailableReader {
+  /** CHECKING, SAVINGS, WALLET e BUSINESS não arquivadas. */
+  listCashAccounts(userId: string): Promise<CashAccountRow[]>
+  /** Data do previsto de renda pendente mais antigo nessas contas, mesmo vencido. */
+  findNextIncomeDate(userId: string, accountIds: readonly string[]): Promise<string | null>
+  /** `PLANNED` dessas contas com data `<= until`. */
+  listPlanned(
+    userId: string,
+    filter: { accountIds: readonly string[]; until: string },
+  ): Promise<PlannedRow[]>
+  /** Faturas com total positivo e vencimento `<= until`, pagas ou não. */
+  listStatements(userId: string, filter: { until: string }): Promise<StatementDue[]>
+  /** Parcelas pagas ou ignoradas destes contratos. */
+  listSettledInstallments(userId: string, loanIds: readonly string[]): Promise<InstallmentRef[]>
+}
+
+export interface AvailableDeps {
+  budget: BudgetDeps
+  reader: AvailableReader
+  /** `listPendingDebtObligations` do módulo `debts`. */
+  listDebtObligations(
+    userId: string,
+    options: { until: Date; now: Date },
+  ): Promise<DebtObligation[]>
 }

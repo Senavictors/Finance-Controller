@@ -50,3 +50,6 @@ export const updateBudgetLineSchema = z
   })
   .strict()
   .refine(hasField, EMPTY)
+
+/** Query de `GET /api/available` (só lida fora de produção). */
+export const availableQuerySchema = z.object({ date: z.iso.date().optional() })
