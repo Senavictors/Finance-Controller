@@ -22,6 +22,10 @@ export function colorVar(colorKey: string | null | undefined, index = 0): string
   return `var(--fc-${key})`
 }
 
+/** Cor de uma categoria, igual em todas as telas: a cadastrada, nunca a posição na lista. */
+export const categoryColorKey = (category: { colorKey?: string | null }) =>
+  resolveCategoryColorKey(category.colorKey)
+
 // ---------- Seção ----------
 
 export function Section({

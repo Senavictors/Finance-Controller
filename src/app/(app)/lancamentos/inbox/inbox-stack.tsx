@@ -1,5 +1,6 @@
 'use client'
 
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { Inbox } from 'lucide-react'
@@ -183,7 +184,9 @@ export function InboxStack({
         <GlassCard role="listitem" variant="strong" className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="fc-text-h2 text-fc-text truncate">{item.description}</h2>
+              <h2 className="fc-text-h2 text-fc-text truncate">
+                <Sensitive>{item.description}</Sensitive>
+              </h2>
               <p className="fc-text-sub text-fc-text-2">
                 {capitalize(dayLabel(item.date))} · {item.accountName}
               </p>
@@ -191,7 +194,9 @@ export function InboxStack({
             <AmountText cents={item.amount} tone="auto" showSign />
           </div>
           {item.rawDescription && item.rawDescription !== item.description ? (
-            <p className="fc-text-sub text-fc-text-3 line-clamp-2">{item.rawDescription}</p>
+            <p className="fc-text-sub text-fc-text-3 line-clamp-2">
+              <Sensitive>{item.rawDescription}</Sensitive>
+            </p>
           ) : null}
 
           <div className="flex flex-wrap gap-2">

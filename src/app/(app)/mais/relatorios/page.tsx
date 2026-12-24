@@ -46,7 +46,7 @@ export default async function RelatoriosPage({
     <>
       <ScreenHeader title="Relatórios" />
       <div className="flex flex-col gap-6">
-        <nav aria-label="Período" className="flex flex-wrap gap-2">
+        <nav aria-label="Período" className="flex gap-2 overflow-x-auto pb-1">
           {PERIOD_OPTIONS.map((option) => (
             <Link
               key={option.key}
@@ -57,7 +57,7 @@ export default async function RelatoriosPage({
               }
               aria-current={option.key === period.key ? 'page' : undefined}
               className={cn(
-                'fc-text-label rounded-fc-pill min-h-fc-touch focus-visible:outline-fc-iris inline-flex items-center border px-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2',
+                'fc-text-label rounded-fc-pill min-h-fc-touch focus-visible:outline-fc-iris inline-flex shrink-0 items-center border px-4 whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-offset-2',
                 option.key === period.key
                   ? 'border-fc-iris bg-fc-iris-soft text-fc-text'
                   : 'border-fc-rim bg-fc-glass text-fc-text-2',

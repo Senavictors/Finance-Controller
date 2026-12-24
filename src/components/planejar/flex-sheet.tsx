@@ -26,7 +26,11 @@ export function FlexSheet({
   ...current
 }: FlexProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Editar flex">
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={current.flexCents > 0 ? 'Editar flex' : 'Definir flex'}
+    >
       <FlexForm
         {...current}
         onSave={async (values) => {

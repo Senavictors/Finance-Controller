@@ -1,4 +1,5 @@
 /** "Vence em breve": atrasados e os próximos 14 dias de `getAvailable().dueItems`. */
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import Link from 'next/link'
 
 import { AmountText } from '@/components/fc'
@@ -46,7 +47,9 @@ export function DueSoon({ view }: { view: AvailableView }) {
                 item.isOverdue ? 'border-fc-pend/40' : 'border-fc-rim',
               )}
             >
-              <span className="fc-text-sub text-fc-text truncate">{item.label}</span>
+              <span className="fc-text-sub text-fc-text line-clamp-2 break-words">
+                <Sensitive>{item.label}</Sensitive>
+              </span>
               <AmountText
                 cents={item.amountCents}
                 tone={item.kind === 'INFLOW' ? 'in' : item.isOverdue ? 'pend' : 'neutral'}

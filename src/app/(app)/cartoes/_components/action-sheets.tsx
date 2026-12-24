@@ -18,6 +18,7 @@ import { parseMoneyToCents } from '@/lib/money'
 
 import {
   advanceBody,
+  defaultSource,
   errorMessage,
   payBody,
   payCheck,
@@ -162,10 +163,20 @@ const AMOUNT_MODES = [
 export function PayForm({
   data,
   statement,
+  initialChosen = false,
   ...props
-}: FormProps & { data: ActionsData; statement: ActionStatement }) {
+}: FormProps & {
+  data: ActionsData
+  statement: ActionStatement
+  /** Só para testes de renderização. */
+  initialChosen?: boolean
+}) {
   const submit = useSubmit(props)
-  const [sourceId, setSourceId] = React.useState(data.sources[0]?.id ?? '')
+  const [sourceId, setSourceId] = React.useState(
+    defaultSource(data.sources, statement.open)?.id ?? '',
+  )
+  // O erro de saldo só aparece depois de o usuário escolher conta ou valor.
+  const [chosen, setChosen] = React.useState(initialChosen)
   const [date, setDate] = React.useState(data.today)
   const [mode, setMode] = React.useState('total')
   const [partial, setPartial] = React.useState(0)
@@ -176,6 +187,7 @@ export function PayForm({
   const change = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       submit.clear()
+      setChosen(true)
       set(value)
     }
   }
@@ -223,10 +235,14 @@ export function PayForm({
         Saldo da conta: <AmountText cents={source.current} className="fc-text-sub" />
       </p>
       <DateField label="Data do pagamento" value={date} onChange={change(setDate)} />
-      {check?.blocked ? (
-        <Banner tone="out" title="Excede o limite">
-          Passa <AmountText cents={check.excessAfter} tone="neutral" /> do cheque especial. Escolha
-          outra conta ou um valor menor.
+      {check?.blocked && !chosen ? (
+        <p className="fc-text-sub text-fc-text-2">
+          Para continuar, escolha a conta de origem ou pague uma parte.
+        </p>
+      ) : check?.blocked ? (
+        <Banner tone="pend" title="Saldo insuficiente">
+          Faltam <AmountText cents={check.excessAfter} tone="neutral" /> nesta conta. Escolha outra
+          conta ou um valor menor.
         </Banner>
       ) : check?.willUseOverdraft && amount > 0 ? (
         <Banner tone="pend" title="Vai usar o cheque especial">

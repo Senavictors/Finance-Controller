@@ -76,6 +76,20 @@ describe('getCardOverview', () => {
     return env
   }
 
+  it('pagamento sem histórico de compras não zera o limite usado', async () => {
+    const env = await seed()
+    await env.ledger.createTransfer(env.ctx, {
+      sourceAccountId: 'chk',
+      destinationAccountId: 'card',
+      kind: 'CARD_PAYMENT',
+      amount: 500_000,
+      date: day('2026-10-02'),
+      description: 'sintetico-pagamento anterior',
+    })
+    const overview = await env.svc.getCardOverview(ctx, 'card')
+    expect(overview.summary).toMatchObject({ used: 102_000, available: 398_000 })
+  })
+
   it('compõe limite, fatura atual, próximas, parcelas por mês e itens', async () => {
     const env = await seed()
     const overview = await env.svc.getCardOverview(ctx, 'card')

@@ -274,7 +274,7 @@ export function PlanningView({
         </Banner>
       ) : null}
 
-      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:block lg:columns-2 lg:[&>*]:mb-6 lg:[&>*]:break-inside-avoid">
         <BudgetSection
           plan={plan}
           busy={busyFlex}

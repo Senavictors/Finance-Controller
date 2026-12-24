@@ -1,4 +1,5 @@
 import type { AccountPosition, LedgerTxn } from '@/server/modules/ledger'
+import { cardUsage } from '../domain/card-usage'
 import { CardsError } from '../domain/errors'
 import { suggestPaymentAccount } from '../domain/payment'
 import { addMonthsToKey } from '../domain/calendar'
@@ -112,7 +113,7 @@ export interface CardSummary {
   name: string
   /** `creditLimit`. */
   limit: number
-  /** Limite usado: inclui parcelas futuras (RN-09). */
+  /** Dívida em aberto: faturas não pagas e compras sem fatura, com parcelas futuras (RN-09). */
   used: number
   available: number
   /** Quanto passou do limite (informativo). */
@@ -142,6 +143,14 @@ export async function getCardSummary(
   const position = await deps.ledger.getAccountPosition(ctx, accountId)
   const statements = await deps.repo.listStatements(ctx.userId, accountId)
   const summaries = statements.map((row) => toSummary(row, now, deps.timeZone))
+  const txns = await deps.ledger.runInTransaction(ctx, (uow) =>
+    listAllTransactions(uow, { accountId }),
+  )
+  const usage = cardUsage({
+    limit: position.usage.limit,
+    statements: summaries,
+    unbilled: txns.filter((txn) => txn.statementId === null),
+  })
 
   const currentKey = getStatementCycle({
     purchaseDate: today,
@@ -170,9 +179,9 @@ export async function getCardSummary(
     accountId,
     name: card.name,
     limit: position.usage.limit,
-    used: position.usage.used,
-    available: position.usage.available,
-    excess: position.usage.excess,
+    used: usage.used,
+    available: usage.available,
+    excess: usage.excess,
     position,
     currentStatement: summaries.find((s) => s.statementKey === currentKey) ?? null,
     currentStatementKey: currentKey,

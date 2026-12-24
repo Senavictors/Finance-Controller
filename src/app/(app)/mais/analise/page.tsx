@@ -14,6 +14,7 @@ import {
   Section,
   StackedBar,
   Stat,
+  categoryColorKey,
 } from '@/components/insights'
 import { TxnRow } from '@/components/insights/txn-row'
 import { ScreenHeader } from '@/components/shell'
@@ -75,7 +76,7 @@ export default async function AnalisePage({
           href={option.key === '12m' ? '/mais/analise' : `/mais/analise?p=${option.key}`}
           aria-current={option.key === period.key ? 'page' : undefined}
           className={cn(
-            'fc-text-label rounded-fc-pill focus-visible:outline-fc-iris inline-flex h-9 shrink-0 items-center border px-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2',
+            'fc-text-label rounded-fc-pill focus-visible:outline-fc-iris min-h-fc-touch inline-flex shrink-0 items-center border px-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2',
             option.key === period.key
               ? 'border-fc-iris bg-fc-iris-soft text-fc-text'
               : 'border-fc-rim bg-fc-glass text-fc-text-2',
@@ -109,7 +110,7 @@ export default async function AnalisePage({
       key: slice.key,
       label: slice.name,
       value: slice.total,
-      colorKey: slice.colorKey,
+      colorKey: categoryColorKey(slice),
     })),
     ...(report.byCategory.length > 7
       ? [
@@ -225,11 +226,11 @@ export default async function AnalisePage({
                   cents: slice.total,
                   ratio: slice.total / categoryPeak,
                   detail: `${Math.round(slice.share * 100)}% · ${formatAmountText(Math.round(slice.total / months))} por mês · ${slice.count} lançamentos`,
-                  colorKey: slice.colorKey,
+                  colorKey: categoryColorKey(slice),
                   leading: (
                     <CategoryIcon
                       icon={slice.icon ?? undefined}
-                      colorKey={slice.colorKey}
+                      colorKey={categoryColorKey(slice)}
                       size="sm"
                     />
                   ),
