@@ -3,12 +3,13 @@
  * de `@/components/fc`. Sem estado e sem JavaScript no cliente: tudo é HTML/CSS/SVG renderizado
  * no servidor, leve no iPhone. Cada gráfico tem um resumo em texto para leitor de tela.
  */
+import { Money, Sensitive, SensitiveElement } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 
 import { AmountText, Banner, type BannerTone, resolveCategoryColorKey } from '@/components/fc'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountText } from '@/components/fc/lib/amount'
 import { monthLabel } from '@/lib/period'
 import { cn } from '@/lib/utils'
 import type { Insight, InsightTone, MonthPoint } from '@/server/modules/reports'
@@ -43,7 +44,11 @@ export function Section({
       <div className="flex items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="fc-text-h2 text-fc-text">{title}</h2>
-          {hint ? <p className="fc-text-sub text-fc-text-2">{hint}</p> : null}
+          {hint ? (
+            <p className="fc-text-sub text-fc-text-2">
+              <Sensitive>{hint}</Sensitive>
+            </p>
+          ) : null}
         </div>
         {href ? (
           <Link
@@ -77,7 +82,11 @@ export function Stat({
     <div className="flex min-w-0 flex-col gap-1">
       <span className="fc-text-caption text-fc-text-2 uppercase">{label}</span>
       <AmountText cents={cents} tone={tone} className="truncate" />
-      {hint ? <span className="fc-text-sub text-fc-text-3">{hint}</span> : null}
+      {hint ? (
+        <span className="fc-text-sub text-fc-text-3">
+          <Sensitive>{hint}</Sensitive>
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -102,10 +111,10 @@ export function MonthBars({
     <figure className="flex flex-col gap-3">
       <div className="flex h-44 items-end gap-1.5" role="img" aria-label={labels.title}>
         {points.map((point) => (
-          <div
+          <SensitiveElement
             key={point.month}
             className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1.5"
-            title={`${monthLabel(point.month, { year: true })}: entrou ${formatCurrency(point.income)}, saiu ${formatCurrency(point.expense)}`}
+            title={`${monthLabel(point.month, { year: true })}: entrou ${formatAmountText(point.income)}, saiu ${formatAmountText(point.expense)}`}
           >
             <div className="flex min-h-0 flex-1 items-end justify-center gap-0.5">
               <span
@@ -128,7 +137,7 @@ export function MonthBars({
             >
               {monthLabel(point.month, { short: true }).slice(0, 1)}
             </span>
-          </div>
+          </SensitiveElement>
         ))}
       </div>
       <figcaption className="fc-text-sub text-fc-text-2 flex flex-wrap gap-x-4 gap-y-1">
@@ -142,8 +151,12 @@ export function MonthBars({
           {points.map((point) => (
             <tr key={point.month}>
               <th scope="row">{monthLabel(point.month, { year: true })}</th>
-              <td>{formatCurrency(point.income)}</td>
-              <td>{formatCurrency(point.expense)}</td>
+              <td>
+                <Money cents={point.income} />
+              </td>
+              <td>
+                <Money cents={point.expense} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -194,7 +207,7 @@ export function Donut({
     [],
   )
   return (
-    <div
+    <SensitiveElement
       className="relative inline-grid shrink-0 place-items-center"
       style={{ width: size, height: size }}
       role="img"
@@ -229,7 +242,7 @@ export function Donut({
         })}
       </svg>
       {children ? <div className="absolute inset-0 grid place-items-center">{children}</div> : null}
-    </div>
+    </SensitiveElement>
   )
 }
 
@@ -270,7 +283,11 @@ export function BarList({ rows, tone }: { rows: BarRow[]; tone?: 'in' | 'iris' }
                 }}
               />
             </div>
-            {row.detail ? <span className="fc-text-sub text-fc-text-3">{row.detail}</span> : null}
+            {row.detail ? (
+              <span className="fc-text-sub text-fc-text-3">
+                <Sensitive>{row.detail}</Sensitive>
+              </span>
+            ) : null}
           </div>
         </li>
       ))}
@@ -307,8 +324,11 @@ export function StackedBar({ parts }: { parts: Array<DonutSlice & { hint?: strin
               <span className="truncate">{part.label}</span>
             </span>
             <span className="fc-text-label text-fc-text fc-tabular">
-              {percent(total ? part.value / total : 0)}
-              <span className="text-fc-text-3"> · {formatCurrency(part.value)}</span>
+              <Sensitive>{percent(total ? part.value / total : 0)}</Sensitive>
+              <span className="text-fc-text-3">
+                {' '}
+                · <Money cents={part.value} />
+              </span>
             </span>
             {part.hint ? <span className="fc-text-caption text-fc-text-3">{part.hint}</span> : null}
           </li>
@@ -329,10 +349,10 @@ export function Columns({
   return (
     <div className="flex h-32 items-end gap-2" role="img" aria-label="Gasto por dia da semana">
       {items.map((item) => (
-        <div
+        <SensitiveElement
           key={item.key}
           className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1.5"
-          title={`${item.label}: ${formatCurrency(item.value)}`}
+          title={`${item.label}: ${formatAmountText(item.value)}`}
         >
           <span
             className={cn(
@@ -344,7 +364,7 @@ export function Columns({
           <span className="fc-text-caption text-fc-text-3 text-center uppercase">
             {item.label.slice(0, 3)}
           </span>
-        </div>
+        </SensitiveElement>
       ))}
     </div>
   )
@@ -362,8 +382,14 @@ const INSIGHT_TONE: Record<InsightTone, BannerTone> = {
 export function InsightCard({ insight }: { insight: Insight }) {
   return (
     <Banner tone={INSIGHT_TONE[insight.tone]} title={insight.title}>
-      <p>{insight.detail}</p>
-      {insight.action ? <p className="text-fc-text mt-1.5">{insight.action}</p> : null}
+      <p>
+        <Sensitive>{insight.detail}</Sensitive>
+      </p>
+      {insight.action ? (
+        <p className="text-fc-text mt-1.5">
+          <Sensitive>{insight.action}</Sensitive>
+        </p>
+      ) : null}
     </Banner>
   )
 }

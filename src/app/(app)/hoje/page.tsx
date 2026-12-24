@@ -1,3 +1,4 @@
+import { Money, Sensitive } from '@/components/fc/privacy/sensitive'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -15,8 +16,10 @@ import {
 import { BarList, InsightCard, MonthBars, Section, Stat } from '@/components/insights'
 import { TxnRow } from '@/components/insights/txn-row'
 import { ScreenHeader } from '@/components/shell'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountText } from '@/components/fc/lib/amount'
 import { capitalize, monthBounds, monthLabel, shiftMonth, todayInBusinessZone } from '@/lib/period'
+import { getRitual } from '@/server/modules/ritual/application/get-ritual'
+import { getRitualRepository } from '@/server/modules/ritual/infra/default-deps'
 import { validateSession } from '@/server/auth'
 import { calendarDayInZone, getAvailable } from '@/server/modules/budget'
 import { getAvailableDeps } from '@/server/modules/budget/infra/default-deps'
@@ -24,6 +27,7 @@ import { toTxnLine } from '@/server/modules/reports'
 import { getFinancialReport, listReportTxns } from '@/server/modules/reports/service'
 
 import { AvailablePanel } from './_components/available-panel'
+import { RitualCard } from './_components/ritual-card'
 
 export const metadata: Metadata = { title: 'Hoje' }
 
@@ -34,6 +38,20 @@ async function loadAvailable(userId: string) {
     return await getAvailable(userId, { today }, getAvailableDeps())
   } catch (error) {
     console.error('[hoje] disponível falhou:', error instanceof Error ? error.name : 'unknown')
+    return null
+  }
+}
+
+/** Falha só omite o cartão do ritual. */
+async function loadRitual(userId: string) {
+  try {
+    return await getRitual(
+      userId,
+      { now: new Date(), dayOf: todayInBusinessZone },
+      getRitualRepository(),
+    )
+  } catch (error) {
+    console.error('[hoje] ritual falhou:', error instanceof Error ? error.name : 'unknown')
     return null
   }
 }
@@ -49,8 +67,9 @@ export default async function HojePage() {
   const today = todayInBusinessZone()
   const month = today.slice(0, 7)
   const bounds = monthBounds(month)
-  const [available, monthReport, yearReport, around] = await Promise.all([
+  const [available, ritual, monthReport, yearReport, around] = await Promise.all([
     loadAvailable(session.userId),
+    loadRitual(session.userId),
     getFinancialReport(session.userId, bounds),
     getFinancialReport(session.userId, { from: `${shiftMonth(month, -11)}-01`, to: bounds.to }),
     listReportTxns(session.userId, {
@@ -113,6 +132,7 @@ export default async function HojePage() {
       />
 
       {availablePanel}
+      {ritual ? <RitualCard ritual={ritual} /> : null}
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <div className="flex min-w-0 flex-col gap-6">
@@ -123,9 +143,9 @@ export default async function HojePage() {
               </span>
               <AmountText cents={totals.net} showSign />
               <p className="fc-text-sub text-fc-text-2">
-                {totals.net < 0
-                  ? `Você gastou ${formatCurrency(-totals.net)} a mais do que entrou neste mês.`
-                  : `Até aqui sobraram ${formatCurrency(totals.net)} do que entrou neste mês.`}
+                {totals.net < 0 ? 'Você gastou ' : 'Até aqui sobraram '}
+                <Money cents={Math.abs(totals.net)} />
+                {totals.net < 0 ? ' a mais do que entrou neste mês.' : ' do que entrou neste mês.'}
               </p>
             </div>
 
@@ -141,12 +161,14 @@ export default async function HojePage() {
                 label="Quanto da renda do mês já foi gasto"
               />
               <p className="fc-text-sub text-fc-text-2">
-                {totals.income > 0
-                  ? `${Math.round(spentRatio * 100)}% da renda do mês já saiu.`
-                  : 'Ainda não entrou renda neste mês.'}
-                {typical > 0 && Math.abs(overTypical) >= 0.1
-                  ? ` Seu mês típico custa ${formatCurrency(typical)}: este está ${Math.round(Math.abs(overTypical) * 100)}% ${overTypical > 0 ? 'acima' : 'abaixo'}.`
-                  : ''}
+                <Sensitive>
+                  {totals.income > 0
+                    ? `${Math.round(spentRatio * 100)}% da renda do mês já saiu.`
+                    : 'Ainda não entrou renda neste mês.'}
+                  {typical > 0 && Math.abs(overTypical) >= 0.1
+                    ? ` Seu mês típico custa ${formatAmountText(typical)}: este está ${Math.round(Math.abs(overTypical) * 100)}% ${overTypical > 0 ? 'acima' : 'abaixo'}.`
+                    : ''}
+                </Sensitive>
               </p>
             </div>
           </GlassCard>
@@ -201,7 +223,7 @@ export default async function HojePage() {
           {upcoming.length > 0 ? (
             <Section
               title="A caminho"
-              hint={`Previsto e a confirmar: ${formatCurrency(upcomingNet)} no saldo`}
+              hint={`Previsto e a confirmar: ${formatAmountText(upcomingNet)} no saldo`}
             >
               <GlassCard padding="none" className="px-4 py-1">
                 {upcoming.map((line) => (

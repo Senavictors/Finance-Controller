@@ -1,14 +1,14 @@
 ---
 id: FC2-F6-02
 title: Ritual, sequência, celebrações e modo privacidade
-status: backlog
+status: completed
 type: feature
 phase: F6
 wave: 1
 owner: telas-produto
 depends_on: [FC2-F3-04, FC2-F4-05]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [ritual, app-hoje, components-fc, settings]
 related_use_cases: []
 related_adrs: [ADR-017, ADR-018]
@@ -148,13 +148,25 @@ Edge cases: virada de dia durante a sessão (recalcular o dia com o fuso de São
 
 ## Registro de execução
 ### Alterações realizadas
+- Modo privacidade: olho no cabeçalho de todas as telas e opções em Mais; preferência em cookie, lida no servidor pelo layout `(app)` (sem piscar). Primitivos em `src/components/fc/privacy/`; `AmountText`, `ProgressBar`, `ListRow`, `Banner`, `EmptyState`, toast e os gráficos de `components/insights` obedecem.
+- Máscara ao ir para segundo plano (ligada por padrão) e campos de valor sem foco mascarados por CSS.
+- Sequência derivada dos lançamentos (domínio `server/modules/ritual`), cartão na Hoje, avisos "Inbox zerada" e "Meta alcançada", tool `consultar_ritual` (ainda não ligada ao registro).
 ### Arquivos principais
+`src/components/fc/privacy/`, `src/server/modules/ritual/`, `src/app/(app)/hoje/_components/ritual-card.tsx`, `src/server/modules/tools/domains/ritual*.ts`.
 ### Decisões
+- Preferências por dispositivo (cookie), sem `UserSetting` nem `PATCH /api/settings`: sem migration.
+- Percentuais sensíveis também são ocultados (pedido do orquestrador), diferente do texto original desta task.
+- Dia completo derivado: lançamento com origem MANUAL, QUICKADD ou BOT criado no dia e nenhum item ainda pendente criado até ele.
 ### Divergências
+- Valor oculto não reserva a largura do original (revelaria a ordem de grandeza).
+- Primitivos ficaram em `fc/privacy/` (`Money`, `Sensitive`), com `AmountText` mantido.
 ### Pendências
+- Ligar `RITUAL_TOOLS` e `getRitualDeps` em `tools/registry.ts` e `service.ts`.
+- Exigem migration: `RitualDay(userId, date @db.Date, openedApp, inboxDone, loggedDone, noSpend Boolean, celebratedAt DateTime?, @@unique([userId, date]))` e `Goal.celebratedAt DateTime?`. Sem elas não há "Sem gastos hoje", "dias abertos de 7", celebração do ritual completo nem idempotência de celebração entre recarregamentos e abas.
+- Verificação manual no iPhone (máscara no alternador de apps, VoiceOver).
 
 ## Validação
-Comandos e resultados.
+`npx tsc --noEmit -p .`, `npx eslint src`, `npx vitest run src/app src/components src/lib src/server/modules/ritual src/server/modules/tools`, `npm run guard:data`. `next build` não executado (instrução do orquestrador).
 
 ## Handoff
-Link para o handoff ativo, quando aplicável.
+Não se aplica.

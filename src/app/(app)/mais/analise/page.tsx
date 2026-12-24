@@ -1,3 +1,4 @@
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -16,7 +17,7 @@ import {
 } from '@/components/insights'
 import { TxnRow } from '@/components/insights/txn-row'
 import { ScreenHeader } from '@/components/shell'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountText } from '@/components/fc/lib/amount'
 import { monthBounds, monthLabel, shiftMonth, todayInBusinessZone } from '@/lib/period'
 import { cn } from '@/lib/utils'
 import { validateSession } from '@/server/auth'
@@ -136,11 +137,13 @@ export default async function AnalisePage({
             </span>
             <AmountText cents={totals.net} size="hero" showSign animate />
             <p className="fc-text-sub text-fc-text-2">
-              {totals.savingsRate === null
-                ? 'Sem renda registrada no período.'
-                : totals.net < 0
-                  ? `Para cada R$ 100 que entraram, saíram R$ ${Math.round((1 - totals.savingsRate) * 100)}.`
-                  : `Sobraram ${Math.round(totals.savingsRate * 100)}% do que entrou.`}
+              <Sensitive>
+                {totals.savingsRate === null
+                  ? 'Sem renda registrada no período.'
+                  : totals.net < 0
+                    ? `Para cada R$ 100 que entraram, saíram R$ ${Math.round((1 - totals.savingsRate) * 100)}.`
+                    : `Sobraram ${Math.round(totals.savingsRate * 100)}% do que entrou.`}
+              </Sensitive>
             </p>
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -221,7 +224,7 @@ export default async function AnalisePage({
                   label: slice.name,
                   cents: slice.total,
                   ratio: slice.total / categoryPeak,
-                  detail: `${Math.round(slice.share * 100)}% · ${formatCurrency(Math.round(slice.total / months))} por mês · ${slice.count} lançamentos`,
+                  detail: `${Math.round(slice.share * 100)}% · ${formatAmountText(Math.round(slice.total / months))} por mês · ${slice.count} lançamentos`,
                   colorKey: slice.colorKey,
                   leading: (
                     <CategoryIcon
@@ -243,7 +246,7 @@ export default async function AnalisePage({
                 <ListRow
                   key={merchant.name}
                   title={merchant.name}
-                  subtitle={`${merchant.count}x · média ${formatCurrency(merchant.average)}${merchant.category ? ` · ${merchant.category}` : ''}`}
+                  subtitle={`${merchant.count}x · média ${formatAmountText(merchant.average)}${merchant.category ? ` · ${merchant.category}` : ''}`}
                   trailing={
                     <AmountText cents={merchant.total} tone="neutral" className="fc-text-label" />
                   }
@@ -262,7 +265,7 @@ export default async function AnalisePage({
                   <ListRow
                     key={merchant.name}
                     title={merchant.name}
-                    subtitle={`${merchant.count} vezes · ${formatCurrency(merchant.average)} em média`}
+                    subtitle={`${merchant.count} vezes · ${formatAmountText(merchant.average)} em média`}
                     trailing={
                       <AmountText cents={merchant.total} tone="neutral" className="fc-text-label" />
                     }

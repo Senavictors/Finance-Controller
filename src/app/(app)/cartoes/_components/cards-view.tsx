@@ -3,6 +3,7 @@
  * tudo vem pronto de `getCardOverview`. As ações (FC2-F3-08) são ilhas de cliente, ligadas
  * quando `actions` é informado.
  */
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 import Link from 'next/link'
 import { ChevronRight, CreditCard, Settings2 } from 'lucide-react'
@@ -299,7 +300,9 @@ function LimitCard({ overview }: { overview: CardOverview }) {
         <div className="flex flex-col gap-2">
           <ProgressBar value={percent / 100} tone={limitTone(percent)} label="Uso do limite" />
           <p className="fc-text-sub text-fc-text-2 flex flex-wrap items-center gap-x-1">
-            <span>{percent}% de</span>
+            <span>
+              <Sensitive>{percent}%</Sensitive> de
+            </span>
             <AmountText cents={summary.limit} tone="neutral" className="fc-text-sub" />
           </p>
         </div>

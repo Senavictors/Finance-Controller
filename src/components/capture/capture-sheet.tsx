@@ -1,5 +1,6 @@
 'use client'
 
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 
@@ -197,7 +198,9 @@ export function CaptureSheet() {
               {view.warnings.length > 0 ? (
                 <ul role="status" className="fc-text-sub text-fc-pend flex flex-col gap-1">
                   {view.warnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
+                    <li key={warning}>
+                      <Sensitive>{warning}</Sensitive>
+                    </li>
                   ))}
                 </ul>
               ) : null}

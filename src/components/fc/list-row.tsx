@@ -1,3 +1,4 @@
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
@@ -39,8 +40,14 @@ export function ListRow({
     <>
       {leading ? <span className="shrink-0">{leading}</span> : null}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="fc-text-body text-fc-text truncate">{title}</span>
-        {subtitle ? <span className="fc-text-sub text-fc-text-2 truncate">{subtitle}</span> : null}
+        <span className="fc-text-body text-fc-text truncate">
+          <Sensitive>{title}</Sensitive>
+        </span>
+        {subtitle ? (
+          <span className="fc-text-sub text-fc-text-2 truncate">
+            <Sensitive>{subtitle}</Sensitive>
+          </span>
+        ) : null}
       </span>
       {trailing ? <span className="shrink-0 text-right">{trailing}</span> : null}
     </>

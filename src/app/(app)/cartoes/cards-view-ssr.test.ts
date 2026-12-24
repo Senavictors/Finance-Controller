@@ -1,5 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { DEFAULT_PREFERENCES } from '@/components/fc/privacy/preferences'
+import { PrivacyProvider } from '@/components/fc/privacy/privacy-provider'
 import { describe, expect, it } from 'vitest'
 
 import { USER, day, makeCardsEnv } from '@/server/modules/cards/application/test-helpers'
@@ -97,5 +99,31 @@ describe('erro de leitura', () => {
     expect(html).toContain('Não deu para carregar os cartões')
     expect(html).toContain('Tentar de novo')
     expect(html).toContain('role="alert"')
+  })
+})
+
+const hiddenHtml = (children: React.ReactNode) =>
+  renderToStaticMarkup(
+    createElement(
+      PrivacyProvider,
+      { initial: { ...DEFAULT_PREFERENCES, hidden: true } } as React.ComponentProps<
+        typeof PrivacyProvider
+      >,
+      children,
+    ),
+  )
+
+describe('privacidade', () => {
+  it('Cartões sem valores', async () => {
+    const env = makeCardsEnv()
+    await env.svc.createCardPurchase(ctx, {
+      accountId: 'card',
+      amount: 90_000,
+      installmentCount: 3,
+      date: day('2026-10-04'),
+      description: 'sintetico-compra',
+    })
+    const overview = await env.svc.getCardOverview(ctx, 'card')
+    expect(hiddenHtml(createElement(CardOverviewView, { overview }))).not.toMatch(/R\$\s*-?\d/)
   })
 })

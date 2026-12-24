@@ -1,5 +1,6 @@
 'use client'
 
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
@@ -255,10 +256,14 @@ function ReconcileForm({ account }: { account: AccountView }) {
             </div>
           </dl>
           {summary.replaceText ? (
-            <p className="fc-text-sub text-fc-text-2">{summary.replaceText}</p>
+            <p className="fc-text-sub text-fc-text-2">
+              <Sensitive>{summary.replaceText}</Sensitive>
+            </p>
           ) : null}
           {summary.pendingText ? (
-            <p className="fc-text-sub text-fc-text-3">{summary.pendingText}</p>
+            <p className="fc-text-sub text-fc-text-3">
+              <Sensitive>{summary.pendingText}</Sensitive>
+            </p>
           ) : null}
           {found.length > 0 ? (
             <div className="flex flex-col gap-2">
@@ -285,7 +290,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
             Registrar trava os lançamentos efetivados até a data. Dá para desfazer.
           </p>
           <Button size="lg" loading={busy} onClick={register}>
-            {confirming ? summary.confirmLabel : summary.actionLabel}
+            <Sensitive>{confirming ? summary.confirmLabel : summary.actionLabel}</Sensitive>
           </Button>
         </section>
       ) : null}
@@ -312,7 +317,9 @@ function ReconcileForm({ account }: { account: AccountView }) {
               return (
                 <li key={row.id} className="border-fc-divider border-b py-2 last:border-b-0">
                   <p className="fc-text-body text-fc-text">{item.title}</p>
-                  <p className="fc-text-sub text-fc-text-2">{item.detail}</p>
+                  <p className="fc-text-sub text-fc-text-2">
+                    <Sensitive>{item.detail}</Sensitive>
+                  </p>
                   {row.id === lastActiveId ? (
                     <>
                       {undoId === row.id ? (

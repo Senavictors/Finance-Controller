@@ -1,8 +1,8 @@
+import { Money, Sensitive } from '@/components/fc/privacy/sensitive'
 import { CircleCheck } from 'lucide-react'
 
 import { AmountText, Chip, EmptyState, GlassCard } from '@/components/fc'
 import { Section } from '@/components/insights'
-import { formatCurrency } from '@/lib/format'
 import type { PlanView } from '@/server/modules/budget'
 
 import { LOAN_KIND_LABEL, monthlyRateLabel, monthYear } from './ui'
@@ -41,22 +41,27 @@ export function DebtsSection({ plan }: { plan: PlanView }) {
                   />
                 </div>
                 <span className="fc-text-sub text-fc-text-2">
-                  {LOAN_KIND_LABEL[debt.kind]} · {monthlyRateLabel(debt.monthlyRate)}
+                  {LOAN_KIND_LABEL[debt.kind]} ·{' '}
+                  <Sensitive>{monthlyRateLabel(debt.monthlyRate)}</Sensitive>
                 </span>
                 <span className="fc-text-sub text-fc-out">
-                  Juros por mês {formatCurrency(debt.monthlyCostCents)}
+                  Juros por mês <Money cents={debt.monthlyCostCents} />
                 </span>
                 <span className="fc-text-sub text-fc-text-2">
-                  {debt.cycleInstallmentCents > 0
-                    ? `Parcela do ciclo ${formatCurrency(debt.cycleInstallmentCents)} · `
-                    : ''}
+                  {debt.cycleInstallmentCents > 0 ? (
+                    <>
+                      Parcela do ciclo <Money cents={debt.cycleInstallmentCents} /> ·{' '}
+                    </>
+                  ) : null}
                   {debt.payoffDate
                     ? `quitação em ${monthYear(debt.payoffDate)}`
                     : 'sem previsão de quitação'}
                 </span>
                 {debt.overdueCount > 0 ? (
                   <div>
-                    <Chip tone="pend">Atrasada · {formatCurrency(debt.overdueCents)}</Chip>
+                    <Chip tone="pend">
+                      Atrasada · <Money cents={debt.overdueCents} />
+                    </Chip>
                   </div>
                 ) : null}
               </li>

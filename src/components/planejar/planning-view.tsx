@@ -1,10 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { callApi, type ApiResult } from '@/app/(app)/mais/contas/api-client'
 import { Banner, toast } from '@/components/fc'
+import { usePrivacy } from '@/components/fc/privacy/privacy-provider'
+import { shouldCelebrate } from '@/server/modules/ritual/domain/celebrate'
 import { ScreenHeader } from '@/components/shell'
 import type { BudgetCycleView, BudgetLineView, PlanSeries, PlanView } from '@/server/modules/budget'
 import type { GoalView } from '@/server/modules/goals'
@@ -56,6 +58,25 @@ export function PlanningView({
   const [lineOpen, setLineOpen] = useState(false)
   const [editingLine, setEditingLine] = useState<BudgetLineView | null>(null)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+
+  // Meta que passa a 100% nesta sessão: um aviso discreto (sem `celebratedAt` no schema).
+  const { celebrations } = usePrivacy()
+  const percents = useRef(new Map(plan.goals.map((goal) => [goal.id, goal.progress.percent])))
+  const celebrated = useRef(new Set<string>())
+  useEffect(() => {
+    for (const goal of plan.goals) {
+      const before = percents.current.get(goal.id)
+      const after = goal.progress.percent
+      const done = celebrated.current.has(goal.id)
+      if (celebrations && before !== undefined) {
+        if (shouldCelebrate('GOAL_REACHED', before, after, done)) {
+          celebrated.current.add(goal.id)
+          toast({ tone: 'success', message: `Meta alcançada: ${goal.name}` })
+        }
+      }
+      percents.current.set(goal.id, after)
+    }
+  }, [plan.goals, celebrations])
 
   /** Toast com Desfazer e recarga dos dados. */
   function done(message: string, undo?: () => Promise<ApiResult>) {

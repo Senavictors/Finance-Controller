@@ -1,3 +1,6 @@
+import { speakMasked } from '@/components/fc/privacy/mask'
+import { usePrivacy } from '@/components/fc/privacy/privacy-provider'
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 
 import { CategoryIcon, Chip } from '@/components/fc'
@@ -13,6 +16,7 @@ export type CaptureChipsProps = {
 
 /** O rascunho interpretado: cada chip abre o seletor do campo; o "x" destrava. */
 export function CaptureChips({ chips, onPick, onUnlock, disabled }: CaptureChipsProps) {
+  const { hidden } = usePrivacy()
   return (
     <div
       aria-live="polite"
@@ -37,13 +41,19 @@ export function CaptureChips({ chips, onPick, onUnlock, disabled }: CaptureChips
                 />
               ) : undefined
             }
-            aria-label={picker ? `${chip.field}: ${chip.label}. Trocar` : undefined}
+            aria-label={
+              picker
+                ? `${chip.field}: ${hidden ? speakMasked(chip.label) : chip.label}. Trocar`
+                : undefined
+            }
             disabled={picker ? disabled : undefined}
             onPress={picker ? () => onPick(picker) : undefined}
             onRemove={chip.locked && lockKey && !disabled ? () => onUnlock(lockKey) : undefined}
             removeLabel={`Destravar ${chip.field.toLocaleLowerCase('pt-BR')}`}
           >
-            <span className="block max-w-48 truncate">{chip.label}</span>
+            <span className="block max-w-48 truncate">
+              <Sensitive>{chip.label}</Sensitive>
+            </span>
           </Chip>
         )
       })}

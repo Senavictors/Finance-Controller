@@ -1,8 +1,8 @@
+import { Money } from '@/components/fc/privacy/sensitive'
 import { Target } from 'lucide-react'
 
 import { AmountText, Button, Chip, EmptyState, GlassCard, ProgressBar } from '@/components/fc'
 import { Section } from '@/components/insights'
-import { formatCurrency } from '@/lib/format'
 import type { PlanView } from '@/server/modules/budget'
 import type { GoalView } from '@/server/modules/goals'
 
@@ -42,12 +42,18 @@ function GoalCard({
       />
       <p className="fc-text-sub text-fc-text-2">
         <AmountText cents={goal.savedCents} tone="neutral" className="fc-text-sub" /> de{' '}
-        {formatCurrency(goal.targetCents)} ·{' '}
-        {goal.reached ? 'alcançada' : `faltam ${formatCurrency(progress.remainingCents)}`}
+        <Money cents={goal.targetCents} /> ·{' '}
+        {goal.reached ? (
+          'alcançada'
+        ) : (
+          <>
+            faltam <Money cents={progress.remainingCents} />
+          </>
+        )}
       </p>
       {!goal.reached && progress.monthlyNeededCents !== null && goal.targetDate ? (
         <p className="fc-text-sub text-fc-text-2">
-          {formatCurrency(progress.monthlyNeededCents)} por mês até {fullDate(goal.targetDate)}
+          <Money cents={progress.monthlyNeededCents} /> por mês até {fullDate(goal.targetDate)}
         </p>
       ) : null}
       {progress.etaDate ? (

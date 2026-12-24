@@ -1,8 +1,15 @@
 import { CalendarClock, Trash2 } from 'lucide-react'
 
-import { AmountText, Button, EmptyState, GlassCard, IconButton, ListRow } from '@/components/fc'
+import {
+  AmountText,
+  Button,
+  EmptyState,
+  GlassCard,
+  IconButton,
+  ListRow,
+  formatAmountText,
+} from '@/components/fc'
 import { Section } from '@/components/insights'
-import { formatCurrency } from '@/lib/format'
 import { shortDay } from '@/lib/period'
 import type { PlanSeries, PlanView } from '@/server/modules/budget'
 import type { SeriesView } from '@/server/modules/recurring'
@@ -35,7 +42,7 @@ export function RecurringSection({
   return (
     <Section
       title="Contas fixas previstas"
-      hint={`Contas e assinaturas neste ciclo: ${formatCurrency(fixedCents)}`}
+      hint={`Contas e assinaturas neste ciclo: ${formatAmountText(fixedCents)}`}
     >
       {outstanding.length > 0 ? (
         <GlassCard aria-label="Atrasados" className="border-fc-pend/40 flex flex-col gap-1">

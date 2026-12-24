@@ -15,6 +15,8 @@ import {
   dismissToast,
   toast,
 } from '@/components/fc'
+import { usePrivacy } from '@/components/fc/privacy/privacy-provider'
+import { shouldCelebrate } from '@/server/modules/ritual/domain/celebrate'
 import { capitalize, dayLabel } from '@/lib/period'
 import type { ReviewItem, ReviewReason } from '@/server/modules/review/domain/queue'
 
@@ -99,6 +101,18 @@ function useDeferredReview() {
   return { hidden, run: queue.run, undoLast: queue.undoLast }
 }
 
+/** Aviso discreto ao zerar a fila nesta sessão; abrir já vazia não celebra. */
+function useInboxZeroCelebration(count: number) {
+  const { celebrations } = usePrivacy()
+  const previous = React.useRef(count)
+  React.useEffect(() => {
+    if (celebrations && shouldCelebrate('INBOX_ZERO', previous.current, count)) {
+      toast({ tone: 'success', message: 'Inbox zerada' })
+    }
+    previous.current = count
+  }, [count, celebrations])
+}
+
 export function InboxStack({
   items,
   categories,
@@ -111,6 +125,7 @@ export function InboxStack({
   const [always, setAlways] = React.useState(false)
 
   const pending = items.filter((item) => !hidden.has(item.id))
+  useInboxZeroCelebration(pending.length)
   const item = pending[0]
   const suggestion = item?.suggestions[0]
   // Sem categoria obrigatória (ex.: ajuste), aceitar é só confirmar.

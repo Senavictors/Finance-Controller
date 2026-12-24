@@ -1,5 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { DEFAULT_PREFERENCES } from '@/components/fc/privacy/preferences'
+import { PrivacyProvider } from '@/components/fc/privacy/privacy-provider'
 import { describe, expect, it, vi } from 'vitest'
 
 import { computeAllocation, type PlanView } from '@/server/modules/budget'
@@ -267,5 +269,23 @@ describe('tela Planejar (SSR)', () => {
   it('a página exige sessão', async () => {
     session.current = null
     await expect(PlanejarPage()).rejects.toThrow('redirect:/login')
+  })
+})
+
+const hiddenHtml = (children: React.ReactNode) =>
+  renderToStaticMarkup(
+    createElement(
+      PrivacyProvider,
+      { initial: { ...DEFAULT_PREFERENCES, hidden: true } } as React.ComponentProps<
+        typeof PrivacyProvider
+      >,
+      children,
+    ),
+  )
+
+describe('privacidade', () => {
+  it('Planejar sem valores', () => {
+    const node = createElement(PlanningView, { plan, series: [], budget: null })
+    expect(hiddenHtml(node)).not.toMatch(/R\$\s*-?\d/)
   })
 })

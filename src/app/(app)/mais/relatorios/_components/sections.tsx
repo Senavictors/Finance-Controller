@@ -1,7 +1,7 @@
 /** Blocos da tela de relatórios. Só apresentam: os números chegam prontos de `reports/domain`. */
+import { Money, Sensitive } from '@/components/fc/privacy/sensitive'
 import { AmountText, EmptyState, GlassCard } from '@/components/fc'
 import { BarList, MonthBars, Section, StackedBar, Stat } from '@/components/insights'
-import { formatCurrency } from '@/lib/format'
 import { monthLabel } from '@/lib/period'
 import type { CategoryBreakdown } from '@/server/modules/reports/domain/by-category'
 import type { Cashflow } from '@/server/modules/reports/domain/cashflow'
@@ -81,13 +81,13 @@ export function CashflowSection({
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="fc-text-body text-fc-text">{shortMonth(month.month)}</span>
                   <span className="fc-text-sub text-fc-text-3 fc-tabular">
-                    + {formatCurrency(month.inflow)} · − {formatCurrency(month.outflow)}
+                    + <Money cents={month.inflow} /> · − <Money cents={month.outflow} />
                   </span>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-0.5">
                   <AmountText cents={month.net} showSign className="fc-text-label" />
                   <span className="fc-text-caption text-fc-text-3 fc-tabular">
-                    acum. {formatCurrency(month.cumulative)}
+                    acum. <Money cents={month.cumulative} />
                   </span>
                 </div>
               </li>
@@ -109,7 +109,9 @@ export function CategorySection({ categories }: { categories: CategoryBreakdown 
         <GlassCard className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
             <AmountText cents={categories.total} tone="neutral" />
-            <span className="fc-text-sub text-fc-text-2">{trend(categories.deltaPct)}</span>
+            <span className="fc-text-sub text-fc-text-2">
+              <Sensitive>{trend(categories.deltaPct)}</Sensitive>
+            </span>
           </div>
           <BarList
             rows={categories.lines.map((line, index) => ({
@@ -161,7 +163,9 @@ export function InterestSection({ interest }: { interest: InterestReport }) {
         <GlassCard className="flex flex-col gap-5">
           <div className="flex flex-col gap-1">
             <AmountText cents={interest.total} tone="out" />
-            <span className="fc-text-sub text-fc-text-2">{trend(interest.deltaPct)}</span>
+            <span className="fc-text-sub text-fc-text-2">
+              <Sensitive>{trend(interest.deltaPct)}</Sensitive>
+            </span>
           </div>
           <BarList
             rows={interest.byOrigin.map((origin) => ({
