@@ -7,6 +7,7 @@
  */
 import { REFUND_TAG } from '@/server/modules/imports/domain/entries'
 import { OPENING_DEBT_TAG, type AccountPosition } from '@/server/modules/ledger'
+import { isCardPaymentCredit } from '@/server/modules/reports/domain/shared'
 import { isUpcomingRecurrence, type SplitTxn } from './statement-split'
 import { computeStatementTotals } from './statement-totals'
 
@@ -19,11 +20,17 @@ export interface CardUsage {
 export interface CardUsageTxn extends SplitTxn {
   statementId: string | null
   tags: readonly string[]
+  description: string
 }
 
-/** Sem fatura: pagamento, transferência e acerto de saldo não são dívida nem crédito. */
+/**
+ * Sem fatura: pagamento (mesmo gravado como crédito), transferência e acerto de saldo não são
+ * dívida nem crédito.
+ */
 function countsUnbilled(txn: CardUsageTxn): boolean {
   if (txn.kind === 'CARD_PAYMENT' || txn.kind === 'TRANSFER') return false
+  // Todo lançamento daqui é da conta do cartão.
+  if (isCardPaymentCredit({ ...txn, account: { type: 'CREDIT_CARD' } })) return false
   if (txn.kind !== 'ADJUSTMENT') return true
   return txn.tags.includes(REFUND_TAG) || txn.tags.includes(OPENING_DEBT_TAG)
 }

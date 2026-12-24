@@ -13,6 +13,7 @@ function txn(patch: Partial<CardUsageTxn> & Pick<CardUsageTxn, 'amount'>): CardU
     date: today,
     seriesId: null,
     tags: [],
+    description: 'sintetico',
     ...patch,
   }
 }
@@ -61,6 +62,29 @@ describe('cardUsage', () => {
   it('estorno importado (tag) sem fatura abate', () => {
     const refund = txn({ kind: 'ADJUSTMENT', amount: 8_000, tags: ['estorno'] })
     expect(usageOf(openStatement, refund).used).toBe(22_000)
+  })
+
+  it.each(['ADJUSTMENT', 'INCOME'] as const)(
+    'pagamento gravado como crédito (%s) sem fatura não abate',
+    (kind) => {
+      const payment = txn({
+        kind,
+        amount: 30_000,
+        tags: ['estorno'],
+        description: 'Pagamento recebido',
+      })
+      expect(usageOf(txn({ amount: -80_000 }), payment).used).toBe(80_000)
+    },
+  )
+
+  it('estorno importado legítimo sem fatura abate a compra', () => {
+    const refund = txn({
+      kind: 'ADJUSTMENT',
+      amount: 10_000,
+      tags: ['estorno'],
+      description: 'Estorno Loja Sintetica',
+    })
+    expect(usageOf(txn({ amount: -80_000 }), refund).used).toBe(70_000)
   })
 
   it('parcela futura de compra já feita ocupa limite', () => {

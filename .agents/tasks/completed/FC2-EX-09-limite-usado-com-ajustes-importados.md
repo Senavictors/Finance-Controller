@@ -56,3 +56,13 @@ futuras; assinatura prevista de meses futuros não ocupa limite. Nenhum dado alt
 - `npx vitest run` (cards, tools, debts, accounts, app): aprovado (828 passaram, 39 ignorados).
 - `npm run lint` e `npm run guard:data`: aprovados.
 - Não executado: `next build` e conferência visual das telas.
+
+## Correção do qa-revisor (pagamento gravado como crédito)
+
+- Crédito sem fatura com descrição de pagamento de fatura abatia o usado quando tinha a tag
+  `estorno`. `cardUsage` agora aplica `isCardPaymentCredit` (mesmo critério do Flex e relatórios).
+- `CardUsageTxn` ganhou `description`; as linhas já vinham do ledger com o campo.
+- `REFUND_TAG` segue definida em dois lugares: unificar em `ledger/domain/tags.ts` esbarra nos guards
+  (import interno do ledger é barrado, e o `ledger/index` não é puro para quem usa `reports`).
+- Validação: `typecheck`, `vitest` (cards, budget, reports, accounts, ledger, imports, tools),
+  `lint` e `guard:data`.
