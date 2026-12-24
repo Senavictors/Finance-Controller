@@ -19,7 +19,9 @@ import { listCategoryTree } from '@/server/modules/categories/application/list-c
 import { prismaCategoryRepository } from '@/server/modules/categories/infra/default-repository'
 import { analyze, toTxnLine } from '@/server/modules/reports'
 import { listReportTxns } from '@/server/modules/reports/service'
+import { getReviewService } from '@/server/modules/review/service'
 
+import { ReviewTabs } from './review-tabs'
 import { TxnListView } from './txn-list-view'
 
 export const metadata: Metadata = { title: 'Lançamentos' }
@@ -38,9 +40,13 @@ export default async function LancamentosPage({
   const month = isMonthKey(mes) ? mes : currentMonth
   const bounds = monthBounds(month)
   // Categorias vêm junto para o sheet de edição abrir sem espera.
-  const [allTxns, categories] = await Promise.all([
+  const [allTxns, categories, pending] = await Promise.all([
     listReportTxns(session.userId, bounds),
     listCategoryTree(session.userId, {}, { categories: prismaCategoryRepository }),
+    // O contador não pode derrubar a lista.
+    getReviewService()
+      .pendingCount(session.userId)
+      .catch(() => 0),
   ])
   const txns = allTxns.filter((txn) => !txn.excludeFromBudget)
   const { totals } = analyze(txns, bounds)
@@ -63,6 +69,7 @@ export default async function LancamentosPage({
     <>
       <ScreenHeader title="Lançamentos" />
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+        <ReviewTabs active="all" pending={pending} />
         <GlassCard as="section" variant="strong" className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
             {monthLink(

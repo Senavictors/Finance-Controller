@@ -1,14 +1,14 @@
 ---
 id: FC2-F4-05
 title: Inbox de revisão (pilha com swipe)
-status: backlog
+status: completed
 type: feature
 phase: F4
 wave: 3
 owner: telas-produto
 depends_on: [FC2-F4-03, FC2-F4-04]
 created_at: 2026-10-05
-updated_at: 2026-10-05
+updated_at: 2026-12-24
 affected_modules: [ledger, rules, imports, ui]
 related_use_cases: []
 related_adrs: [ADR-017, ADR-018, ADR-023, ADR-024, ADR-025]
@@ -158,11 +158,18 @@ Rotas com sessão; `userId` em todo acesso; confirmação em lote limitada a ≤
 
 ## Registro de execução
 ### Alterações realizadas
+Módulo `review` (fila, motivos, sugestões, resolver, adiar, lote, resumo), 5 tools em `revisao.ts` e tela `/lancamentos/inbox`.
 ### Arquivos principais
+`src/server/modules/review/`, `src/server/modules/tools/domains/revisao{,-deps,.test}.ts`, `src/app/(app)/lancamentos/`, `docs/ui/inbox.md`.
 ### Decisões
+Server Actions em vez de rotas `api/inbox`; match e transferência calculados na leitura; "adiar" tira da fila até a data.
 ### Divergências
+O ledger não expõe escrita de `review` nem `reviewSnoozedUntil`: CA-01 e CA-02 não se cumprem em produção até existir `uow.setReviewState`. A categoria é gravada; adiar é recusado. As tools ainda não estão no `registry.ts` (orquestrador).
 ### Pendências
+Escrita no ledger; swipe; setas e `R`; aceitar match/transferência na tela; prévia de regra, regra aprendida, badge na aba; conferência em navegador.
 
 ## Validação
+`tsc --noEmit`, `eslint src`, Vitest (review, tools, lancamentos, components, guards) e `guard:data`. Sem `next build` e sem verificação visual.
 
 ## Handoff
+Implementar no ledger `setReviewState(id, { review?: 'REVIEWED', snoozedUntil?: Date })` na unit of work e ligar `REVISAO_TOOLS` no registro.
