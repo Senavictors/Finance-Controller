@@ -31,7 +31,7 @@ Erros de regra voltam como resultado da tool com `isError: true` e mensagem em p
 
 ### Tools por domínio (FC2-EX-02)
 
-O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 72 tools; as de domínio ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
+O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 97 tools; as de domínio ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
 
 | Domínio | Arquivo | Tools |
 | --- | --- | --- |
@@ -39,6 +39,12 @@ O conector é a interface principal do dono: toda função do app tem leitura, c
 | Cartões | `domains/cartoes.ts` | `resumo_do_cartao`, `listar_faturas`, `detalhar_fatura`, `listar_compras_parceladas`, `criar_compra_no_cartao`, `excluir_compra_no_cartao`, `pagar_fatura`, `mover_lancamento_de_fatura`, `estornar_compra_no_cartao`, `antecipar_parcelas`, `recalcular_faturas` |
 | Planejamento | `domains/planejamento.ts` | `consultar_disponivel`, `listar_recorrencias`, `criar_recorrencia`, `atualizar_recorrencia`, `desativar_recorrencia`, `listar_previstos_pendentes`, `confirmar_previsto`, `listar_metas`, `criar_meta`, `atualizar_meta`, `arquivar_meta`, `aportar_na_meta`, `reordenar_metas`, `converter_desejo_em_compra`, `consultar_orcamento`, `definir_flex`, `salvar_linha_de_orcamento`, `remover_linha_de_orcamento` |
 | Dívidas, renda, MEI, captura | `domains/dividas-renda.ts` | `listar_dividas`, `criar_emprestimo`, `atualizar_emprestimo`, `encerrar_ou_excluir_emprestimo`, `pagar_parcela_de_emprestimo`, `simular_quitacao`, `custo_do_cheque_especial`, `listar_obrigacoes_pendentes`, `listar_regras_de_renda`, `criar_regra_de_renda`, `atualizar_regra_de_renda`, `excluir_regra_de_renda`, `registrar_presenca`, `projecao_de_renda`, `gerar_rendas_previstas`, `confirmar_renda`, `consultar_mei`, `atualizar_perfil_mei`, `lancar_por_texto`, `desfazer_lancamento_por_texto`, `listar_memoria_de_estabelecimentos` |
+| Regras de categorização | `domains/regras.ts` | `listar_regras`, `criar_regra`, `atualizar_regra`, `excluir_regra`, `testar_regra`, `rascunho`, `aplicar_regras` |
+| Conciliação (previstos, transferências, pagamentos de fatura) | `domains/conciliacao.ts` | `sugerir_transferencias_e_pagamentos`, `aplicar_sugestao_de_transferencia`, `aplicar_sugestao_de_pagamento_de_fatura`, `casar_lancamento_com_previsto` |
+| Relatórios | `domains/relatorios.ts` | `relatorio_fluxo_de_caixa`, `relatorio_must_need_want`, `relatorio_juros_pagos` |
+| Conferência de saldo (trava e desfazer) | `domains/conferencia.ts` | `desfazer_conferencia`, `listar_suspeitos_da_conferencia`, `listar_lancamentos_travados` |
+| Importações | `domains/importacao.ts` | `listar_importacoes`, `desfazer_importacao`, `listar_mapeamentos_de_csv`, `remover_mapeamento_de_csv` |
+| Fila de revisão | `domains/revisao.ts` | `listar_para_revisao`, `resumo_da_revisao`, `revisar_lancamento`, `revisar_em_lote`, `adiar_revisao` |
 
 ### Cuidados conhecidos
 
