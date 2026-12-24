@@ -1,0 +1,117 @@
+import type {
+  BudgetCategory,
+  BudgetCycleRecord,
+  BudgetLineRecord,
+  BudgetRepository,
+  BudgetSettings,
+} from '../application/ports'
+import type { BudgetLedgerRow } from '../domain/ledger-rows'
+
+export interface InMemoryBudgetStore {
+  settings: Map<string, BudgetSettings>
+  cycles: BudgetCycleRecord[]
+  lines: BudgetLineRecord[]
+  categories: Array<BudgetCategory & { userId: string }>
+  transactions: Array<BudgetLedgerRow & { userId: string }>
+}
+
+function withoutOwner<T extends { userId: string }>(item: T): Omit<T, 'userId'> {
+  const copy: Omit<T, 'userId'> & { userId?: string } = { ...item }
+  delete copy.userId
+  return copy
+}
+
+/** Repositório em memória para testes, com o mesmo escopo por `userId` do Prisma. */
+export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore> = {}) {
+  const store: InMemoryBudgetStore = {
+    settings: new Map(),
+    cycles: [],
+    lines: [],
+    categories: [],
+    transactions: [],
+    ...seed,
+  }
+  let sequence = 0
+  const nextId = (prefix: string) => `${prefix}-${++sequence}`
+  const owns = (userId: string, cycleId: string) =>
+    store.cycles.some((cycle) => cycle.id === cycleId && cycle.userId === userId)
+  const ownedLine = (userId: string, lineId: string) =>
+    store.lines.find((line) => line.id === lineId && owns(userId, line.cycleId))
+  const linesOf = (userId: string, cycleId: string) =>
+    store.lines
+      .filter((line) => line.cycleId === cycleId && owns(userId, cycleId))
+      .map((line) => ({ ...line }))
+
+  const repo: BudgetRepository = {
+    async getSettings(userId) {
+      return store.settings.get(userId) ?? { cycleMode: 'INCOME_CYCLE', cushionCents: 0 }
+    },
+    async findCycle(userId, startDate) {
+      const cycle = store.cycles.find((c) => c.userId === userId && c.startDate === startDate)
+      return cycle ? { cycle: { ...cycle }, lines: linesOf(userId, cycle.id) } : null
+    },
+    async upsertCycle(userId, data, defaults) {
+      let cycle = store.cycles.find((c) => c.userId === userId && c.startDate === data.startDate)
+      if (!cycle) {
+        cycle = {
+          id: nextId('cycle'),
+          userId,
+          startDate: data.startDate,
+          endDate: data.endDate,
+          flexCents: defaults.flexCents,
+          cushionCents: defaults.cushionCents,
+          expectedIncomeCents: null,
+        }
+        store.cycles.push(cycle)
+      }
+      cycle.endDate = data.endDate
+      if (data.flexCents !== undefined) cycle.flexCents = data.flexCents
+      if (data.cushionCents !== undefined) cycle.cushionCents = data.cushionCents
+      if (data.expectedIncomeCents !== undefined) {
+        cycle.expectedIncomeCents = data.expectedIncomeCents
+      }
+      return { ...cycle }
+    },
+    async findLine(userId, lineId) {
+      const line = ownedLine(userId, lineId)
+      return line ? { ...line } : null
+    },
+    async listLines(userId, cycleId) {
+      return linesOf(userId, cycleId)
+    },
+    async insertLine(userId, cycleId, data) {
+      if (!owns(userId, cycleId)) throw new Error('Ciclo de outro usuário')
+      const line = { id: nextId('line'), cycleId, ...data }
+      store.lines.push(line)
+      return { ...line }
+    },
+    async updateLine(userId, lineId, data) {
+      const line = ownedLine(userId, lineId)
+      if (!line) return null
+      Object.assign(line, data)
+      return { ...line }
+    },
+    async deleteLine(userId, lineId) {
+      const line = ownedLine(userId, lineId)
+      if (!line) return false
+      store.lines.splice(store.lines.indexOf(line), 1)
+      return true
+    },
+    async listExpenseCategories(userId) {
+      return store.categories.filter((category) => category.userId === userId).map(withoutOwner)
+    },
+    async listCycleTransactions(userId, window) {
+      return store.transactions
+        .filter(
+          (row) =>
+            row.userId === userId &&
+            row.status !== 'PLANNED' &&
+            row.date >= window.start &&
+            row.date <= window.end &&
+            (row.kind === 'EXPENSE' || (row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE')),
+        )
+        .map(withoutOwner)
+    },
+  }
+  return { repo, store }
+}

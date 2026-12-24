@@ -36,7 +36,7 @@ Cada um é criado pela task que implementa o módulo correspondente:
 - [`renda-mei.md`](renda-mei.md) — base + dia presencial, DAS, teto anual (F1-06, feito)
 - `captura.md` — sintaxe do parser e Draft (F2-01)
 - `recorrencias.md` — RRULE, PLANNED, matching (F3-01)
-- `orcamento-flex.md` — 3 baldes, ritmo (F3-03)
+- [`flex.md`](flex.md) — 3 baldes, ciclo, ritmo e watchlists (F3-03, feito)
 - `disponivel.md` — modos Normal e Aperto (F3-02)
 - `importacao.md` — lote, hash, Inbox (F4-01)
 - `regras-categorizacao.md` — regras, merchants, camadas (F4-03)
