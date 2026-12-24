@@ -6,9 +6,11 @@ import { Aura } from '@/components/fc'
 
 import { activeTabKey } from './nav-items'
 
+const STATES = ['calm', 'tense', 'hot'] as const
+
 /**
- * Aura suave no topo, só em `/hoje`. O estado (calm/tense/hot) passa a ser controlado
- * pelo Hero na F3-04; até lá é sempre `calm`.
+ * Aura suave no topo, só em `/hoje`. As três camadas ficam montadas; a visível é escolhida em
+ * `shell.css` pelo `data-aura-state` que o Hero renderiza (já vale no HTML do servidor).
  */
 export function ShellAura() {
   const pathname = usePathname()
@@ -16,7 +18,9 @@ export function ShellAura() {
 
   return (
     <div data-slot="shell-aura" aria-hidden="true" className="fc-shell-aura">
-      <Aura state="calm" />
+      {STATES.map((state) => (
+        <Aura key={state} state={state} />
+      ))}
     </div>
   )
 }
