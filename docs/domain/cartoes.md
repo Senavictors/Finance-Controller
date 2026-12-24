@@ -67,7 +67,7 @@ O saldo inicial é só a dívida que **não** será lançada nem importada depoi
 - O que o dono vê (total, em aberto, status, totais do detalhe, pagamento e bloqueios de fatura quitada) conta **só o cobrado**, lido ao vivo dos lançamentos. O previsto vai à parte em `predicted` ("Previsto até o fechamento" na tela, `previstoAteFechamento` nas tools) e em `predictedIds` no detalhe.
 - O cache `totalAmount`/`paidAmount`/`status` da fatura continua com **cobrado + previsto**: é o que as projeções de caixa (Disponível, fluxo de caixa, Hoje) leem, e elas seguem contando o previsto.
 - A assinatura sai do previsto quando a data chega (a sincronização a promove) ou quando casa com o lançamento real; nos dois casos conta uma vez só.
-- Limitação conhecida: depois de promovida por data, a assinatura deixa de ser `PLANNED` e o matching não a casa mais (salvo série com confirmação automática); um lançamento real importado depois pode ficar em duplicidade.
+- Assinatura promovida por data continua candidata ao matching: a cobrança real casa com ela em vez de duplicar (FC2-EX-13; ver `docs/domain/matching-e-transferencias.md`).
 
 ## Totais da fatura (`computeStatementTotals`)
 
