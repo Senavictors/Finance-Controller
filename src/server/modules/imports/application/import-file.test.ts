@@ -38,6 +38,7 @@ function setup(pdf?: ParseResult) {
   const pdfCalls: Array<{ password?: string; kind?: string }> = []
 
   const deps: FileImportDeps = {
+    createRefund: (userId, input) => deps.ledger.createTransaction({ userId }, input),
     ledger: {
       async createTransaction(_ctx, input) {
         if (created.some((txn) => txn.importHash === input.importHash)) {

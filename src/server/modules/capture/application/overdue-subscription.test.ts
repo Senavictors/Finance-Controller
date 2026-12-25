@@ -68,6 +68,7 @@ async function setup(series: Partial<CreateSeriesInput> = {}) {
   const importCharge = async (cents = 6_000, externalId = 'sintetico-1') => {
     const deps: ImportDeps = {
       ledger: env.ledger,
+      createRefund: (userId, input) => env.svc.createImportedRefund({ userId }, input),
       matchPlanned: (userId, id) => matchIncomingTransaction(userId, id, recurring),
       accounts: {
         list: async () => [{ id: 'card', name: 'sintetico-cartao', isArchived: false }],

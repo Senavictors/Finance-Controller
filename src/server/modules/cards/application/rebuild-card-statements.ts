@@ -3,12 +3,14 @@ import { addDays, monthIndexOfKey, utcNoon } from '../domain/calendar'
 import { CardsError } from '../domain/errors'
 import { firstFreePeriodStart } from '../domain/period-start'
 import { computeStatementTotals } from '../domain/statement-totals'
+import { REFUND_TAG } from '@/server/modules/imports/domain/entries'
 import type { CardsContext, CardsDeps, StatementCycleUpdate, StatementRow } from './ports'
 import {
   cycleFor,
   cycleForKey,
   draftStatement,
   ensureStatementsInOrder,
+  hasCharges,
   listAllTransactions,
   loadCard,
   lockExistingStatements,
@@ -116,6 +118,17 @@ export async function rebuildCardStatements(
       const key = cycleFor(card, txn.date).statementKey
       let target = byKey.get(key)
       if (target && target.id === txn.statementId) continue
+      // Estorno importado desviado não volta para ciclo fechado sem cobrança nem para o futuro.
+      if (
+        txn.kind === 'ADJUSTMENT' &&
+        txn.tags.includes(REFUND_TAG) &&
+        (txn.date > today ||
+          (cycleForKey(card, key).closingDate < today &&
+            !hasCharges(card, [...view.values()], key, target?.id)))
+      ) {
+        skipped += 1
+        continue
+      }
       if (!target) {
         // só com escrita concorrente entre a prévia e o lock
         const extra = (await ensure([key])).get(key)!

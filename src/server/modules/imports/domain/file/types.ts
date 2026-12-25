@@ -79,7 +79,7 @@ export const IMPORT_WARNING_CODES = [
   'SAVED_MAPPING',
   'ALREADY_IMPORTED',
 ] as const
-export type ImportWarningCode = (typeof IMPORT_WARNING_CODES)[number]
+export type ImportWarningCode = 'CARD_NOT_CONFIGURED' | (typeof IMPORT_WARNING_CODES)[number]
 
 /**
  * Aviso de leitura. `message` é em português e nunca carrega conteúdo do arquivo (descrição,

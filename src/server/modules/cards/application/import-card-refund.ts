@@ -12,6 +12,7 @@ import {
   cycleForKey,
   draftStatement,
   ensureAndLockStatements,
+  hasCharges,
   isPaidOut,
   listAllTransactions,
   liveTotals,
@@ -23,9 +24,10 @@ import {
 
 /**
  * Grava um estorno importado (FC2-EX-16): no cartão ele nasce já vinculado à fatura do ciclo da
- * própria data ou, se essa estiver paga, à primeira não paga a partir da atual, na mesma
- * transação do ledger. O vínculo é definitivo: o sync só vincula lançamento sem fatura, e o
- * recálculo não tira nem põe em fatura com pagamento. Valor, data e categoria não mudam.
+ * própria data, na mesma transação do ledger. Vai para a primeira não paga a partir da atual se
+ * essa estiver paga, se o ciclo já fechou sem nenhuma cobrança ou se a data for futura. O sync só
+ * vincula lançamento sem fatura, e o recálculo respeita a mesma regra. Valor, data e categoria
+ * não mudam. `cardNotConfigured`: cartão sem ciclo, o estorno ficou sem fatura.
  *
  * Fora do cartão (ou cartão sem ciclo configurado, ou pagamento gravado como crédito) é um
  * lançamento comum.
@@ -34,13 +36,12 @@ export function createImportedRefund(
   deps: CardsDeps,
   ctx: CardsContext,
   input: CreateTransactionInput,
-): Promise<CreateTransactionResult> {
+): Promise<CreateTransactionResult & { cardNotConfigured?: boolean }> {
   return deps.ledger.runInTransaction(ctx, async (uow) => {
     const account = await deps.repo.findAccount(ctx.userId, input.accountId, uow.tx)
     if (
       !account ||
       account.type !== 'CREDIT_CARD' ||
-      !isCardConfigured(account) ||
       isCardPaymentCredit({
         kind: input.kind,
         amount: input.amount,
@@ -49,6 +50,9 @@ export function createImportedRefund(
       })
     ) {
       return uow.createTransaction(input)
+    }
+    if (!isCardConfigured(account)) {
+      return { ...(await uow.createTransaction(input)), cardNotConfigured: true }
     }
 
     const statement = await refundStatement(deps, uow, ctx, account as ConfiguredCard, input.date)
@@ -87,11 +91,21 @@ async function refundStatement(
     existing.map((row) => row.id),
   )
 
-  let statement = await lock(cycleFor(card, date).statementKey)
-  if (!(await paidOut(statement))) return statement
+  const today = todayOf(deps)
+  const current = cycleFor(card, today).statementKey
+  const own = cycleFor(card, date)
+  if (date <= today && own.statementKey !== current) {
+    const row = existing.find((item) => item.statementKey === own.statementKey)
+    const closed = (row ?? own).closingDate < today
+    const items = closed ? await listAllTransactions(uow, { accountId: card.id }) : []
+    if (!closed || hasCharges(card, items, own.statementKey, row?.id)) {
+      const statement = await lock(own.statementKey)
+      if (!(await paidOut(statement))) return statement
+    }
+  }
 
-  let key = cycleFor(card, todayOf(deps)).statementKey
-  statement = await lock(key)
+  let key = current
+  let statement = await lock(key)
   while (await paidOut(statement)) {
     key = addMonthsToKey(key, 1)
     statement = await lock(key)

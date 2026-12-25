@@ -342,8 +342,14 @@ export async function importEntries(
   const byHash = new Map(fresh.map((entry, index) => [entry.importHash, outcomes[index]]))
 
   const failures: EntryIssue[] = []
+  // Aviso (não é falha): um por cartão sem ciclo, fora da contagem de erros do lote.
+  const warnings = new Map<string, EntryIssue>()
   const createdIds: string[] = []
-  for (const entry of planned) {
+  const isRefund = (entry: PlannedEntry) =>
+    entry.ledgerKind === 'ADJUSTMENT' && entry.tags.includes(REFUND_TAG)
+  // Estornos por último: a fatura deles depende das cobranças do próprio lote (FC2-EX-16).
+  const ordered = [...planned].sort((a, b) => Number(isRefund(a)) - Number(isRefund(b)))
+  for (const entry of ordered) {
     if (existing.has(entry.importHash)) {
       result.duplicates += 1
       continue
@@ -355,11 +361,19 @@ export async function importEntries(
     const categoryId = category?.id ?? ruleCategoryId
     const reviewed = categoryId !== null || rule?.patch.markReviewed === true
     try {
-      const isRefund = entry.ledgerKind === 'ADJUSTMENT' && entry.tags.includes(REFUND_TAG)
-      const create = (data: Parameters<ImportDeps['ledger']['createTransaction']>[1]) =>
-        isRefund && deps.createRefund
-          ? deps.createRefund(ctx.userId, data)
-          : deps.ledger.createTransaction({ userId: ctx.userId }, data)
+      const create = async (data: Parameters<ImportDeps['ledger']['createTransaction']>[1]) => {
+        if (!isRefund(entry)) return deps.ledger.createTransaction({ userId: ctx.userId }, data)
+        const refund = await deps.createRefund(ctx.userId, data)
+        if (refund.cardNotConfigured) {
+          warnings.set(account.id, {
+            index: -1,
+            externalId: entry.externalId,
+            warning: 'CARD_NOT_CONFIGURED',
+            message: `O cartão ${account.name} precisa do ciclo configurado (limite, fechamento e vencimento): o estorno ficou sem fatura e não abate o limite usado.`,
+          })
+        }
+        return refund
+      }
       const saved = await create({
         accountId: account.id,
         kind: entry.ledgerKind,
@@ -415,5 +429,6 @@ export async function importEntries(
     ...(merged.length > 0 ? { mergedManualCount: merged.length, mergeLog: merged } : {}),
     ...(result.pendingMatches.length > 0 ? { ambiguousCount: result.pendingMatches.length } : {}),
   })
+  result.issues = [...result.issues, ...warnings.values()]
   return result
 }

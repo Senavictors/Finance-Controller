@@ -14,6 +14,7 @@ const linesOf = (fixture: string) => readFixture(fixture).trim().split(/\r?\n/)
 function setup() {
   const created: Created[] = []
   const deps: FileImportDeps = {
+    createRefund: (userId, input) => deps.ledger.createTransaction({ userId }, input),
     pdf: pdfReader,
     ledger: {
       async createTransaction(_ctx, input) {

@@ -34,6 +34,7 @@ describe('importação com regras', () => {
   it('categoriza o que chega sem categoria sem mudar o importHash', async () => {
     const created: Array<Record<string, unknown>> = []
     const deps: ImportDeps = {
+      createRefund: (userId, input) => deps.ledger.createTransaction({ userId }, input),
       ledger: {
         async createTransaction(_ctx, input) {
           created.push({ ...input })

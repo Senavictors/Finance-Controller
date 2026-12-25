@@ -59,6 +59,8 @@ export interface EntryIssue {
   index: number
   externalId: string | null
   message: string
+  /** Aviso sobre um lançamento gravado: não é falha. */
+  warning?: 'CARD_NOT_CONFIGURED'
 }
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/

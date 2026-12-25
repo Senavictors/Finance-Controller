@@ -20,6 +20,7 @@ function setup(opts: { failOn?: string } = {}) {
   const finished: unknown[] = []
 
   const deps: ImportDeps = {
+    createRefund: (userId, input) => deps.ledger.createTransaction({ userId }, input),
     ledger: {
       async createTransaction(_ctx, input) {
         if (created.some((txn) => txn.importHash === input.importHash)) {

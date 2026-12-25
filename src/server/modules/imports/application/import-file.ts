@@ -286,7 +286,10 @@ export async function importFile(
   result.batchId = imported.batchId
   result.counts.new = imported.imported
   result.counts.duplicate = imported.duplicates
-  result.counts.error += imported.issues.length
+  result.counts.error += imported.issues.filter((issue) => !issue.warning).length
+  for (const issue of imported.issues) {
+    if (issue.warning) result.warnings.push({ code: issue.warning, message: issue.message })
+  }
   result.counts.uncategorized = imported.uncategorized
   result.period = imported.period
   result.matchedPlanned = imported.matchedPlanned

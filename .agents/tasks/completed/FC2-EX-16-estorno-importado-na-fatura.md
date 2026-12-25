@@ -44,3 +44,13 @@ ficava abaixo do real.
 - Só um banco real valida: transação e travas do Prisma em `createImportedRefund`, a ligação em
   `imports/infra/default-deps.ts` e os números dos dados já gravados.
 - Não executado: `next build`, testes de integração e conferência das telas.
+
+## Correção após veto do QA (2026-12-25)
+
+- Ciclo fechado sem cobrança e data futura vão para a fatura aberta; o recálculo respeita a regra.
+- Estornos gravados depois das demais linhas do lote; `createRefund` obrigatório; aviso
+  `CARD_NOT_CONFIGURED` para cartão sem ciclo.
+- No exemplo do veto o usado correto é 200 (igual ao em aberto, com o estorno abatendo na fatura
+  aberta) e 500 depois de pagar 200 e comprar 500.
+- Validação: `typecheck`, `vitest` (cards, imports, budget, reports, accounts, ledger, tools,
+  capture, rules), `lint`, `guard:data`. Sem `next build` e sem banco real.

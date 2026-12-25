@@ -155,12 +155,14 @@ export interface ImportDeps {
   ledger: Pick<LedgerService, 'createTransaction'>
   /**
    * Grava estorno já vinculado à fatura do cartão (FC2-EX-16); em outras contas é um
-   * lançamento comum. Ausente, o estorno entra pelo ledger, sem fatura.
+   * lançamento comum. `cardNotConfigured`: cartão sem ciclo, ficou sem fatura.
    */
-  createRefund?: (
+  createRefund: (
     userId: string,
     input: Parameters<LedgerService['createTransaction']>[1],
-  ) => ReturnType<LedgerService['createTransaction']>
+  ) => Promise<
+    Awaited<ReturnType<LedgerService['createTransaction']>> & { cardNotConfigured?: boolean }
+  >
   accounts: ImportAccountsPort
   categories: ImportCategoriesPort
   batches: ImportBatchRepository

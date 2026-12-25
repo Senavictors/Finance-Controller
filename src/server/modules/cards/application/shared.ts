@@ -292,6 +292,26 @@ export function isPaidOut(totals: Pick<StatementTotals, 'paid' | 'open'>): boole
 }
 
 /**
+ * O ciclo tem cobrança: na própria fatura, ou compra, tarifa ou juros do ciclo ainda sem fatura
+ * (a sincronização pode não as ter vinculado). Estorno não entra em ciclo fechado sem cobrança.
+ */
+export function hasCharges(
+  card: ConfiguredCard,
+  txns: readonly LedgerTxn[],
+  statementKey: string,
+  statementId: string | undefined,
+): boolean {
+  return txns.some((txn) => {
+    if (txn.amount >= 0) return false
+    const charge = txn.kind === 'EXPENSE' || txn.kind === 'FEE' || txn.kind === 'INTEREST'
+    if (txn.statementId === null) {
+      return charge && cycleFor(card, txn.date).statementKey === statementKey
+    }
+    return txn.statementId === statementId && (charge || txn.kind === 'ADJUSTMENT')
+  })
+}
+
+/**
  * Recalcula a fatura a partir do ledger (fonte de verdade) e grava o cache (`totalAmount`,
  * `paidAmount`, `status`) se mudou. O cache inclui o previsto; `totals` e `summary` devolvidos,
  * só o cobrado. A fatura deve estar travada pelo chamador.
