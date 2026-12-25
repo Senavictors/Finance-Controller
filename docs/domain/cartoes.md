@@ -85,7 +85,7 @@ Estornos gravados sem fatura antes desta regra não são vinculados. Cartão sem
 
 Limitações conhecidas:
 
-- Estorno desviado para uma fatura aberta que fecha sem nenhuma compra continua nela: o crédito a favor persiste.
+- Estorno desviado para uma fatura aberta que fecha sem nenhuma compra continua nela até o próximo recálculo, que o leva para o ciclo corrente: o crédito a favor persiste.
 - Desfazer só o lote da compra, mantendo o do estorno, deixa o estorno como crédito a favor na fatura dele.
 - Estorno antigo importado em um lote anterior ao das compras do ciclo dele fica na fatura aberta; importar as compras depois não o traz de volta.
 

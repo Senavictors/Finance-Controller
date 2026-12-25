@@ -5,7 +5,7 @@ owner: dominio-financeiro
 depends_on: [FC2-EX-09]
 wave: extra
 related_adrs: [ADR-016, ADR-019]
-estado: pendente-qa
+estado: concluida
 ---
 
 ## Contexto
@@ -75,3 +75,7 @@ ficava abaixo do real.
 - Testes: roteiro com e sem pagamento antecipado, data futura e recálculo em duas passadas; o caso
   "fatura atual também paga" passou a esperar o ciclo corrente.
 - Validação: `typecheck`, `vitest` (cards, imports, accounts, tools), `lint` e `guard:data`.
+
+## Parecer final do qa-revisor
+
+APROVADO COM RESSALVAS em `bf92943` (ressalvas viraram FC2-EX-17). Roteiro repetido em banco local pelo conector: usado igual à soma do em aberto em todos os passos; invariante conferida em todos os cartões.
