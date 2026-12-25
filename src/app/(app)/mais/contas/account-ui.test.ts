@@ -211,8 +211,8 @@ describe('recálculo de faturas ao mudar os dias do cartão', () => {
 
   it('informa os pulados só quando há', () => {
     expect(rebuildMessage(2, 0)).toBe('Faturas recalculadas: 2 lançamentos mudaram de fatura.')
-    expect(rebuildMessage(2, 1)).toContain('1 lançamento ficou na fatura já paga.')
-    expect(rebuildMessage(0, 4)).toContain('4 lançamentos ficaram na fatura já paga.')
+    expect(rebuildMessage(2, 1)).toContain('1 lançamento ficou onde estava.')
+    expect(rebuildMessage(0, 4)).toContain('4 lançamentos ficaram onde estavam.')
   })
 
   it('ação "Recalcular faturas": chama a rota e decide o tom', async () => {
@@ -220,7 +220,7 @@ describe('recálculo de faturas ao mudar os dias do cartão', () => {
     expect(await rebuildStatements(call, 'card-1')).toEqual({
       tone: 'success',
       message:
-        'Faturas recalculadas: 1 lançamento mudou de fatura. 2 lançamentos ficaram na fatura já paga.',
+        'Faturas recalculadas: 1 lançamento mudou de fatura. 2 lançamentos ficaram onde estavam.',
     })
     expect(urls(call)).toEqual(['POST /api/cards/card-1/statements/rebuild'])
     expect(await rebuildStatements(vi.fn().mockResolvedValue(fail), 'card-1')).toEqual({

@@ -5,7 +5,7 @@ owner: dominio-financeiro
 depends_on: [FC2-EX-09]
 wave: extra
 related_adrs: [ADR-016, ADR-019]
-estado: concluida
+estado: pendente-qa
 ---
 
 ## Contexto
@@ -54,3 +54,14 @@ ficava abaixo do real.
   aberta) e 500 depois de pagar 200 e comprar 500.
 - Validação: `typecheck`, `vitest` (cards, imports, budget, reports, accounts, ledger, tools,
   capture, rules), `lint`, `guard:data`. Sem `next build` e sem banco real.
+
+## Vetos do QA e correções (2026-12-25)
+
+- Veto 1: estorno importado em ciclo fechado sem cobrança (ou data futura) ficava em fatura
+  própria e o usado divergia do em aberto. Correção: vai para a fatura aberta (seção acima).
+- Veto 2: "Recalcular faturas" não era idempotente quando compra e estorno mudavam de ciclo: o
+  estorno (avaliado antes, por data decrescente) ficava para trás. Correção: estornos por último,
+  decidindo pelo estado já recalculado; estorno em ciclo que ficou sem cobrança vai para a aberta.
+- Também: mensagem de `skipped` sem afirmar "fatura já paga", aviso sobre `issues` em
+  `importar_lancamentos` e limitações em `docs/domain/cartoes.md`.
+- Estado: pendente de QA.

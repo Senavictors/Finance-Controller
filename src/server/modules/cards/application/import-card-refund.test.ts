@@ -212,6 +212,70 @@ describe('estorno importado entra na fatura (FC2-EX-16)', () => {
     expect(t.env.statementsOf('chk')).toEqual([])
   })
 
+  describe('recálculo com mudança de fechamento, em uma passada', () => {
+    const rebuild = (t: ReturnType<typeof setup>) =>
+      t.env.svc.rebuildCardStatements(t.env.ctx, { accountId: 'card' })
+    const close = (t: ReturnType<typeof setup>, closingDay: number) =>
+      Object.assign(t.env.cardsRepo.accounts.get('card')!, { closingDay })
+    const openTotal = async (t: ReturnType<typeof setup>) =>
+      (await t.env.svc.listStatements(t.env.ctx, 'card')).reduce((sum, row) => sum + row.open, 0)
+
+    it.each([
+      [3, '2026-09-08'],
+      [25, '2026-09-08'],
+      [28, '2026-09-08'],
+    ])('10 -> %i, estorno em %s: acompanha a compra', async (closingDay, refundDate) => {
+      const t = setup()
+      await t.run(
+        t.entry('compra', 'expense', 30_000, '2026-09-05'),
+        t.entry('estorno', 'refund', 10_000, refundDate),
+      )
+      await t.sync()
+      expect(t.keyOf('estorno')).toBe('2026-09')
+      close(t, closingDay)
+
+      await rebuild(t)
+      expect(t.keyOf('estorno')).toBe(t.keyOf('compra'))
+      expect(await openTotal(t)).toBe(20_000)
+      expect(await t.used()).toBe(20_000)
+
+      const after = [t.env.txnsOf('card'), t.env.statementsOf('card')]
+      expect(await rebuild(t)).toMatchObject({ moved: 0, statementsRemoved: 0 })
+      expect([t.env.txnsOf('card'), t.env.statementsOf('card')]).toEqual(after)
+
+      await t.pay(t.keyOf('compra')!, 20_000)
+      await t.run(t.entry('nova', 'expense', 5_000, '2026-10-05'))
+      await t.sync()
+      expect(await t.used()).toBe(5_000)
+      expect(await openTotal(t)).toBe(5_000)
+      t.env.expectConsistent()
+    })
+    it('ciclo da data do estorno fica sem cobrança: vai para a aberta atual e abate lá', async () => {
+      const t = setup()
+      await t.run(
+        t.entry('compra', 'expense', 30_000, '2026-09-05'),
+        t.entry('estorno', 'refund', 10_000, '2026-09-02'),
+      )
+      await t.sync()
+      close(t, 3)
+
+      await rebuild(t)
+      expect(t.keyOf('compra')).toBe('2026-10')
+      expect(t.keyOf('estorno')).toBe('2026-11')
+      expect(await t.used()).toBe(20_000)
+      const after = [t.env.txnsOf('card'), t.env.statementsOf('card')]
+      expect(await rebuild(t)).toMatchObject({ moved: 0, skipped: 1 })
+      expect([t.env.txnsOf('card'), t.env.statementsOf('card')]).toEqual(after)
+
+      await t.pay('2026-10', 30_000)
+      await t.run(t.entry('nova', 'expense', 15_000, '2026-10-05'))
+      await t.sync()
+      expect(await t.used()).toBe(5_000)
+      expect(await openTotal(t)).toBe(5_000)
+      t.env.expectConsistent()
+    })
+  })
+
   it('Flex: compra 50 e estorno 50 na fatura dão gasto 0', async () => {
     const t = setup()
     await t.run(

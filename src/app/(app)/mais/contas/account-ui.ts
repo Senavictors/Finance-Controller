@@ -189,8 +189,12 @@ export function rebuildMessage(moved: number, skipped = 0): string {
   const what =
     moved === 1 ? '1 lançamento mudou de fatura' : `${moved} lançamentos mudaram de fatura`
   const kept =
-    skipped === 1 ? '1 lançamento ficou' : skipped > 1 ? `${skipped} lançamentos ficaram` : null
-  return `Faturas recalculadas: ${what}.${kept ? ` ${kept} na fatura já paga.` : ''}`
+    skipped === 1
+      ? '1 lançamento ficou onde estava'
+      : skipped > 1
+        ? `${skipped} lançamentos ficaram onde estavam`
+        : null
+  return `Faturas recalculadas: ${what}.${kept ? ` ${kept}.` : ''}`
 }
 
 /** Resposta da rota de recálculo vira toast; `saved` quando a conta acabou de ser editada. */

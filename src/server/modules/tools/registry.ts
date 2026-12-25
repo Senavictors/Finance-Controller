@@ -314,6 +314,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
       'Grava ganhos e gastos lidos de extratos e faturas. Idempotente: o mesmo source + externalId nunca entra duas vezes, então reenviar um lote é seguro.',
       'Regras: NÃO envie transferências entre contas próprias, pagamento de fatura de cartão nem reembolsos de terceiros (contariam em dobro). Compras no cartão entram pela data da compra, na conta do cartão. Estorno entra como refund na categoria do gasto original.',
       'Fluxo: chame listar_contas_e_categorias, monte o lote, rode com dryRun true, confira o retorno e então rode sem dryRun.',
+      'O campo issues do retorno também pode trazer avisos que não são erro (ex.: CARD_NOT_CONFIGURED, com index -1).',
     ].join(' '),
     write: true,
     schema: importSchema,

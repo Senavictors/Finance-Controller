@@ -33,7 +33,7 @@ export interface RebuildCardStatementsInput {
 export interface RebuildCardStatementsResult {
   /** Lançamentos que mudaram de fatura (inclui os que ainda não tinham uma). */
   moved: number
-  /** Lançamentos que iriam para uma fatura com pagamento e por isso ficaram onde estavam. */
+  /** Lançamentos mantidos onde estavam: destino já pago ou estorno que não volta ao ciclo dele. */
   skipped: number
   /** Faturas que sobraram e tiveram datas ou totais/status regravados (inclui as criadas). */
   statementsUpdated: number
@@ -87,12 +87,13 @@ export async function rebuildCardStatements(
     const initialIds = new Set(initial.map((row) => row.id))
     const initialKeys = new Set(initial.map((row) => row.statementKey))
     const preview = await listAllTransactions(uow, { accountId: card.id })
-    const created = await ensure(
-      preview
-        .filter(isReassignable)
-        .map((txn) => cycleFor(card, txn.date).statementKey)
-        .filter((key) => !initialKeys.has(key)),
-    )
+    // O estorno desviado pode precisar da fatura aberta atual: ela já entra no lock.
+    const currentKey = cycleFor(card, today).statementKey
+    const wanted = preview
+      .filter(isReassignable)
+      .map((txn) => cycleFor(card, txn.date).statementKey)
+    if (preview.some(isImportedRefund)) wanted.push(currentKey)
+    const created = await ensure(wanted.filter((key) => !initialKeys.has(key)))
     const locked = await lockExistingStatements(deps, uow, ctx, [
       ...initialIds,
       ...[...created.values()].map((row) => row.id),
@@ -112,23 +113,42 @@ export async function rebuildCardStatements(
 
     let moved = 0
     let skipped = 0
-    for (const txn of txns) {
+    const closed = (key: string) => cycleForKey(card, key).closingDate < today
+    const charged = (key: string, statementId: string | undefined) =>
+      hasCharges(card, [...view.values()], key, statementId)
+
+    /**
+     * Fatura de destino do estorno importado. Não volta para fatura paga, ciclo fechado sem
+     * cobrança nem data futura: fica onde está se ali ainda vale (null), senão vai para a aberta.
+     */
+    const refundKey = (txn: LedgerTxn): string | null => {
+      const own = cycleFor(card, txn.date).statementKey
+      const target = byKey.get(own)
+      const blocked =
+        txn.date > today ||
+        (target && frozen.has(target.id)) ||
+        (closed(own) && !charged(own, target?.id))
+      if (!blocked) return own
+      const held = txn.statementId ? locked.get(txn.statementId) : undefined
+      if (held && (!closed(held.statementKey) || charged(held.statementKey, held.id))) return null
+      return currentKey
+    }
+
+    // Estornos por último: o destino deles depende de onde as cobranças ficaram.
+    const ordered = [
+      ...txns.filter((txn) => !isImportedRefund(txn)),
+      ...txns.filter(isImportedRefund),
+    ]
+    for (const txn of ordered) {
       if (!isReassignable(txn)) continue
       if (txn.statementId && frozen.has(txn.statementId)) continue
-      const key = cycleFor(card, txn.date).statementKey
-      let target = byKey.get(key)
-      if (target && target.id === txn.statementId) continue
-      // Estorno importado desviado não volta para ciclo fechado sem cobrança nem para o futuro.
-      if (
-        txn.kind === 'ADJUSTMENT' &&
-        txn.tags.includes(REFUND_TAG) &&
-        (txn.date > today ||
-          (cycleForKey(card, key).closingDate < today &&
-            !hasCharges(card, [...view.values()], key, target?.id)))
-      ) {
+      const key = isImportedRefund(txn) ? refundKey(txn) : cycleFor(card, txn.date).statementKey
+      if (key === null) {
         skipped += 1
         continue
       }
+      let target = byKey.get(key)
+      if (target && target.id === txn.statementId) continue
       if (!target) {
         // só com escrita concorrente entre a prévia e o lock
         const extra = (await ensure([key])).get(key)!
@@ -180,6 +200,10 @@ export async function rebuildCardStatements(
     }
   }
   return deps.ledger.runInTransaction(ctx, work, { timeoutMs: REBUILD_TIMEOUT_MS })
+}
+
+function isImportedRefund(txn: LedgerTxn): boolean {
+  return txn.kind === 'ADJUSTMENT' && txn.tags.includes(REFUND_TAG)
 }
 
 /** Lançamento que o recálculo pode colocar em outra fatura. */
