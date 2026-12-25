@@ -13,8 +13,8 @@ import { makeCardsEnv, day, USER, type CardsEnv } from './test-helpers'
  * mesma ligação de `imports/infra/default-deps.ts`. Cartão: fecha dia 10, vence dia 17; hoje é
  * 2026-10-05, então a fatura aberta é a `2026-10`.
  */
-function setup() {
-  const env = makeCardsEnv()
+function setup(today = '2026-10-05') {
+  const env = makeCardsEnv({ today })
   const batches = new Map<string, { id: string; createdAt: Date; status: 'PROCESSED' | 'UNDONE' }>()
   const rows = () => [...env.ledgerRepo.txns.values()]
   const deps: ImportDeps = {
@@ -95,7 +95,7 @@ function setup() {
       statementId: env.statementByKey('card', key).id,
       sourceAccountId: 'chk',
       amount,
-      date: day('2026-10-05'),
+      date: day(today),
     })
   }
   return { env, deps, undoDeps, entry, run, sync, used, find, keyOf, openOf, pay }
@@ -174,14 +174,15 @@ describe('estorno importado entra na fatura (FC2-EX-16)', () => {
     t.env.expectConsistent()
   })
 
-  it('com a fatura atual também paga, vai para a seguinte', async () => {
+  it('com a fatura atual também paga, entra nela mesmo assim', async () => {
     const t = setup()
     await t.run(t.entry('antiga', 'expense', 20_000, '2026-09-01'))
     await t.pay('2026-09', 20_000)
     await t.run(t.entry('atual', 'expense', 30_000, '2026-10-01'))
     await t.pay('2026-10', 30_000)
     await t.run(t.entry('estorno', 'refund', 5_000, '2026-09-02'))
-    expect(t.keyOf('estorno')).toBe('2026-11')
+    expect(t.keyOf('estorno')).toBe('2026-10')
+    expect(await t.used()).toBe(0)
   })
 
   it('reimportar não muda nada; desfazer devolve em aberto e usado', async () => {
@@ -511,5 +512,102 @@ describe('invariante do limite usado (FC2-EX-16)', () => {
     await t.pay('2026-10', 10_000)
     expect(await expectInvariant(env)).toEqual([42_000, 9_000])
     env.expectConsistent()
+  })
+})
+
+/** Cartão fecha dia 28, hoje 24/12: o ciclo corrente é a `2027-01` (29/11 a 28/12). */
+describe('estorno desviado entra sempre no ciclo corrente (FC2-EX-16)', () => {
+  /** Usado e soma do em aberto, que têm de ser iguais. */
+  async function usedAndOpen(t: ReturnType<typeof setup>) {
+    await t.sync()
+    const list = await t.env.svc.listStatements(t.env.ctx, 'card')
+    return [await t.used(), list.reduce((sum, row) => sum + row.open, 0)]
+  }
+  const current = async (t: ReturnType<typeof setup>) =>
+    (await t.env.svc.listStatements(t.env.ctx, 'card')).find(
+      (row) => row.statementKey === '2027-01',
+    )
+
+  async function start(earlyPayment: boolean) {
+    const t = setup('2026-12-24')
+    Object.assign(t.env.cardsRepo.accounts.get('card')!, { closingDay: 28 })
+    await t.run(t.entry('antiga', 'expense', 20_000, '2026-10-15'))
+    await t.pay('2026-11', 20_000)
+    expect(await usedAndOpen(t)).toEqual([0, 0])
+    await t.run(
+      t.entry('compra', 'expense', 80_000, '2026-12-01'),
+      t.entry('estorno', 'refund', 10_000, '2026-12-02'),
+    )
+    expect(await usedAndOpen(t)).toEqual([70_000, 70_000])
+    if (earlyPayment) {
+      await t.pay('2027-01', 70_000)
+      expect(await usedAndOpen(t)).toEqual([0, 0])
+    }
+    await t.run(t.entry('pago', 'refund', 5_000, '2026-10-15'))
+    expect(t.keyOf('pago')).toBe('2027-01')
+    return t
+  }
+
+  it('com pagamento antecipado: a sobra é crédito da própria fatura e abate a compra nova', async () => {
+    const t = await start(true)
+    expect(await current(t)).toMatchObject({
+      total: 65_000,
+      paid: 70_000,
+      open: 0,
+      creditBalance: 5_000,
+    })
+    expect(await usedAndOpen(t)).toEqual([0, 0])
+    await t.run(t.entry('nova', 'expense', 30_000, '2026-12-20'))
+    expect(await usedAndOpen(t)).toEqual([25_000, 25_000])
+    expect(await current(t)).toMatchObject({ total: 95_000, paid: 70_000, open: 25_000 })
+    t.env.expectConsistent()
+  })
+
+  it('sem pagamento antecipado: em aberto e usado iguais a cada passo', async () => {
+    const t = await start(false)
+    expect(await usedAndOpen(t)).toEqual([65_000, 65_000])
+    await t.run(t.entry('nova', 'expense', 30_000, '2026-12-20'))
+    expect(await usedAndOpen(t)).toEqual([95_000, 95_000])
+    t.env.expectConsistent()
+  })
+
+  it('data futura entra no ciclo corrente, mesmo pago', async () => {
+    const t = await start(true)
+    await t.run(t.entry('futuro', 'refund', 1_000, '2027-03-02'))
+    expect(t.keyOf('futuro')).toBe('2027-01')
+    expect(await usedAndOpen(t)).toEqual([0, 0])
+  })
+
+  it('o recálculo, em uma ou duas passadas, não leva o estorno a fatura futura', async () => {
+    const t = await start(true)
+    await t.run(t.entry('nova', 'expense', 30_000, '2026-12-20'))
+    await t.sync()
+    for (let round = 0; round < 2; round += 1) {
+      await t.env.svc.rebuildCardStatements(t.env.ctx, { accountId: 'card' })
+      expect(t.keyOf('pago')).toBe('2027-01')
+      expect(await usedAndOpen(t)).toEqual([25_000, 25_000])
+    }
+    t.env.expectConsistent()
+  })
+
+  it('o recálculo traz para a corrente paga um estorno parado em fatura futura vazia', async () => {
+    const t = await start(true)
+    await t.run(t.entry('adiante', 'expense', 1_000, '2027-01-02'))
+    await t.sync()
+    const next = t.env.statementByKey('card', '2027-02')
+    await t.env.ledger.runInTransaction(t.env.ctx, (uow) =>
+      uow.setTransactionLinks(
+        t.find('pago').id,
+        { statementId: next.id, statementKey: next.statementKey },
+        { actor: 'SYSTEM' },
+      ),
+    )
+    await t.env.ledger.deleteTransaction(t.env.ctx, t.find('adiante').id)
+    for (let round = 0; round < 2; round += 1) {
+      await t.env.svc.rebuildCardStatements(t.env.ctx, { accountId: 'card' })
+      expect(t.keyOf('pago')).toBe('2027-01')
+      expect(await usedAndOpen(t)).toEqual([0, 0])
+    }
+    t.env.expectConsistent()
   })
 })

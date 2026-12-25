@@ -22,6 +22,20 @@ export function refundableAmount(
 }
 
 /**
+ * Fatura do estorno importado (FC2-EX-16), usada pela importação e pelo recálculo: a do ciclo da
+ * data dele ou, se a data for futura ou essa fatura não puder recebê-lo (paga, ou ciclo fechado
+ * sem cobrança), a do ciclo corrente, mesmo paga ou sem saldo em aberto. Nunca um ciclo futuro.
+ */
+export function refundStatementKey(input: {
+  ownKey: string
+  currentKey: string
+  futureDate: boolean
+  ownUnavailable: boolean
+}): string {
+  return input.futureDate || input.ownUnavailable ? input.currentKey : input.ownKey
+}
+
+/**
  * Valida um estorno e devolve o valor restante estornável **depois** dele.
  * - original precisa ser uma saída do cartão (EXPENSE, FEE ou INTEREST);
  * - `amount` inteiro > 0 e `<= refundableAmount` (`REFUND_EXCEEDS_ORIGINAL`).

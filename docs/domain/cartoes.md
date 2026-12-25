@@ -67,9 +67,9 @@ O saldo inicial é só a dívida que **não** será lançada nem importada depoi
 Todo estorno importado num cartão com ciclo configurado (tool de importação ou arquivo) é gravado por `createImportedRefund`, na mesma transação do ledger, já com a fatura:
 
 - a do ciclo da data do estorno;
-- a fatura aberta atual (ou a primeira não paga a partir dela) se a do ciclo estiver paga (`paid > 0` e em aberto 0), se o ciclo já fechou **sem nenhuma cobrança** (contando compra, tarifa ou juros do ciclo ainda sem fatura) ou se a data do estorno for futura. Nenhuma fatura vazia é criada em ciclo fechado.
+- a fatura do **ciclo corrente** pela data de hoje (a que ainda não fechou), mesmo que já tenha pagamento ou esteja com em aberto 0, se a do ciclo estiver paga (`paid > 0` e em aberto 0), se o ciclo já fechou **sem nenhuma cobrança** (contando compra, tarifa ou juros do ciclo ainda sem fatura) ou se a data do estorno for futura. O desvio nunca vai para um ciclo futuro, e nenhuma fatura vazia é criada em ciclo fechado. A decisão é uma função de domínio (`refundStatementKey`), usada pela importação e pelo recálculo.
 
-A importação grava os estornos depois dos demais lançamentos do lote, para as cobranças do próprio lote contarem. Entre lotes a ordem importa: estorno importado antes das compras de um ciclo já fechado fica na fatura aberta. O `rebuildCardStatements` trata os estornos por último, com as cobranças já reposicionadas, e uma passada basta. Ele não devolve um estorno a fatura paga, a ciclo fechado sem cobrança nem a ciclo de data futura: o estorno fica onde está (conta em `skipped`) se essa fatura está aberta ou tem cobrança; senão vai para a fatura aberta atual (se ela tiver pagamento, fica onde está).
+A importação grava os estornos depois dos demais lançamentos do lote, para as cobranças do próprio lote contarem. Entre lotes a ordem importa: estorno importado antes das compras de um ciclo já fechado fica na fatura aberta. O `rebuildCardStatements` trata os estornos por último, com as cobranças já reposicionadas, e uma passada basta. Ele não devolve um estorno a fatura paga, a ciclo fechado sem cobrança nem a ciclo de data futura: o estorno fica onde está (conta em `skipped`) se essa fatura não é futura e está aberta ou tem cobrança; senão vai para a fatura do ciclo corrente, mesmo com pagamento (única exceção à fatura congelada).
 
 ### Quando o usado difere do em aberto
 
@@ -77,7 +77,9 @@ Sem crédito a favor, `usado = soma do em aberto de todas as faturas` (limitado 
 
 Caso conhecido: estorno maior que o saldo em aberto de uma fatura parcialmente paga (`net >= 0`). O usado continua igual ao em aberto, mas a sobra vira `creditBalance` e não abate as outras faturas.
 
-Valor, data, categoria e status não mudam. O `syncCardStatuses` só vincula lançamento sem fatura, então não move o estorno. O recálculo trata a fatura com pagamento como congelada: o estorno desviado de uma fatura paga fica onde está (contado em `skipped`). Não há `userLocked.statement`, para o desfazer da importação continuar apagando o lançamento; desfeita a importação, o em aberto e o usado (lidos ao vivo) voltam na hora e o cache da fatura na próxima sincronização.
+Fatura corrente já paga que recebe um estorno fica com `paid > net`: em aberto 0 e a sobra em `creditBalance`. Compra nova do mesmo ciclo consome essa sobra (o em aberto é `max(0, total − pago)`, com o estorno dentro do total). Se a fatura fechar sem compras novas, nada é lançado nem transferido: ela aparece como paga, a sobra continua como `creditBalance` nela e não abate as outras nem o limite usado (só abateria se os estornos superassem as cobranças, `net < 0`).
+
+Valor, data, categoria e status não mudam. O `syncCardStatuses` só vincula lançamento sem fatura, então não move o estorno. O recálculo trata a fatura com pagamento como congelada: o estorno já vinculado a ela não sai. Não há `userLocked.statement`, para o desfazer da importação continuar apagando o lançamento; desfeita a importação, o em aberto e o usado (lidos ao vivo) voltam na hora e o cache da fatura na próxima sincronização.
 
 Estornos gravados sem fatura antes desta regra não são vinculados. Cartão sem fechamento ou vencimento recebe o estorno sem fatura, ele não abate o usado e a importação devolve o aviso `CARD_NOT_CONFIGURED` (em `issues` e, no arquivo, em `warnings`; não conta como erro). No Flex e nos relatórios o estorno importado abate o gasto, com ou sem fatura.
 

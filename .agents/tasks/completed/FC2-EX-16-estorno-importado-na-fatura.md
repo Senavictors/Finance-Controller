@@ -65,3 +65,13 @@ ficava abaixo do real.
 - Também: mensagem de `skipped` sem afirmar "fatura já paga", aviso sobre `issues` em
   `importar_lancamentos` e limitações em `docs/domain/cartoes.md`.
 - Estado: pendente de QA.
+
+## Ajuste (2026-12-25): desvio sempre para o ciclo corrente
+
+- Defeito (banco de teste): com a fatura corrente paga antes do fechamento, o estorno de ciclo pago
+  ia para a fatura seguinte, vazia, e o usado ficava abaixo da soma do em aberto.
+- Regra: o desvio vai sempre para o ciclo corrente, por `refundStatementKey` (importação e
+  recálculo). No recálculo, só esse estorno pode entrar numa fatura com pagamento.
+- Testes: roteiro com e sem pagamento antecipado, data futura e recálculo em duas passadas; o caso
+  "fatura atual também paga" passou a esperar o ciclo corrente.
+- Validação: `typecheck`, `vitest` (cards, imports, accounts, tools), `lint` e `guard:data`.

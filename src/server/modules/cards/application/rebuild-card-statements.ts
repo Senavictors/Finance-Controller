@@ -2,6 +2,7 @@ import type { LedgerTxn, LedgerUnitOfWork } from '@/server/modules/ledger'
 import { addDays, monthIndexOfKey, utcNoon } from '../domain/calendar'
 import { CardsError } from '../domain/errors'
 import { firstFreePeriodStart } from '../domain/period-start'
+import { refundStatementKey } from '../domain/refund'
 import { computeStatementTotals } from '../domain/statement-totals'
 import { REFUND_TAG } from '@/server/modules/imports/domain/entries'
 import type { CardsContext, CardsDeps, StatementCycleUpdate, StatementRow } from './ports'
@@ -118,20 +119,27 @@ export async function rebuildCardStatements(
       hasCharges(card, [...view.values()], key, statementId)
 
     /**
-     * Fatura de destino do estorno importado. Não volta para fatura paga, ciclo fechado sem
-     * cobrança nem data futura: fica onde está se ali ainda vale (null), senão vai para a aberta.
+     * Fatura de destino do estorno importado (`refundStatementKey`). Desviado, fica onde está
+     * (null) se essa fatura não é futura e está aberta ou tem cobrança; senão vai para a corrente.
      */
     const refundKey = (txn: LedgerTxn): string | null => {
-      const own = cycleFor(card, txn.date).statementKey
-      const target = byKey.get(own)
-      const blocked =
-        txn.date > today ||
-        (target && frozen.has(target.id)) ||
-        (closed(own) && !charged(own, target?.id))
-      if (!blocked) return own
+      const ownKey = cycleFor(card, txn.date).statementKey
+      const target = byKey.get(ownKey)
+      const key = refundStatementKey({
+        ownKey,
+        currentKey,
+        futureDate: txn.date > today,
+        ownUnavailable:
+          (target !== undefined && frozen.has(target.id)) ||
+          (closed(ownKey) && !charged(ownKey, target?.id)),
+      })
+      if (key === ownKey) return key
       const held = txn.statementId ? locked.get(txn.statementId) : undefined
-      if (held && (!closed(held.statementKey) || charged(held.statementKey, held.id))) return null
-      return currentKey
+      const keeps =
+        held !== undefined &&
+        held.statementKey <= currentKey &&
+        (!closed(held.statementKey) || charged(held.statementKey, held.id))
+      return keeps ? null : key
     }
 
     // Estornos por último: o destino deles depende de onde as cobranças ficaram.
@@ -156,7 +164,8 @@ export async function rebuildCardStatements(
         locked.set(target.id, target)
         byKey.set(key, target)
       }
-      if (frozen.has(target.id)) {
+      // O estorno importado entra na fatura corrente mesmo com pagamento, como na importação.
+      if (frozen.has(target.id) && !(isImportedRefund(txn) && key === currentKey)) {
         skipped += 1
         continue
       }
