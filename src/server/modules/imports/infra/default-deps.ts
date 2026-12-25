@@ -1,5 +1,6 @@
 import { prisma } from '@/server/db'
 import { getAccountsService } from '@/server/modules/accounts/service'
+import { getCardsService } from '@/server/modules/cards/service'
 import { createCategory, createPrismaCategoryRepository } from '@/server/modules/categories'
 import { getLedgerService } from '@/server/modules/ledger/service'
 import { getRulesService } from '@/server/modules/rules/service'
@@ -48,6 +49,7 @@ export function getImportDeps(): ImportDeps {
   const categories = createPrismaCategoryRepository(prisma)
   deps = {
     ledger: getLedgerService(),
+    createRefund: (userId, input) => getCardsService().createImportedRefund({ userId }, input),
     matchPlanned: (userId, id) => matchIncomingTransaction(userId, id, getRecurringDeps()),
     rules: getRulesService(),
     batches: createPrismaImportBatchRepository(prisma),

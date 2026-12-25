@@ -2,6 +2,7 @@ import { isLedgerError } from '@/server/modules/ledger'
 
 import {
   MAX_ENTRIES_PER_BATCH,
+  REFUND_TAG,
   batchFingerprint,
   isValidSource,
   nameKey,
@@ -354,28 +355,30 @@ export async function importEntries(
     const categoryId = category?.id ?? ruleCategoryId
     const reviewed = categoryId !== null || rule?.patch.markReviewed === true
     try {
-      const saved = await deps.ledger.createTransaction(
-        { userId: ctx.userId },
-        {
-          accountId: account.id,
-          kind: entry.ledgerKind,
-          amount: entry.ledgerAmount,
-          date: entry.date,
-          description: entry.description,
-          rawDescription: entry.description,
-          categoryId,
-          categorySource: category ? 'IMPORT' : ruleCategoryId ? 'RULE' : null,
-          merchantId: rule?.merchantId ?? null,
-          excludeFromBudget: rule?.patch.excludeFromBudget,
-          status: entry.status,
-          source: 'IMPORT',
-          review: reviewed ? 'REVIEWED' : 'NEEDS_REVIEW',
-          tags: [...entry.tags, ...(rule?.patch.tags ?? [])],
-          notes: entry.notes,
-          importBatchId: batch.id,
-          importHash: entry.importHash,
-        },
-      )
+      const isRefund = entry.ledgerKind === 'ADJUSTMENT' && entry.tags.includes(REFUND_TAG)
+      const create = (data: Parameters<ImportDeps['ledger']['createTransaction']>[1]) =>
+        isRefund && deps.createRefund
+          ? deps.createRefund(ctx.userId, data)
+          : deps.ledger.createTransaction({ userId: ctx.userId }, data)
+      const saved = await create({
+        accountId: account.id,
+        kind: entry.ledgerKind,
+        amount: entry.ledgerAmount,
+        date: entry.date,
+        description: entry.description,
+        rawDescription: entry.description,
+        categoryId,
+        categorySource: category ? 'IMPORT' : ruleCategoryId ? 'RULE' : null,
+        merchantId: rule?.merchantId ?? null,
+        excludeFromBudget: rule?.patch.excludeFromBudget,
+        status: entry.status,
+        source: 'IMPORT',
+        review: reviewed ? 'REVIEWED' : 'NEEDS_REVIEW',
+        tags: [...entry.tags, ...(rule?.patch.tags ?? [])],
+        notes: entry.notes,
+        importBatchId: batch.id,
+        importHash: entry.importHash,
+      })
       result.imported += 1
       if (entry.status !== 'PLANNED' && saved?.transaction) createdIds.push(saved.transaction.id)
       if (categoryId === null) result.uncategorized += 1

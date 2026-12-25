@@ -1,11 +1,10 @@
 /**
  * Limite usado do cartão (FC2-EX-08, FC2-EX-09): a dívida em aberto, e não o saldo da conta.
  * Calculado só a partir dos lançamentos do cartão: faturas não pagas (incluindo as parcelas
- * futuras) e compras ainda sem fatura. Ficam fora o acerto de saldo (`ADJUSTMENT` sem fatura e
- * sem a tag de estorno ou de dívida inicial, nos dois sinais) e a assinatura prevista de data
- * futura.
+ * futuras) e compras ainda sem fatura. Ficam fora o `ADJUSTMENT` sem fatura (acerto de saldo e
+ * estorno antigo, nos dois sinais; a exceção é a dívida inicial marcada) e a assinatura prevista
+ * de data futura. O estorno abate só pela fatura em que entrou (FC2-EX-16).
  */
-import { REFUND_TAG } from '@/server/modules/imports/domain/entries'
 import { OPENING_DEBT_TAG, type AccountPosition } from '@/server/modules/ledger'
 import { isCardPaymentCredit } from '@/server/modules/reports/domain/shared'
 import { isUpcomingRecurrence, type SplitTxn } from './statement-split'
@@ -24,15 +23,15 @@ export interface CardUsageTxn extends SplitTxn {
 }
 
 /**
- * Sem fatura: pagamento (mesmo gravado como crédito), transferência e acerto de saldo não são
- * dívida nem crédito.
+ * Sem fatura: pagamento (mesmo gravado como crédito), transferência, acerto de saldo e estorno
+ * não são dívida nem crédito.
  */
 function countsUnbilled(txn: CardUsageTxn): boolean {
   if (txn.kind === 'CARD_PAYMENT' || txn.kind === 'TRANSFER') return false
   // Todo lançamento daqui é da conta do cartão.
   if (isCardPaymentCredit({ ...txn, account: { type: 'CREDIT_CARD' } })) return false
   if (txn.kind !== 'ADJUSTMENT') return true
-  return txn.tags.includes(REFUND_TAG) || txn.tags.includes(OPENING_DEBT_TAG)
+  return txn.tags.includes(OPENING_DEBT_TAG)
 }
 
 export function cardUsage(input: {

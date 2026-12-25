@@ -153,6 +153,14 @@ export interface PdfReaderPort {
 
 export interface ImportDeps {
   ledger: Pick<LedgerService, 'createTransaction'>
+  /**
+   * Grava estorno já vinculado à fatura do cartão (FC2-EX-16); em outras contas é um
+   * lançamento comum. Ausente, o estorno entra pelo ledger, sem fatura.
+   */
+  createRefund?: (
+    userId: string,
+    input: Parameters<LedgerService['createTransaction']>[1],
+  ) => ReturnType<LedgerService['createTransaction']>
   accounts: ImportAccountsPort
   categories: ImportCategoriesPort
   batches: ImportBatchRepository

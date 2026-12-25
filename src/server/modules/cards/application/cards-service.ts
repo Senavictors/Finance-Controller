@@ -1,8 +1,9 @@
-import type { LedgerUnitOfWork } from '@/server/modules/ledger'
+import type { CreateTransactionInput, LedgerUnitOfWork } from '@/server/modules/ledger'
 import { advanceInstallments, type AdvanceInstallmentsInput } from './advance-installments'
 import { getCardOverview, type CardOverviewOptions } from './card-overview'
 import { createCardPurchase, type CreateCardPurchaseInput } from './create-card-purchase'
 import { deleteCardPurchase } from './delete-card-purchase'
+import { createImportedRefund } from './import-card-refund'
 import {
   moveTransactionToStatement,
   type MoveTransactionToStatementInput,
@@ -29,6 +30,8 @@ export function createCardsService(deps: CardsDeps) {
   return {
     recordOpeningDebt: (ctx: CardsContext, uow: LedgerUnitOfWork, input: RecordOpeningDebtInput) =>
       recordOpeningDebt(deps, ctx, uow, input),
+    createImportedRefund: (ctx: CardsContext, input: CreateTransactionInput) =>
+      createImportedRefund(deps, ctx, input),
     createCardPurchase: (ctx: CardsContext, input: CreateCardPurchaseInput) =>
       createCardPurchase(deps, ctx, input),
     payStatement: (ctx: CardsContext, input: PayStatementInput) => payStatement(deps, ctx, input),

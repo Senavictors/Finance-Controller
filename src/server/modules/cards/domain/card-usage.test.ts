@@ -59,8 +59,18 @@ describe('cardUsage', () => {
     expect(usageOf(openStatement, ...adjustments).used).toBe(30_000)
   })
 
-  it('estorno importado (tag) sem fatura abate', () => {
+  it('estorno antigo (tag) sem fatura não abate', () => {
     const refund = txn({ kind: 'ADJUSTMENT', amount: 8_000, tags: ['estorno'] })
+    expect(usageOf(openStatement, refund).used).toBe(30_000)
+  })
+
+  it('estorno na fatura abate uma vez só', () => {
+    const refund = txn({
+      kind: 'ADJUSTMENT',
+      amount: 8_000,
+      tags: ['estorno'],
+      statementId: 'sintetico-fatura',
+    })
     expect(usageOf(openStatement, refund).used).toBe(22_000)
   })
 
@@ -76,16 +86,6 @@ describe('cardUsage', () => {
       expect(usageOf(txn({ amount: -80_000 }), payment).used).toBe(80_000)
     },
   )
-
-  it('estorno importado legítimo sem fatura abate a compra', () => {
-    const refund = txn({
-      kind: 'ADJUSTMENT',
-      amount: 10_000,
-      tags: ['estorno'],
-      description: 'Estorno Loja Sintetica',
-    })
-    expect(usageOf(txn({ amount: -80_000 }), refund).used).toBe(70_000)
-  })
 
   it('parcela futura de compra já feita ocupa limite', () => {
     const installment = txn({

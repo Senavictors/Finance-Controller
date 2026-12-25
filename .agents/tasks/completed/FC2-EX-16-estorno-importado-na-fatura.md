@@ -1,0 +1,46 @@
+---
+id: FC2-EX-16
+titulo: Estorno importado de cartão entra na fatura e não abate o limite usado fora dela
+owner: dominio-financeiro
+depends_on: [FC2-EX-09]
+wave: extra
+related_adrs: [ADR-016, ADR-019]
+estado: concluida
+---
+
+## Contexto
+
+A importação gravava o estorno de cartão como `ADJUSTMENT` com a tag `estorno`, sem fatura, e
+`cardUsage` abatia esses estornos do limite usado para sempre, mesmo os de ciclos já pagos: o usado
+ficava abaixo do real.
+
+## Decisão do dono (2026-12-25)
+
+- Estorno importado novo entra na fatura do ciclo da data dele; se paga, na aberta atual.
+- Estornos antigos sem fatura não são vinculados nem alterados; só deixam de abater o usado.
+- O estorno abate uma vez só, pela fatura.
+
+## Critérios de aceitação
+
+- Compra, estorno no mesmo ciclo e pagamento da diferença zeram em aberto e usado.
+- Sem crédito a favor, `usado = em aberto das faturas` (parcelas futuras inclusas).
+- Reimportar não muda nada; desfazer a importação devolve os valores.
+- Flex continua abatendo o estorno, com ou sem fatura.
+
+## Registro
+
+- Novo use-case `createImportedRefund` (cards), chamado por `importEntries` pela porta
+  `createRefund`; fatura e lançamento na mesma transação do ledger. Sem migration nem backfill.
+- `cardUsage` deixou de contar `ADJUSTMENT` sem fatura com a tag `estorno`.
+- O sync não move o estorno (só vincula o que não tem fatura); o recálculo não mexe em fatura com
+  pagamento. Flex, relatórios e tools: sem mudança.
+- Testes: `import-card-refund.test.ts` (novo); `card-usage.test.ts`: o caso "estorno sem fatura
+  abate" foi invertido e o redundante saiu.
+
+## Validação
+
+- `npm run typecheck`, `npm run lint`, `npm run guard:data`: aprovados.
+- `npx vitest run` (cards, imports, budget, reports, accounts, ledger, tools, guards): aprovado.
+- Só um banco real valida: transação e travas do Prisma em `createImportedRefund`, a ligação em
+  `imports/infra/default-deps.ts` e os números dos dados já gravados.
+- Não executado: `next build`, testes de integração e conferência das telas.
