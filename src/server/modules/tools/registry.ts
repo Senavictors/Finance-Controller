@@ -15,6 +15,7 @@ import { CONFERENCIA_TOOLS, type ConferenciaDeps } from './domains/conferencia'
 import { IMPORTACAO_TOOLS, type ImportacaoDeps } from './domains/importacao'
 import { REVISAO_TOOLS, type RevisaoDeps } from './domains/revisao'
 import { RITUAL_TOOLS, type RitualDeps } from './domains/ritual'
+import { VISOES_TOOLS, type VisoesDeps } from './domains/visoes'
 import { CONTAS_TOOLS, type ContasDeps } from './domains/contas'
 import { DIVIDAS_RENDA_TOOLS, type DividasRendaDeps } from './domains/dividas-renda'
 import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './domains/planejamento'
@@ -187,6 +188,7 @@ export interface DomainDeps {
   importacao: ImportacaoDeps
   revisao: RevisaoDeps
   ritual: RitualDeps
+  visoes: VisoesDeps
 }
 
 export interface ToolDefinition {
@@ -458,6 +460,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   ...fromDomain('importacao', IMPORTACAO_TOOLS),
   ...fromDomain('revisao', REVISAO_TOOLS),
   ...fromDomain('ritual', RITUAL_TOOLS),
+  ...fromDomain('visoes', VISOES_TOOLS),
 ]
 
 export function listTools(opts: { writeEnabled: boolean }): ToolDefinition[] {
