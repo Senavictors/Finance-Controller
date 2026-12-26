@@ -81,6 +81,52 @@ describe('tools de dívidas, renda e captura', () => {
     expect(output).toMatchObject({ total: 123.45, saldoDevedor: 1000 })
   })
 
+  it('lista dívidas com conta, categoria, encargos e data de contratação', async () => {
+    const listDebts = vi.fn(async () => ({
+      debts: [
+        {
+          id: 'loan-1',
+          name: 'sintetico-emprestimo',
+          outstanding: 1000,
+          monthlyInterestCost: 20,
+          assumptions: [],
+        },
+      ],
+      totals: { totalOutstanding: 1000, totalMonthlyInterestCost: 20, overdueAmount: 0 },
+    }))
+    const listLoans = async () => [
+      {
+        id: 'loan-1',
+        accountId: 'acc-1',
+        categoryId: 'cat-1',
+        notes: 'sintetico-nota',
+        lateFeeRate: 0.02,
+        lateInterestMonthlyRate: 0.01,
+        contractedAt: new Date('2030-01-05T12:00:00Z'),
+        principalCents: 2000,
+        outstandingCents: 1000,
+      },
+    ]
+    const output = await run(
+      'listar_dividas',
+      fakeDeps({ listDebts: listDebts as never, listLoans: listLoans as never }),
+      {},
+    )
+    expect(listDebts).toHaveBeenCalledWith('sintetico-user', { includeIdle: false })
+    expect(output).toMatchObject({
+      dividas: [
+        {
+          conta: 'sintetico-conta',
+          categoria: 'sintetico-casa',
+          notas: 'sintetico-nota',
+          multaPorAtraso: 0.02,
+          jurosDeMoraMensal: 0.01,
+          contratadoEm: '2030-01-05',
+        },
+      ],
+    })
+  })
+
   it('traduz erro de domínio para ToolError', async () => {
     const deleteLoan = vi.fn(async () => {
       throw new DebtError('DEBT_LOAN_HAS_PAID_INSTALLMENTS', 'Encerre em vez de apagar.')

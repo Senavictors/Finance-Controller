@@ -192,7 +192,25 @@ const loanDto = (loan: LoanRecord) => ({
   parcelas: loan.installmentCount,
   valorDaParcela: money(loan.installmentAmountCents),
   primeiroVencimento: day(loan.firstDueDate),
+  contaId: loan.accountId,
+  categoriaId: loan.categoryId,
+  notas: loan.notes,
+  multaPorAtraso: loan.lateFeeRate,
+  jurosDeMoraMensal: loan.lateInterestMonthlyRate,
+  contratadoEm: day(loan.contractedAt),
 })
+
+/** Nomes da conta e da categoria do contrato (null se não houver ou estiver arquivada). */
+async function loanNames(deps: DividasRendaDeps, userId: string) {
+  const [accounts, categories] = await Promise.all([
+    deps.listAccounts(userId),
+    deps.listCategories(userId),
+  ])
+  return (loan: LoanRecord) => ({
+    conta: accounts.find((item) => item.id === loan.accountId)?.name ?? null,
+    categoria: categories.find((item) => item.id === loan.categoryId)?.name ?? null,
+  })
+}
 
 const ruleDto = (rule: IncomeRuleRecord) => ({
   id: rule.id,
@@ -235,7 +253,7 @@ const debtTools: DomainTool<DividasRendaDeps>[] = [
     name: 'listar_dividas',
     title: 'Dívidas e empréstimos',
     description:
-      'Dívidas em aberto com saldo devedor, custo mensal de juros, próxima parcela e totais, da mais cara para a mais barata. Com loan, devolve o cronograma de parcelas daquele contrato (inclusive encerrado). Valores em reais; taxas em fração (0.02 = 2% a.m.).',
+      'Dívidas em aberto com saldo devedor, custo mensal de juros, próxima parcela, conta, categoria, notas, multa, mora, data de contratação e totais, da mais cara para a mais barata. Com loan, devolve o cronograma de parcelas daquele contrato (inclusive encerrado). Valores em reais; taxas em fração (0.02 = 2% a.m.).',
     write: false,
     schema: z.object({
       loan: loanRef.optional(),
@@ -245,8 +263,9 @@ const debtTools: DomainTool<DividasRendaDeps>[] = [
       if (args.loan) {
         const found = await loanOf(deps, ctx.userId, args.loan)
         const detail = await deps.getDebtDetail(ctx.userId, found.id)
+        const namesOf = await loanNames(deps, ctx.userId)
         return {
-          divida: loanDto(detail.loan),
+          divida: { ...loanDto(detail.loan), ...namesOf(detail.loan) },
           parcelas: detail.installments.map((item) => ({
             numero: item.number,
             vencimento: toDay(item.dueDate),
@@ -261,6 +280,25 @@ const debtTools: DomainTool<DividasRendaDeps>[] = [
       const { debts, totals } = await deps.listDebts(ctx.userId, {
         includeIdle: args.includeIdle ?? false,
       })
+      const [loans, namesOf] = await Promise.all([
+        deps.listLoans(ctx.userId),
+        loanNames(deps, ctx.userId),
+      ])
+      const contractOf = (id: string) => {
+        const loan = loans.find((item) => item.id === id)
+        if (!loan) return {}
+        const { contaId, categoriaId, notas, multaPorAtraso, jurosDeMoraMensal, contratadoEm } =
+          loanDto(loan)
+        return {
+          contaId,
+          categoriaId,
+          ...namesOf(loan),
+          notas,
+          multaPorAtraso,
+          jurosDeMoraMensal,
+          contratadoEm,
+        }
+      }
       return {
         totais: {
           saldoDevedor: reais(totals.totalOutstanding),
@@ -268,6 +306,7 @@ const debtTools: DomainTool<DividasRendaDeps>[] = [
           emAtraso: reais(totals.overdueAmount),
         },
         dividas: debts.map((debt) => ({
+          ...contractOf(debt.id),
           id: debt.id,
           nome: debt.name,
           tipo: debt.kind,

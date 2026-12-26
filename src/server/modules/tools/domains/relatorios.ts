@@ -27,7 +27,7 @@ function assertOrder({ from, to }: z.infer<typeof schema>) {
 }
 
 /** Período imediatamente anterior: meses cheios se o pedido for de meses cheios, senão em dias. */
-function previousPeriod({ from, to }: { from: string; to: string }) {
+export function previousPeriod({ from, to }: { from: string; to: string }) {
   const utc = (day: string) => new Date(`${day}T12:00:00.000Z`)
   const iso = (date: Date) => date.toISOString().slice(0, 10)
   const DAY = 86_400_000
