@@ -140,7 +140,7 @@ describe('dívida inicial do cartão', () => {
     })
     const usage = await env.svc.getCardUsage(env.ctx, account.id, input.creditLimit)
 
-    expect(usage).toEqual({ used: 100_000, available: 0, excess: 10_000 })
+    expect(usage).toEqual({ used: 110_000, available: 0, excess: 10_000 })
     expect(result.position.usage).toMatchObject(usage)
     expect(result.position.warnings.map((w) => w.code)).toEqual(['CREDIT_LIMIT_EXCEEDED'])
     expect(result.limitWarning).toBe('LIMIT_EXCEEDED')

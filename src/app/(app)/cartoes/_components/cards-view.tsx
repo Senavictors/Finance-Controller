@@ -310,7 +310,11 @@ function LimitCard({ overview }: { overview: CardOverview }) {
           <Stat label="Usado" cents={summary.used} />
         </div>
         <div className="flex flex-col gap-2">
-          <ProgressBar value={percent / 100} tone={limitTone(percent)} label="Uso do limite" />
+          <ProgressBar
+            value={percent / 100}
+            tone={summary.excess > 0 ? 'out' : limitTone(percent)}
+            label="Uso do limite"
+          />
           <p className="fc-text-sub text-fc-text-2 flex flex-wrap items-center gap-x-1">
             <span>
               <Sensitive>{percent}%</Sensitive> de

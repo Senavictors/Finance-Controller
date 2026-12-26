@@ -116,9 +116,9 @@ describe('cardUsage', () => {
     expect(usageOf(openStatement, due).used).toBe(34_000)
   })
 
-  it('usado + disponível = limite, e informa o que passou', () => {
+  it('usado é a dívida real mesmo acima do limite; disponível zera e o excedente vem à parte', () => {
     expect(cardUsage({ limit: 10_000, today, transactions: [txn({ amount: -15_000 })] })).toEqual({
-      used: 10_000,
+      used: 15_000,
       available: 0,
       excess: 5_000,
     })

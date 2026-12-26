@@ -99,10 +99,10 @@ export function statementBadge(
   }
 }
 
-/** Percentual do limite usado, inteiro (pode passar de 100). */
+/** Percentual do limite usado, inteiro, limitado a 100 (o excedente aparece à parte). */
 export function limitPercent(used: number, limit: number): number {
   if (limit <= 0) return used > 0 ? 100 : 0
-  return Math.round((Math.max(0, used) / limit) * 100)
+  return Math.min(100, Math.round((Math.max(0, used) / limit) * 100))
 }
 
 export function limitTone(percent: number): ProgressTone {

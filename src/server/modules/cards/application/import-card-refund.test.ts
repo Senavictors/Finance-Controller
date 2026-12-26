@@ -412,7 +412,7 @@ describe('invariante do limite usado (FC2-EX-16)', () => {
       const tight = await env.svc.getCardUsage(env.ctx, card, TIGHT)
       expect({ card, used: tight.used, excess: tight.excess }).toEqual({
         card,
-        used: Math.min(open, TIGHT),
+        used: open,
         excess: Math.max(0, open - TIGHT),
       })
       used.push(open)

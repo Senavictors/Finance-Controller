@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/cards/ (task FC2-F1-03); decisões em ADR-008, ADR-019, ADR-004, ADR-002, ADR-025
-ultima-revisao: 2026-12-25
+ultima-revisao: 2026-12-26
 ---
 
 # Cartões: faturas, parcelas, pagamento, mover e estorno
@@ -46,7 +46,7 @@ Tudo em dia de calendário ao meio-dia UTC (ADR-002); nenhuma função do domín
 
 `syncCardStatuses` promove `PLANNED -> PENDING -> CLEARED` por data, é idempotente (segunda chamada sem mudanças), nunca rebaixa nem toca em `RECONCILED`, e recalcula os totais em lote (uma passada por cartão). O vínculo e a promoção rodam em lotes de 100 lançamentos (`SYNC_BATCH_SIZE`), cada um na sua transação, que trava as faturas do cartão antes de escrever; o recálculo dos totais vem no fim. Assim o sync não é atômico: uma falha no meio mantém o que já foi feito (o cache das faturas fica atrasado) e a próxima execução continua. Também vincula lançamentos sem fatura (`setTransactionLinks` com `actor: 'SYSTEM'`; `userLocked.statement` vence). `listStatements` o chama de forma preguiçosa; o cron diário é da F3-01.
 
-O "usado" do cartão (`cardUsage`, FC2-EX-08 e FC2-EX-09) é a dívida em aberto, calculada dos lançamentos do cartão: o que falta pagar em cada fatura (com as parcelas futuras de compras já feitas), menos faturas com crédito, mais lançamentos ainda sem fatura. Sem crédito a favor e com tudo já vinculado, `usado = soma do em aberto das faturas` (parcelas futuras inclusas). Regras:
+O "usado" do cartão (`cardUsage`, FC2-EX-08 e FC2-EX-09) é a dívida em aberto, calculada dos lançamentos do cartão: o que falta pagar em cada fatura (com as parcelas futuras de compras já feitas), menos faturas com crédito, mais lançamentos ainda sem fatura. Sem crédito a favor e com tudo já vinculado, `usado = soma do em aberto das faturas` (parcelas futuras inclusas). O usado é o valor real, sem teto: acima do limite, `disponível` fica 0 e o que passou vem também em `excess` (`acimaDoLimite` no conector). Ex. sintético: dívida 342,02 com limite 300 dá usado 342,02, disponível 0 e excedente 42,02. Nas telas a barra e o percentual param em 100%. Regras:
 
 - `ADJUSTMENT` sem fatura é acerto de saldo (saldo inicial antigo, importação, conferência) e não conta, positivo ou negativo. Única exceção: a dívida inicial marcada (tag `saldo-inicial`), que conta.
 - Estorno (tag `estorno`) sem fatura também não conta (FC2-EX-16): são os importados antes da regra, que continuam sem vínculo e sem alteração. O estorno abate só pela fatura, uma vez.
@@ -73,7 +73,7 @@ A importação grava os estornos depois dos demais lançamentos do lote, para as
 
 ### Quando o usado difere do em aberto
 
-Sem crédito a favor, `usado = soma do em aberto de todas as faturas` (limitado ao limite; o resto é `excess`). Diferem só com crédito a favor real: fatura com `net < 0`, ou seja, estorno maior que as cobranças da fatura em que entrou (inclusive a fatura aberta ainda sem compras). A sobra abate as outras faturas. Lançamento ainda sem fatura também entra no usado até a sincronização o vincular.
+Sem crédito a favor, `usado = soma do em aberto de todas as faturas` (mesmo acima do limite). Diferem só com crédito a favor real: fatura com `net < 0`, ou seja, estorno maior que as cobranças da fatura em que entrou (inclusive a fatura aberta ainda sem compras). A sobra abate as outras faturas. Lançamento ainda sem fatura também entra no usado até a sincronização o vincular.
 
 Caso conhecido: estorno maior que o saldo em aberto de uma fatura parcialmente paga (`net >= 0`). O usado continua igual ao em aberto, mas a sobra vira `creditBalance` e não abate as outras faturas.
 

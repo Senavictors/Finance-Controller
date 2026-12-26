@@ -83,6 +83,7 @@ describe('rótulos', () => {
   it('percentual do limite', () => {
     expect(limitPercent(124_000, 200_000)).toBe(62)
     expect(limitPercent(0, 0)).toBe(0)
+    expect(limitPercent(34_202, 30_000)).toBe(100)
     expect(limitTone(62)).toBe('iris')
     expect(limitTone(90)).toBe('pend')
     expect(limitTone(101)).toBe('out')

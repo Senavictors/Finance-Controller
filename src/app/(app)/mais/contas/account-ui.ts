@@ -30,7 +30,7 @@ export function hasOverdraft(type: AccountType): boolean {
 export const USAGE_WARN_RATIO = 0.8
 
 export interface UsageSummary {
-  /** 0..1 (a barra limita sozinha). */
+  /** 0..1; o que passa do limite vem em `excessText`. */
   ratio: number
   tone: 'pend' | 'out'
   /** "Usando R$ X do cheque especial (limite R$ Y)". */
@@ -48,7 +48,7 @@ export function summarizeUsage(view: Pick<AccountView, 'usage'>): UsageSummary |
   if (limit <= 0 && excess <= 0) return null
 
   const what = kind === 'OVERDRAFT' ? 'do cheque especial' : 'do limite do cartão'
-  const ratio = limit > 0 ? used / limit : 1
+  const ratio = limit > 0 ? Math.min(1, used / limit) : 1
   const text =
     limit > 0
       ? `Usando ${formatAmountText(used)} ${what} (limite ${formatAmountText(limit)})`

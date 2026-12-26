@@ -65,8 +65,8 @@ export function cardUsage(input: {
 
   const debt = Math.max(0, open - credits + computeStatementTotals(unbilled).net)
   const limit = Math.max(0, input.limit)
-  const used = Math.min(debt, limit)
-  return { used, available: limit - used, excess: Math.max(0, debt - limit) }
+  // `used` é a dívida real, mesmo acima do limite; o que passou vem também em `excess`.
+  return { used: debt, available: Math.max(0, limit - debt), excess: Math.max(0, debt - limit) }
 }
 
 /**

@@ -158,7 +158,7 @@ export const CARTOES_TOOLS: DomainTool<CartoesDeps>[] = [
     name: 'resumo_do_cartao',
     title: 'Resumo do cartão de crédito',
     description:
-      'Limite, usado, disponível, fatura atual, faturas anteriores em aberto, próximas faturas e parcelas futuras por mês de um cartão. Valores em reais. Em cada fatura, total e emAberto contam só o que já foi cobrado (inclui parcelas de compras feitas); previstoAteFechamento é a assinatura ou recorrência ainda não cobrada, que não entra neles. Situação: OPEN aberta, CLOSED fechada, PAID nada a pagar, OVERDUE vencida.',
+      'Limite, usado (dívida real, pode passar do limite; o excedente vem também em acimaDoLimite e disponivel fica 0), disponível, fatura atual, faturas anteriores em aberto, próximas faturas e parcelas futuras por mês de um cartão. Valores em reais. Em cada fatura, total e emAberto contam só o que já foi cobrado (inclui parcelas de compras feitas); previstoAteFechamento é a assinatura ou recorrência ainda não cobrada, que não entra neles. Situação: OPEN aberta, CLOSED fechada, PAID nada a pagar, OVERDUE vencida.',
     write: false,
     schema: z.object({ card: cardName }),
     run: (deps: CartoesDeps, ctx, args) =>
