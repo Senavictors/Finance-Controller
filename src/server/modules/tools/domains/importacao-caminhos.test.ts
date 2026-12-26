@@ -297,3 +297,29 @@ describe('lançamento conferido', () => {
     })
   })
 })
+
+describe('duplicado descartado nunca fica sem registro', () => {
+  it('arquivo primeiro, duas compras iguais no lote: entra uma e a outra vem identificada', async () => {
+    const t = setup()
+    await t.file('sintetico-conta', lines)
+    const saved = t.rows()[0]!.id
+
+    const result = await t.lot([
+      t.entry('a', 'sintetico mercado', 4590),
+      t.entry('b', 'sintetico mercado', 4590),
+    ])
+
+    expect(result).toMatchObject({ imported: 1, duplicates: 1 })
+    expect(result.duplicateEntries).toEqual([
+      {
+        externalId: 'a',
+        date: '2026-10-01',
+        amountCents: -4590,
+        description: 'sintetico mercado',
+        transactionId: saved,
+      },
+    ])
+    expect(t.rows()).toHaveLength(3)
+    t.env.expectConsistent()
+  })
+})
