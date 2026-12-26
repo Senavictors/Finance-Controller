@@ -41,6 +41,7 @@ function setup() {
       findByFingerprint: async () => null,
       create: async () => ({ id: 'batch-1', status: 'PENDING', newCount: 0, duplicateCount: 0 }),
       finish: async () => {},
+      listEntries: async () => [],
       existingHashes: async (_userId, hashes) =>
         new Set(hashes.filter((hash) => created.some((txn) => txn.importHash === hash))),
       listRecent: async () => [],

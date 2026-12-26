@@ -79,6 +79,30 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
       return found
     },
 
+    async listEntries(userId, { accountIds, from, to }) {
+      if (accountIds.length === 0) return []
+      const rows = await db.transaction.findMany({
+        where: { userId, accountId: { in: [...accountIds] }, date: { gte: from, lte: to } },
+        orderBy: [{ date: 'asc' }, { id: 'asc' }],
+        include: { importBatch: { select: { accountId: true } } },
+      })
+      return rows.map((row) => ({
+        id: row.id,
+        accountId: row.accountId,
+        date: row.date,
+        amount: row.amount,
+        status: row.status,
+        source: row.source,
+        seriesId: row.seriesId,
+        description: row.description,
+        rawDescription: row.rawDescription,
+        notes: row.notes,
+        importHash: row.importHash,
+        // Só o lote de arquivo grava a conta no lote (ADR-033).
+        fromFile: Boolean(row.importBatch?.accountId),
+      }))
+    },
+
     async listRecent(userId, limit) {
       const rows = await db.importBatch.findMany({
         where: { userId },

@@ -230,14 +230,16 @@ export function canChangeStatus(from: TxnStatus, to: TxnStatus): boolean {
   }
 }
 
-/** Em lançamento conciliado só valor, data, conta, tipo e status são travados (RN-05). */
+/**
+ * Em lançamento conciliado só rótulos mudam (RN-05): valor, data, data de compensação, conta,
+ * tipo e status são travados.
+ */
 export const RECONCILED_MUTABLE_FIELDS = [
   'categoryId',
   'notes',
   'tags',
   'merchantId',
   'description',
-  'postedDate',
   'excludeFromBudget',
 ] as const
 

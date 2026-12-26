@@ -1,5 +1,6 @@
 import { isLedgerError } from '@/server/modules/ledger'
 
+import { matchByContent, type ContentEntry } from '../domain/duplicates'
 import {
   MAX_ENTRIES_PER_BATCH,
   REFUND_TAG,
@@ -57,7 +58,23 @@ export interface ImportEntriesResult {
   matchedPlanned: number
   /** Casos ambíguos: o dono escolhe com `casar_lancamento_com_previsto`. */
   pendingMatches: PendingMatch[]
+  /** Os que não serão (ou não foram) gravados por já existirem; no máximo 100. */
+  duplicateEntries: DuplicateEntry[]
+  /** Serão gravados, mas há outro com a mesma conta, data e valor; no máximo 100. */
+  possibleDuplicates: DuplicateEntry[]
 }
+
+export interface DuplicateEntry {
+  externalId: string
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  /** Lançamento já gravado; `null` quando reconhecido só pela chave de importação. */
+  transactionId: string | null
+}
+
+const MAX_LISTED_DUPLICATES = 100
 
 export interface PendingMatch {
   transactionId: string
@@ -115,6 +132,58 @@ async function classifyEntries(
     console.error('[imports] regras falharam:', error instanceof Error ? error.name : 'unknown')
     return []
   }
+}
+
+const signedAmount = (entry: PlannedEntry) =>
+  entry.ledgerKind === 'EXPENSE' ? 0 - entry.ledgerAmount : entry.ledgerAmount
+
+/**
+ * O que já entrou por outro caminho (FC2-EX-14). O lote de arquivo compara com qualquer
+ * lançamento da conta; o lote normalizado só com o que veio de arquivo, porque entre lotes
+ * normalizados `externalId` diferente é lançamento diferente. Previstos ficam para o matching.
+ */
+async function findContentDuplicates(
+  deps: ImportDeps,
+  userId: string,
+  planned: readonly PlannedEntry[],
+  hashed: ReadonlySet<string>,
+  accountId: (entry: PlannedEntry) => string | undefined,
+  fromFileBatch: boolean,
+) {
+  const incoming: Array<{ index: number; entry: ContentEntry }> = []
+  planned.forEach((item, index) => {
+    const id = accountId(item)
+    if (!id || item.status === 'PLANNED' || hashed.has(item.importHash)) return
+    incoming.push({
+      index,
+      entry: {
+        accountId: id,
+        date: item.date,
+        amount: signedAmount(item),
+        descriptions: [item.description],
+        notes: item.notes,
+      },
+    })
+  })
+  const period = periodOf(incoming.map(({ index }) => planned[index]!))
+  if (!period) return { same: new Map<number, string>(), possible: new Map<number, string>() }
+
+  const rows = await deps.batches.listEntries(userId, {
+    accountIds: [...new Set(incoming.map(({ entry }) => entry.accountId))],
+    ...period,
+  })
+  const candidates = rows
+    .filter(
+      (row) =>
+        row.status !== 'PLANNED' &&
+        (fromFileBatch || row.fromFile) &&
+        // Já consumido pela chave de importação deste lote.
+        !(row.importHash && hashed.has(row.importHash)) &&
+        // Ocorrência de série ainda à espera da cobrança: quem casa é o matching (ADR-020).
+        !(row.seriesId !== null && row.source === 'RECURRING' && row.importHash === null),
+    )
+    .map((row) => ({ ...row, descriptions: [row.description, row.rawDescription] }))
+  return matchByContent(incoming, candidates)
 }
 
 function periodOf(planned: readonly PlannedEntry[]) {
@@ -205,6 +274,8 @@ export async function importEntries(
     unknownCategories: [],
     matchedPlanned: 0,
     pendingMatches: [],
+    duplicateEntries: [],
+    possibleDuplicates: [],
     period: period
       ? { from: period.from.toISOString().slice(0, 10), to: period.to.toISOString().slice(0, 10) }
       : null,
@@ -247,7 +318,34 @@ export async function importEntries(
   ]
 
   const hashes = planned.map((entry) => entry.importHash)
-  const existing = await deps.batches.existingHashes(ctx.userId, hashes)
+  const hashed = await deps.batches.existingHashes(ctx.userId, hashes)
+  const content = await findContentDuplicates(
+    deps,
+    ctx.userId,
+    planned,
+    hashed,
+    (entry) => accounts.get(entry.accountKey)?.id,
+    input.batch !== undefined,
+  )
+  const existing = new Set(hashed)
+  const describe = (entry: PlannedEntry, transactionId: string | null): DuplicateEntry => ({
+    externalId: entry.externalId,
+    date: entry.date.toISOString().slice(0, 10),
+    amountCents: signedAmount(entry),
+    description: entry.description,
+    transactionId,
+  })
+  planned.forEach((entry, index) => {
+    const same = content.same.get(index)
+    if (same !== undefined) existing.add(entry.importHash)
+    if (existing.has(entry.importHash)) {
+      result.duplicateEntries.push(describe(entry, same ?? null))
+    }
+    const possible = content.possible.get(index)
+    if (possible !== undefined) result.possibleDuplicates.push(describe(entry, possible))
+  })
+  result.duplicateEntries.splice(MAX_LISTED_DUPLICATES)
+  result.possibleDuplicates.splice(MAX_LISTED_DUPLICATES)
 
   if (dryRun) {
     result.duplicates = planned.filter((entry) => existing.has(entry.importHash)).length

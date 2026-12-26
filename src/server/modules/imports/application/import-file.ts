@@ -14,7 +14,7 @@ import {
   type PdfImportKind,
 } from '../domain/file/types'
 import { findSavedMapping, saveCsvMapping } from './csv-mappings'
-import { importEntries, type PendingMatch } from './import-entries'
+import { importEntries, type DuplicateEntry, type PendingMatch } from './import-entries'
 import type { FileImportDeps, ImportContext } from './ports'
 
 /** Rótulo genérico do lote no histórico; nunca o nome do arquivo enviado. */
@@ -74,6 +74,8 @@ export interface ImportFileResult {
   warnings: ImportWarning[]
   matchedPlanned: number
   pendingMatches: PendingMatch[]
+  duplicateEntries: DuplicateEntry[]
+  possibleDuplicates: DuplicateEntry[]
   statement: {
     dueDate: string | null
     closingDate: string | null
@@ -171,7 +173,8 @@ async function previousImportWarning(
  * Importa um arquivo de extrato ou fatura (OFX, CSV ou PDF) para a conta escolhida. Lê em
  * memória, traduz as linhas para o lote normalizado e entrega a `importEntries`, que é o único
  * caminho de gravação (ADR-033). Reenviar o mesmo arquivo, ou outro com período sobreposto, não
- * duplica: a chave de cada linha é conta + data + valor + descrição + ocorrência.
+ * duplica: a chave de cada linha é conta + data + valor + descrição + ocorrência. O mesmo vale
+ * para o que já entrou por outro caminho (`domain/duplicates`).
  */
 export async function importFile(
   deps: FileImportDeps,
@@ -258,6 +261,8 @@ export async function importFile(
     period: null,
     matchedPlanned: 0,
     pendingMatches: [],
+    duplicateEntries: [],
+    possibleDuplicates: [],
     warnings: capWarnings([
       ...savedWarnings,
       ...parsed.warnings,
@@ -296,6 +301,8 @@ export async function importFile(
   result.period = imported.period
   result.matchedPlanned = imported.matchedPlanned
   result.pendingMatches = imported.pendingMatches
+  result.duplicateEntries = imported.duplicateEntries
+  result.possibleDuplicates = imported.possibleDuplicates
 
   // Confirmado: guarda as colunas que o dono indicou. Falha aqui não desfaz a importação.
   const keepMapping = input.saveMapping !== false

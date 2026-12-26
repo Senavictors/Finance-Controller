@@ -56,7 +56,7 @@ const INSTALLMENT_LABEL = /\bparc(?:ela)?\.?\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})
  * Parcela escrita com rótulo na descrição ("Parcela 2/10"). Um "05/12" solto no fim não vale: em
  * extrato e planilha pode ser uma data.
  */
-function installmentFrom(description: string) {
+export function installmentFrom(description: string) {
   const match = INSTALLMENT_LABEL.exec(description)
   if (!match) return undefined
   const [current, total] = [Number(match[1]), Number(match[2])]

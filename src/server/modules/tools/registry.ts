@@ -364,6 +364,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     title: 'Importar lançamentos',
     description: [
       'Grava ganhos e gastos lidos de extratos e faturas. Idempotente: o mesmo source + externalId nunca entra duas vezes, então reenviar um lote é seguro.',
+      'O que já entrou por importar_arquivo (mesma conta, data, valor e descrição) é reconhecido e vem em duplicateEntries.',
       'Regras: NÃO envie transferências entre contas próprias, pagamento de fatura de cartão nem reembolsos de terceiros (contariam em dobro). Compras no cartão entram pela data da compra, na conta do cartão. Estorno entra como refund na categoria do gasto original.',
       'Fluxo: chame listar_contas_e_categorias, monte o lote, rode com dryRun true, confira o retorno e então rode sem dryRun.',
       'O campo issues do retorno também pode trazer avisos que não são erro (ex.: CARD_NOT_CONFIGURED, com index -1).',
@@ -376,7 +377,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'atualizar_lancamento',
     title: 'Corrigir um lançamento',
     description:
-      'Corrige categoria, descrição, valor, data, tipo, situação, notas, tags, data de lançamento ou estabelecimento de um lançamento (id vem de listar_lancamentos). Lançamento conciliado só aceita rótulos. Não mude o valor de um ajuste de saldo: refaça a conferência com conferir_saldo.',
+      'Corrige categoria, descrição, valor, data, tipo, situação, notas, tags, data de lançamento ou estabelecimento de um lançamento (id vem de listar_lancamentos). Lançamento conciliado (conferido) só aceita rótulos: valor, data, data de compensação (postedDate), tipo, situação e conta são recusados até desfazer_conferencia. Não mude o valor de um ajuste de saldo: refaça a conferência com conferir_saldo.',
     write: true,
     schema: updateSchema,
     async run(deps, ctx, args) {

@@ -91,6 +91,7 @@ async function setup(series: Partial<CreateSeriesInput> = {}) {
           duplicateCount: 0,
         }),
         finish: async () => {},
+        listEntries: async () => [],
         existingHashes: async () => new Set(),
         listRecent: async () => [],
       },

@@ -74,6 +74,7 @@ function setup(pdf?: ParseResult) {
         return record
       },
       finish: async () => {},
+      listEntries: async () => [],
       existingHashes: async (_userId, hashes) =>
         new Set(hashes.filter((hash) => created.some((txn) => txn.importHash === hash))),
       listRecent: async () => [],

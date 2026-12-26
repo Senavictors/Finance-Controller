@@ -235,6 +235,7 @@ describe('isMutableWhenReconciled', () => {
     expect(isMutableWhenReconciled({ amount: 5 })).toBe(false)
     expect(isMutableWhenReconciled({ date: new Date(), notes: 'n' })).toBe(false)
     expect(isMutableWhenReconciled({ accountId: 'a' })).toBe(false)
+    expect(isMutableWhenReconciled({ postedDate: null })).toBe(false)
     expect(isMutableWhenReconciled({ kind: 'EXPENSE' satisfies TxnKind })).toBe(false)
   })
 

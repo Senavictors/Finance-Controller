@@ -73,6 +73,7 @@ function setup(opts: { failOn?: string } = {}) {
           if (record.id === id) Object.assign(record, { status, newCount: counts.newCount })
         }
       },
+      listEntries: async () => [],
       existingHashes: async (_userId, hashes) =>
         new Set(hashes.filter((hash) => created.some((txn) => txn.importHash === hash))),
       listRecent: async () => [],

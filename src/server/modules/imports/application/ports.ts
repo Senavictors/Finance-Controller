@@ -116,6 +116,24 @@ export interface ImportBatchSummary {
   status: ImportBatchRecord['status']
 }
 
+/** Lançamento já gravado, visto pela detecção de duplicados. */
+export interface ExistingEntry {
+  id: string
+  accountId: string
+  date: Date
+  /** Centavos, assinado. */
+  amount: number
+  status: 'PLANNED' | 'PENDING' | 'CLEARED' | 'RECONCILED'
+  source: string
+  seriesId: string | null
+  description: string
+  rawDescription: string | null
+  notes: string | null
+  importHash: string | null
+  /** Veio de um lote de arquivo (e não do lote normalizado, de tela ou de tool). */
+  fromFile: boolean
+}
+
 export interface ImportBatchRepository {
   findByFingerprint(userId: string, fingerprint: string): Promise<ImportBatchRecord | null>
   create(
@@ -136,6 +154,11 @@ export interface ImportBatchRepository {
   ): Promise<void>
   /** Hashes já presentes no ledger do usuário (leitura). */
   existingHashes(userId: string, hashes: readonly string[]): Promise<Set<string>>
+  /** Lançamentos das contas no período, para reconhecer o que entrou por outro caminho. */
+  listEntries(
+    userId: string,
+    input: { accountIds: readonly string[]; from: Date; to: Date },
+  ): Promise<ExistingEntry[]>
   /** Lotes mais recentes primeiro (leitura para o histórico). */
   listRecent(userId: string, limit: number): Promise<ImportBatchSummary[]>
 }

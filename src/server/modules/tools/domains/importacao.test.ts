@@ -19,6 +19,7 @@ function fileImport() {
     duplicateCount: 0,
   }))
   const fileDeps: FileImportDeps = {
+    createRefund: (userId, input) => fileDeps.ledger.createTransaction({ userId }, input),
     ledger: {
       async createTransaction(_ctx, input) {
         hashes.add(input.importHash!)
@@ -41,6 +42,7 @@ function fileImport() {
       findByFingerprint: async () => null,
       create: createBatch,
       finish: async () => {},
+      listEntries: async () => [],
       existingHashes: async (_userId, wanted) => new Set(wanted.filter((h) => hashes.has(h))),
       listRecent: async () => [],
     },

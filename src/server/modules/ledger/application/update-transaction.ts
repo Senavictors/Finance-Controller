@@ -92,7 +92,7 @@ function lockFields(base: UserLocked, fields: readonly string[]): UserLocked {
 /**
  * Edita um lançamento. Aplica `diffDeltas` ao `AccountBalance` na mesma transação.
  * Em perna de transferência, valor/data/descrição/status propagam às duas pernas;
- * `accountId` e `kind` são imutáveis. `RECONCILED` não muda valor, data, conta, tipo nem status (RN-05).
+ * `accountId` e `kind` são imutáveis. `RECONCILED` não muda valor, data, data de compensação, conta, tipo nem status (RN-05).
  */
 export async function updateTransaction(
   deps: LedgerDeps,
@@ -150,7 +150,7 @@ export async function updateTransaction(
     if (blocked.length > 0 && legs.some((leg) => leg.status === 'RECONCILED')) {
       throw new LedgerError(
         'LEDGER_RECONCILED_LOCKED',
-        'Lançamento conciliado: valor, data, conta e tipo não mudam. Desfaça a conferência da conta antes.',
+        'Lançamento conciliado: valor, data, data de compensação, conta, tipo e situação não mudam. Desfaça a conferência da conta antes.',
         { blockedFields: blocked },
       )
     }

@@ -10,6 +10,7 @@ import type {
   ImportFileResult,
 } from '@/server/modules/imports/application/import-file'
 import { csvMappingSchema } from '@/server/modules/imports/domain/file/csv-mapping'
+import { stripSensitive } from '@/server/modules/imports/domain/file/pdf/shared'
 import { IMPORT_FILE_KINDS, isFileImportError } from '@/server/modules/imports/domain/file/types'
 import type {
   ImportBatchSummary,
@@ -37,11 +38,25 @@ const item = ({ transactionId, date, amountCents, description }: UndoItem) => ({
   descricao: description,
 })
 
+const duplicate = (entry: ImportFileResult['duplicateEntries'][number]) => ({
+  data: entry.date,
+  valor: reais(entry.amountCents),
+  descricao: entry.description,
+  lancamentoId: entry.transactionId,
+})
+
+/** A amostra de CSV volta para o agente montar o mapping: sem CPF, conta nem cartão. */
+function redactSample(details: unknown): unknown {
+  const sample = details as { sampleRows?: string[][] } | undefined
+  if (!sample?.sampleRows) return details
+  return { ...sample, sampleRows: sample.sampleRows.map((row) => row.map(stripSensitive)) }
+}
+
 /** O corpo do MCP é limitado a 4 MB e o base64 cresce um terço. */
 export const MAX_TOOL_FILE_BYTES = 3_000_000
 
 const PDF_PASSWORD_MESSAGE =
-  'PDF protegido por senha só pode ser importado pela tela (Mais > Importar). O conector não recebe senhas.'
+  'PDF protegido por senha só pode ser importado pela tela (Mais > Importar).'
 
 function decodeFile(content: string): Uint8Array {
   const text = content.replace(/^data:[^,]*;base64,/, '').replace(/\s+/g, '')
@@ -75,8 +90,9 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
   title: 'Importar extrato ou fatura por arquivo',
   description: [
     'Importa um arquivo OFX, CSV ou PDF sem senha para uma conta, igual à tela Importar. Comece com dryRun=true (padrão), mostre a prévia ao dono e só então chame com dryRun=false.',
-    'Reenviar o mesmo arquivo não duplica. ATENÇÃO: a deduplicação não é compartilhada com importar_lancamentos; importar o mesmo extrato pelos dois caminhos duplica os lançamentos.',
-    'CSV com colunas não reconhecidas devolve precisaDeMapeamento com os cabeçalhos: repita com mapping. PDF protegido por senha não é aceito.',
+    'Reenviar o mesmo arquivo não duplica. Também é reconhecido o que já entrou por importar_lancamentos, pela tela ou por tool com a mesma conta, data, valor e descrição: aparece em duplicados e não é gravado. possiveisDuplicados tem mesma conta, data e valor com outra descrição e SERÁ gravado: confira com o dono.',
+    'A resposta da gravação traz loteId; desfazer_importacao desfaz o lote.',
+    'CSV com colunas não reconhecidas devolve precisaDeMapeamento com os cabeçalhos: repita com mapping. PDF protegido por senha só pela tela: não peça a senha.',
   ].join(' '),
   write: true,
   schema: importFileSchema,
@@ -102,6 +118,8 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
         linhas: result.counts.total,
         novos: result.counts.new,
         jaExistentes: result.counts.duplicate,
+        duplicados: result.duplicateEntries.map(duplicate),
+        possiveisDuplicados: result.possibleDuplicates.map(duplicate),
         ignorados: result.counts.ignored,
         comErro: result.counts.error,
         semCategoria: result.counts.uncategorized,
@@ -128,7 +146,11 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
       if (isFileImportError(error)) {
         if (error.code.startsWith('PDF_PASSWORD')) throw new ToolError(PDF_PASSWORD_MESSAGE)
         if (error.code === 'MAPPING_REQUIRED') {
-          return { precisaDeMapeamento: true, mensagem: error.message, arquivo: error.details }
+          return {
+            precisaDeMapeamento: true,
+            mensagem: error.message,
+            arquivo: redactSample(error.details),
+          }
         }
         throw new ToolError(error.message)
       }

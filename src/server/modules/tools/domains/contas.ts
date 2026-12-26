@@ -104,7 +104,7 @@ export interface ContasDeps {
 }
 
 const CARD_TXN_MESSAGE =
-  'Cartão de crédito não aceita lançamento avulso: use criar_compra_no_cartao.'
+  'Cartão de crédito não aceita lançamento avulso: use criar_compra_no_cartao (tarifa e juros do cartão também entram por ela, como compra na fatura) ou estornar_compra_no_cartao para estorno.'
 
 /** Converte erros de domínio (mensagens já em pt-BR) em `ToolError`; o resto segue como está. */
 function tool<S extends z.ZodType>(definition: {

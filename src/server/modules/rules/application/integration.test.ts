@@ -58,6 +58,7 @@ describe('importação com regras', () => {
         findByFingerprint: async () => null,
         create: async () => ({ id: 'b1', status: 'PENDING', newCount: 0, duplicateCount: 0 }),
         finish: async () => {},
+        listEntries: async () => [],
         existingHashes: async () => new Set(),
         listRecent: async () => [],
       },

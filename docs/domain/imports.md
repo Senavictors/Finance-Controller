@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/imports/, scripts/import-batch.ts (tasks FC2-EX-01, FC2-F4-01); decisão em ADR-033
-ultima-revisao: FC2-F4-07 2026-12-24
+ultima-revisao: 2026-12-26
 ---
 
 # Importação por lote normalizado
@@ -67,6 +67,16 @@ bytes (até 4 MB, nunca em disco)
 
 ### Limitações conhecidas
 - O mesmo período importado em dois formatos (PDF e CSV, por exemplo) duplica: a chave usa a descrição, que muda de um formato para o outro. A prévia avisa (`ALREADY_IMPORTED`), sem bloquear.
+
+## Duplicados entre caminhos (FC2-EX-14)
+
+Além do `importHash`, `importEntries` compara o conteúdo (`domain/duplicates.ts`): mesma conta, mesmo dia, mesmo valor com sinal, mesma descrição normalizada (a mesma normalização da chave do arquivo, sobre a descrição atual ou a original) e parcelas não conflitantes. Cada lançamento já gravado absorve no máximo um novo.
+
+- Importação de arquivo (tela e `importar_arquivo`): compara com qualquer lançamento da conta, venha de lote, tela, tool ou outro arquivo.
+- Lote normalizado (`importar_lancamentos`): compara só com o que veio de arquivo; entre lotes, `externalId` diferente continua sendo lançamento diferente.
+- Ficam fora da comparação os previstos (`PLANNED`) e a ocorrência de recorrência ainda à espera da cobrança, que seguem pelo matching.
+- Mesma conta, data e valor com outra descrição só é apontado (`possibleDuplicates`) e é gravado.
+- O resultado traz `duplicateEntries` e `possibleDuplicates` (até 100 cada), também na simulação.
 - Estorno em conta de cartão vira ajuste e não é vinculado a nenhuma fatura (comportamento do `importEntries`): o total da fatura no app fica maior que o do banco.
 - OFX de cartão enviado para conta corrente é aceito (o OFX não chega ao use-case com o tipo da conta de origem).
 - A conta de destino é resolvida pelo nome dentro do `importEntries`; duas contas que só diferem por maiúsculas se confundem.

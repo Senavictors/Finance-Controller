@@ -43,7 +43,7 @@ Regra de negócio nova, regras de matching, telas, schema do banco, PDF protegid
 - Nenhuma em relação ao pedido.
 
 ### Pendências
-- Sem deduplicação comum entre `importar_lancamentos` e `importar_arquivo`.
+- Deduplicação comum entre `importar_lancamentos` e `importar_arquivo`: resolvida no complemento abaixo.
 - `criar_lancamento` continua recusando cartão, inclusive tarifa e juros, que a rota aceita.
 - Trocar o estabelecimento de um lançamento não recalcula a memória do anterior (igual à rota).
 - PDF com senha só pela tela.
@@ -52,3 +52,22 @@ Regra de negócio nova, regras de matching, telas, schema do banco, PDF protegid
 - `npm run typecheck`, `npm run lint`, `npm run guard:data`: sem erros.
 - `npx vitest run` de tools, ledger, imports, accounts e recurring: 873 passaram, 61 ignorados (integração sem banco).
 - Sem `next build` e sem execução contra banco real.
+
+## Complemento (2026-12-26): condições do dono
+
+### Alterações realizadas
+- `importar_arquivo`: duplicados reconhecidos entre caminhos (`imports/domain/duplicates.ts`, porta `listEntries`), lista de duplicados e possíveis duplicados na prévia; CPF, conta e cartão removidos da amostra de CSV. Vale também para a tela Importar.
+- Trava de conferidos: `postedDate` saiu dos campos editáveis de lançamento conciliado (vale para tela, rota e tools).
+- Sem campo de senha; PDF protegido responde apenas para usar a tela.
+- Mensagem de recusa em cartão diz qual tool usar; criada a FC2-EX-18.
+- `usado` do cartão passou a ser o valor real acima do limite (commit próprio).
+- `docs/integrations/mcp.md` consolidado (106 tools).
+
+### Pendências
+- Criado à mão com descrição diferente não é descartado, só apontado em `possiveisDuplicados`.
+- `importar_lancamentos` não compara o conteúdo com o criado à mão, só com o vindo de arquivo.
+- Não existe trava por período conferido.
+- Reenviar arquivo idêntico reaproveita o lote: desfazer esse id apaga o que a primeira importação gravou.
+
+### Validação
+- `npx tsc --noEmit -p .`, `npm run lint`, `npm test` e `npm run guard:data`: sem erros (3483 testes passaram, 104 ignorados por falta de banco; guard 195). Sem `next build`, sem banco real.

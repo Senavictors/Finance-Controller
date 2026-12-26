@@ -43,6 +43,7 @@ function setup(today = '2026-10-05') {
         return { id, status: 'PENDING', newCount: 0, duplicateCount: 0 }
       },
       finish: async () => {},
+      listEntries: async () => [],
       existingHashes: async (_userId, hashes) =>
         new Set(hashes.filter((hash) => rows().some((txn) => txn.importHash === hash))),
       listRecent: async () => [],

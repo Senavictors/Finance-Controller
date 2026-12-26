@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, FC2-EX-02, FC2-EX-04, FC2-EX-11 e FC2-EX-12); decisões em ADR-025 e ADR-033
-ultima-revisao: FC2-EX-12 2026-12-24
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12 e 14); decisões em ADR-025 e ADR-033
+ultima-revisao: 2026-12-26
 ---
 
 # MCP (conector do Claude)
@@ -21,30 +21,47 @@ Endpoint `POST /api/mcp`: Streamable HTTP sem estado (cada POST devolve um JSON)
 | Tool | Tipo | O que faz |
 |---|---|---|
 | `resumo_financeiro` | leitura | Totais, mês a mês, categorias, contas, maiores gastos e diagnóstico do período |
-| `listar_lancamentos` | leitura | Lançamentos do período com filtro por conta, categoria e texto |
+| `listar_lancamentos` | leitura | Lançamentos do período com filtro por conta, categoria, texto e situação (`status`), `incluirForaDoOrcamento` e paginação por `cursor` |
 | `listar_contas_e_categorias` | leitura | Nomes válidos para usar na importação |
 | `importar_lancamentos` | escrita | Grava um lote normalizado (ver [`../domain/imports.md`](../domain/imports.md)); aceita `dryRun` |
-| `atualizar_lancamento` | escrita | Corrige categoria, descrição, valor, data ou situação |
+| `atualizar_lancamento` | escrita | Corrige categoria, descrição, valor, data, situação, `postedDate`, `merchantId`, notas, tags e `kind`; conferido só aceita rótulos |
 | `excluir_lancamento` | escrita, destrutiva | Apaga um lançamento |
 
 Erros de regra voltam como resultado da tool com `isError: true` e mensagem em português; erro interno vira "Falha ao executar a tool." (sem detalhe).
 
 ### Tools por domínio (FC2-EX-02)
 
-O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 97 tools; as de domínio ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
+O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 106 tools (43 de leitura e 63 de escrita): as 6 da tabela acima e 100 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
 
 | Domínio | Arquivo | Tools |
 | --- | --- | --- |
-| Contas, categorias, lançamentos, saldo | `domains/contas.ts` | `listar_contas`, `criar_conta`, `atualizar_conta`, `arquivar_conta`, `excluir_conta`, `criar_categoria`, `atualizar_categoria`, `criar_lancamento`, `mover_lancamento_de_conta`, `criar_transferencia`, `listar_transferencias`, `excluir_transferencia`, `consultar_saldo`, `posicao_geral`, `conferir_saldo`, `listar_conferencias` |
+| Contas, categorias, lançamentos, saldo | `domains/contas.ts` | `listar_contas`, `criar_conta`, `atualizar_conta`, `reordenar_contas`, `arquivar_conta`, `excluir_conta`, `criar_categoria`, `atualizar_categoria`, `criar_lancamento`, `detalhar_lancamento`, `mover_lancamento_de_conta`, `criar_transferencia`, `listar_transferencias`, `excluir_transferencia`, `consultar_saldo`, `posicao_geral`, `conferir_saldo`, `listar_conferencias` |
 | Cartões | `domains/cartoes.ts` | `resumo_do_cartao`, `listar_faturas`, `detalhar_fatura`, `listar_compras_parceladas`, `criar_compra_no_cartao`, `excluir_compra_no_cartao`, `pagar_fatura`, `mover_lancamento_de_fatura`, `estornar_compra_no_cartao`, `antecipar_parcelas`, `recalcular_faturas` |
-| Planejamento | `domains/planejamento.ts` | `consultar_disponivel`, `listar_recorrencias`, `criar_recorrencia`, `atualizar_recorrencia`, `desativar_recorrencia`, `listar_previstos_pendentes`, `confirmar_previsto`, `listar_metas`, `criar_meta`, `atualizar_meta`, `arquivar_meta`, `aportar_na_meta`, `reordenar_metas`, `converter_desejo_em_compra`, `consultar_orcamento`, `definir_flex`, `salvar_linha_de_orcamento`, `remover_linha_de_orcamento` |
+| Planejamento | `domains/planejamento.ts` | `consultar_disponivel`, `listar_recorrencias`, `criar_recorrencia`, `atualizar_recorrencia`, `desativar_recorrencia`, `executar_rotina_de_recorrencias`, `listar_previstos_pendentes`, `confirmar_previsto`, `listar_metas`, `criar_meta`, `atualizar_meta`, `arquivar_meta`, `aportar_na_meta`, `reordenar_metas`, `converter_desejo_em_compra`, `consultar_orcamento`, `definir_flex`, `salvar_linha_de_orcamento`, `remover_linha_de_orcamento` |
 | Dívidas, renda, MEI, captura | `domains/dividas-renda.ts` | `listar_dividas`, `criar_emprestimo`, `atualizar_emprestimo`, `encerrar_ou_excluir_emprestimo`, `pagar_parcela_de_emprestimo`, `simular_quitacao`, `custo_do_cheque_especial`, `listar_obrigacoes_pendentes`, `listar_regras_de_renda`, `criar_regra_de_renda`, `atualizar_regra_de_renda`, `excluir_regra_de_renda`, `registrar_presenca`, `projecao_de_renda`, `gerar_rendas_previstas`, `confirmar_renda`, `consultar_mei`, `atualizar_perfil_mei`, `lancar_por_texto`, `desfazer_lancamento_por_texto`, `listar_memoria_de_estabelecimentos` |
-| Regras de categorização | `domains/regras.ts` | `listar_regras`, `criar_regra`, `atualizar_regra`, `excluir_regra`, `testar_regra`, `rascunho`, `aplicar_regras` |
+| Regras de categorização | `domains/regras.ts` | `listar_regras`, `criar_regra`, `atualizar_regra`, `excluir_regra`, `testar_regra`, `aplicar_regras` |
 | Conciliação (previstos, transferências, pagamentos de fatura) | `domains/conciliacao.ts` | `sugerir_transferencias_e_pagamentos`, `aplicar_sugestao_de_transferencia`, `aplicar_sugestao_de_pagamento_de_fatura`, `casar_lancamento_com_previsto` |
 | Relatórios | `domains/relatorios.ts` | `relatorio_fluxo_de_caixa`, `relatorio_must_need_want`, `relatorio_juros_pagos` |
 | Conferência de saldo (trava e desfazer) | `domains/conferencia.ts` | `desfazer_conferencia`, `listar_suspeitos_da_conferencia`, `listar_lancamentos_travados` |
-| Importações | `domains/importacao.ts` | `listar_importacoes`, `desfazer_importacao`, `listar_mapeamentos_de_csv`, `remover_mapeamento_de_csv` |
+| Importações | `domains/importacao.ts` | `importar_arquivo`, `listar_importacoes`, `desfazer_importacao`, `listar_mapeamentos_de_csv`, `remover_mapeamento_de_csv` |
 | Fila de revisão | `domains/revisao.ts` | `listar_para_revisao`, `resumo_da_revisao`, `revisar_lancamento`, `revisar_em_lote`, `adiar_revisao` |
+| Ritual semanal | `domains/ritual.ts` | `consultar_ritual` |
+| Visões (análise e plano) | `domains/visoes.ts` | `analise_detalhada`, `relatorio_por_categoria`, `consultar_plano`, `listar_categorias` |
+
+### Argumentos acrescentados na FC2-EX-14
+
+| Tool | Argumentos |
+| --- | --- |
+| `criar_lancamento` | `kind` aceita também `fee`, `interest` e `adjustment` (com sinal); `tags`, `postedDate`, `merchantId`. Não aceita conta de cartão |
+| `listar_contas` | `includeArchived`, `excludeBusiness` |
+| `criar_conta`, `atualizar_conta` | `networkKey`, `colorKey`, `icon` |
+| `atualizar_categoria` | `sortOrder`, `archived` |
+| `criar_recorrencia`, `atualizar_recorrencia` | `amountTolerancePct`, `dayTolerance`, `merchantId` |
+| `listar_para_revisao` | `limit`, `offset` |
+
+### Importação por arquivo
+
+`importar_arquivo` recebe `account`, `contentBase64` (até 3 MB), `filename`, `kind`, `mapping`, `saveMapping` e `dryRun` (padrão `true`: nada é gravado). A resposta traz `novos`, `jaExistentes`, `duplicados`, `possiveisDuplicados` (serão gravados) e, na gravação, `loteId`, que `desfazer_importacao` aceita. O critério de duplicado está em [`../domain/imports.md`](../domain/imports.md). Não há campo de senha: PDF protegido só é importado pela tela.
 
 ### Cuidados conhecidos
 
@@ -65,6 +82,10 @@ Como funciona (`src/server/modules/idempotency/`, tabela `idempotency_keys`, cha
 - Operações que gravam em mais de um passo (recorrência, regra de renda) podem falhar depois de gravar parte; nesse caso a chave é liberada, então confira a listagem antes de repetir após um erro.
 
 **Fatura: cobrado e previsto (FC2-EX-11).** Em `resumo_do_cartao`, `listar_faturas`, `detalhar_fatura` e nas demais respostas com fatura, `total` e `emAberto` contam só o já cobrado (parcelas de compras feitas incluídas). O campo `previstoAteFechamento` soma as recorrências do cartão ainda não cobradas, que não entram neles nem no limite usado; em `detalhar_fatura` cada lançamento traz `previsto`. `pagar_fatura` aceita até o `emAberto`.
+
+**Conferidos.** Lançamento conferido só aceita rótulos em `atualizar_lancamento` (tipo e data de compensação inclusive são recusados) e não é excluído. A trava é por lançamento, não por período: `criar_lancamento` com data dentro de um período conferido é aceito.
+
+**Limite do cartão.** `usado` é a dívida real, mesmo acima do limite; `disponivel` fica 0 e `acimaDoLimite` mostra quanto passou.
 
 **Outros.** Não há exclusão definitiva de categoria nem de regra de renda, só arquivamento. Conta com lançamentos só pode ser arquivada.
 

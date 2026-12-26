@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/ledger/ (tasks FC2-F1-01 e FC2-F1-09); decisões em ADR-019, ADR-004, ADR-002, ADR-025
-ultima-revisao: FC2-F1-09 ciclo 1 2026-10-07
+ultima-revisao: 2026-12-26
 ---
 
 # Ledger, saldos e transferências
@@ -23,6 +23,7 @@ Código: `src/server/modules/ledger/{domain,application,infra,http}`. Rotas: `sr
 | `TRANSFER`, `CARD_PAYMENT`   | par: `-X` na origem, `+X` no destino | mesmo `transferId`, sempre fora de orçamento |
 
 - **A API recebe o valor em módulo e o use-case aplica o sinal pelo `kind`** (decisão da task). Só `ADJUSTMENT` recebe o valor já assinado. Em transferências o valor também é informado em módulo.
+- Lançamento conferido (`RECONCILED`) só aceita rótulos (categoria, notas, tags, estabelecimento, descrição, fora do orçamento). Valor, data, data de compensação (`postedDate`), conta, tipo, situação e exclusão são recusados (`LEDGER_RECONCILED_LOCKED`) até desfazer a conferência. A trava é por lançamento, não por período: um lançamento novo com data dentro de um período já conferido é aceito.
 - Datas de calendário (`date`, `postedDate`) são sempre meio-dia UTC (ADR-002). A API aceita `YYYY-MM-DD` estrito (`2026-02-30` é rejeitado) e o use-case rejeita `Date` fora do padrão (`LEDGER_INVALID_DATE`).
 - Não existe coluna de saldo inicial: ele é um `ADJUSTMENT` "Saldo inicial", `CLEARED`, `excludeFromBudget = true`.
 
