@@ -11,6 +11,7 @@ export interface ImportRequest {
   kind?: ImportKind | null
   password?: string
   mapping?: CsvMapping | null
+  forceDuplicates?: string[]
 }
 
 export type ImportFailure = {
@@ -31,6 +32,9 @@ export function buildImportForm(request: ImportRequest): FormData {
   if (request.kind) form.append('kind', request.kind)
   if (request.password) form.append('password', request.password)
   if (request.mapping) form.append('mapping', JSON.stringify(request.mapping))
+  if (request.forceDuplicates?.length) {
+    form.append('forceDuplicates', JSON.stringify(request.forceDuplicates))
+  }
   return form
 }
 

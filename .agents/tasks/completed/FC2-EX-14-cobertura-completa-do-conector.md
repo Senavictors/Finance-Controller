@@ -71,3 +71,25 @@ Regra de negócio nova, regras de matching, telas, schema do banco, PDF protegid
 
 ### Validação
 - `npx tsc --noEmit -p .`, `npm run lint`, `npm test` e `npm run guard:data`: sem erros (3483 testes passaram, 104 ignorados por falta de banco; guard 195). Sem `next build`, sem banco real.
+
+## Parecer do QA (2026-12-26)
+
+Veredito: **APROVADO COM RESSALVAS**. Correções aplicadas:
+
+| Achado | Problema | Correção |
+| --- | --- | --- |
+| A1 | `atualizar_lancamento` marcava `RECONCILED` sem volta | Valor removido do enum da tool |
+| A2 | Tela Importar só contava os existentes | Listas recolhíveis de duplicados e possíveis, com opção de importar mesmo assim |
+| A3 | Duplicado descartado sem como forçar | `forcarDuplicados` nas duas tools (e `forceDuplicates` na rota) |
+| A4 | Reenvio devolvia o lote original como desfazível | `batchId` nulo, lote anterior em campo separado e aviso; forçados depois vão para lote próprio |
+| A5 | Trava de conferidos é por lançamento, não por período | **Em aberto**, decisão do dono |
+| A6 | `headers` do CSV sem redação | Mesma redação de `sampleRows` |
+| A7 | `floorCents` devolvia reais | Renomeado para `pisoDoSaldo` |
+| A8 | Redação igualava descrições distintas | Redação só de um lado na comparação |
+| A9 | Limite de 3 MB conferido depois de decodificar | Conferido pelo comprimento do base64 |
+| A10 | Documentação incompleta | `docs/integrations/mcp.md` e `docs/domain/imports.md` |
+| A11 | Parecer não registrado | Esta seção |
+
+A5: criar tarifa, juros ou ajuste com data em período já conferido é aceito. Pendente de decisão do dono.
+
+A pendência anterior sobre reenviar arquivo idêntico reaproveitar o lote foi resolvida pelo A4.

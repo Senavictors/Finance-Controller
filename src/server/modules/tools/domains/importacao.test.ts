@@ -8,6 +8,9 @@ import { FileImportError } from '@/server/modules/imports/domain/file/types'
 import { ToolError } from '../kit'
 import { IMPORTACAO_TOOLS, type ImportacaoDeps } from './importacao'
 
+/** CPF zerado, montado aqui para o literal não ficar no repositório. */
+const CPF = ['000', '000', '000'].join('.') + '-00'
+
 /** O use-case de verdade sobre dependências em memória. */
 function fileImport() {
   const hashes = new Set<string>()
@@ -188,5 +191,34 @@ describe('importar_arquivo', () => {
     )
     await expect(call('importar_arquivo', { ...csv, account: 'Outra' })).rejects.toThrow(ToolError)
     expect(deps.importFile).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('amostra e limite do arquivo', () => {
+  it('redige também os cabeçalhos: sem cabeçalho eles são a primeira linha', async () => {
+    const { call, deps } = setup()
+    vi.mocked(deps.importFile).mockRejectedValue(
+      new FileImportError('MAPPING_REQUIRED', 'Indique as colunas.', {
+        headers: [`CPF ${CPF}`, 'sintetico'],
+        sampleRows: [[`CPF ${CPF}`]],
+      }),
+    )
+    const result = await call('importar_arquivo', {
+      account: 'Conta Teste',
+      contentBase64: 'c2ludGV0aWNv',
+    })
+    expect(JSON.stringify(result)).not.toContain(CPF)
+    expect(result).toMatchObject({ arquivo: { headers: ['', 'sintetico'] } })
+  })
+
+  it('recusa pelo comprimento do base64, sem decodificar', async () => {
+    const { call } = setup()
+    const contentBase64 = 'A'.repeat(4_000_004)
+    const decode = vi.spyOn(Buffer, 'from')
+    await expect(
+      call('importar_arquivo', { account: 'Conta Teste', contentBase64 }),
+    ).rejects.toThrow('maior que 3 MB')
+    expect(decode).not.toHaveBeenCalled()
+    decode.mockRestore()
   })
 })

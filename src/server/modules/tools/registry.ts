@@ -101,6 +101,13 @@ const importSchema = z.object({
     .boolean()
     .optional()
     .describe('true: só confere e conta, sem gravar. Use antes de importar lotes grandes.'),
+  forcarDuplicados: z
+    .array(z.string().min(1).max(200))
+    .max(100)
+    .optional()
+    .describe(
+      'externalId de itens de duplicateEntries (forceable true) a gravar mesmo assim, por serem compras legítimas repetidas.',
+    ),
 })
 
 const listSchema = periodSchema.extend({
@@ -131,7 +138,8 @@ const updateSchema = z.object({
     .optional()
     .describe('Centavos, positivo; só em ADJUSTMENT leva sinal.'),
   date: dateString.optional(),
-  status: z.enum(['CLEARED', 'PENDING', 'PLANNED', 'RECONCILED']).optional(),
+  // RECONCILED fica de fora: só o fluxo de conferência grava o que dá para desfazer.
+  status: z.enum(['CLEARED', 'PENDING', 'PLANNED']).optional(),
   postedDate: dateString.nullable().optional().describe('Data de lançamento no banco; null limpa.'),
   merchantId: z.string().min(1).max(64).nullable().optional().describe('null remove.'),
   notes: z.string().trim().max(2000).nullable().optional().describe('null limpa.'),
@@ -364,20 +372,22 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     title: 'Importar lançamentos',
     description: [
       'Grava ganhos e gastos lidos de extratos e faturas. Idempotente: o mesmo source + externalId nunca entra duas vezes, então reenviar um lote é seguro.',
-      'O que já entrou por importar_arquivo (mesma conta, data, valor e descrição) é reconhecido e vem em duplicateEntries.',
+      'O que já entrou por importar_arquivo (mesma conta, data, valor e descrição) é reconhecido e vem em duplicateEntries. A simulação lista os duplicados: se algum for compra legítima repetida (confirme com o dono), reenvie o lote com forcarDuplicados contendo o externalId dele. Só vale para itens com forceable true; o mesmo source + externalId nunca é forçado.',
+      'Se nada novo foi gravado, batchId vem null, notice explica e previousBatchId aponta a importação original: não a desfaça por causa disso.',
       'Regras: NÃO envie transferências entre contas próprias, pagamento de fatura de cartão nem reembolsos de terceiros (contariam em dobro). Compras no cartão entram pela data da compra, na conta do cartão. Estorno entra como refund na categoria do gasto original.',
       'Fluxo: chame listar_contas_e_categorias, monte o lote, rode com dryRun true, confira o retorno e então rode sem dryRun.',
       'O campo issues do retorno também pode trazer avisos que não são erro (ex.: CARD_NOT_CONFIGURED, com index -1).',
     ].join(' '),
     write: true,
     schema: importSchema,
-    run: (deps, ctx, args) => deps.importEntries(ctx.userId, args),
+    run: (deps, ctx, { forcarDuplicados, ...args }) =>
+      deps.importEntries(ctx.userId, { ...args, forceDuplicates: forcarDuplicados }),
   }),
   define({
     name: 'atualizar_lancamento',
     title: 'Corrigir um lançamento',
     description:
-      'Corrige categoria, descrição, valor, data, tipo, situação, notas, tags, data de lançamento ou estabelecimento de um lançamento (id vem de listar_lancamentos). Lançamento conciliado (conferido) só aceita rótulos: valor, data, data de compensação (postedDate), tipo, situação e conta são recusados até desfazer_conferencia. Não mude o valor de um ajuste de saldo: refaça a conferência com conferir_saldo.',
+      'Corrige categoria, descrição, valor, data, tipo, situação, notas, tags, data de lançamento ou estabelecimento de um lançamento (id vem de listar_lancamentos). Lançamento conciliado (conferido) só aceita rótulos: valor, data, data de compensação (postedDate), tipo, situação e conta são recusados até desfazer_conferencia. Não marca como conferido: isso é só por conferir_saldo. Não mude o valor de um ajuste de saldo: refaça a conferência com conferir_saldo.',
     write: true,
     schema: updateSchema,
     async run(deps, ctx, args) {

@@ -28,10 +28,30 @@ export interface ContentMatches {
 const slot = (entry: ContentEntry) =>
   `${entry.accountId}|${entry.date.toISOString().slice(0, 10)}|${entry.amount}`
 
-const textKey = (text: string) => normalizeForHash(cleanDescription(stripSensitive(text)))
+const textKey = (text: string) => normalizeForHash(cleanDescription(text))
 
-const textKeys = (entry: ContentEntry) =>
-  entry.descriptions.flatMap((text) => (text ? [textKey(text)] : []))
+interface TextKeys {
+  /** A descrição como está: números distintivos ("pedido 1111-1") contam. */
+  raw: string[]
+  /** Sem dados sensíveis, como o arquivo grava. */
+  redacted: string[]
+}
+
+function textKeys(entry: ContentEntry): TextKeys {
+  const texts = entry.descriptions.flatMap((text) => (text ? [text] : []))
+  return {
+    raw: texts.map(textKey),
+    redacted: texts.map((text) => textKey(stripSensitive(text))),
+  }
+}
+
+/**
+ * A redação só vale contra um texto que já veio sem o dado (o gravado pelo arquivo): redigir os
+ * dois lados igualaria descrições que diferem justamente nos números.
+ */
+const sameText = (a: TextKeys, b: TextKeys) =>
+  a.raw.some((key) => b.raw.includes(key) || b.redacted.includes(key)) ||
+  a.redacted.some((key) => b.raw.includes(key))
 
 /** `"2/10"` quando o lançamento diz qual parcela é; parcelas diferentes nunca são o mesmo. */
 function installmentOf(entry: ContentEntry): string | null {
@@ -53,7 +73,7 @@ export function matchByContent(
   incoming: ReadonlyArray<{ index: number; entry: ContentEntry }>,
   existing: ReadonlyArray<ContentEntry & { id: string }>,
 ): ContentMatches {
-  const bySlot = new Map<string, Array<{ id: string; keys: string[]; part: string | null }>>()
+  const bySlot = new Map<string, Array<{ id: string; keys: TextKeys; part: string | null }>>()
   for (const item of existing) {
     const list = bySlot.get(slot(item)) ?? []
     list.push({ id: item.id, keys: textKeys(item), part: installmentOf(item) })
@@ -70,7 +90,7 @@ export function matchByContent(
       (item) =>
         !used.has(item.id) &&
         (part === null || item.part === null || part === item.part) &&
-        keys.some((key) => item.keys.includes(key)),
+        sameText(keys, item.keys),
     )
     if (found) {
       used.add(found.id)

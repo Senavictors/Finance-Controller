@@ -81,7 +81,12 @@ export function importHashFor(source: string, externalId: string): string {
 }
 
 /** Impressão digital do lote (ordem dos lançamentos não importa). */
-export function batchFingerprint(source: string, entries: readonly ImportEntryInput[]): string {
+export function batchFingerprint(
+  source: string,
+  entries: readonly ImportEntryInput[],
+  /** Duplicados forçados depois que o lote já existia: viram um lote próprio. */
+  forced: readonly string[] = [],
+): string {
   const lines = entries
     .map((entry) =>
       [
@@ -97,7 +102,7 @@ export function batchFingerprint(source: string, entries: readonly ImportEntryIn
     )
     .sort()
   return createHash('sha256')
-    .update([source, ...lines].join('\n'))
+    .update([source, ...lines, ...[...forced].sort().map((id) => `forced:${id}`)].join('\n'))
     .digest('hex')
 }
 

@@ -70,7 +70,7 @@ describe('atualizar_lancamento', () => {
       postedDate: '2030-01-06',
       merchantId: 'sintetico-loja',
       kind: 'FEE',
-      status: 'RECONCILED',
+      status: 'PENDING',
     })
     expect(deps.updateTxn).toHaveBeenCalledWith('sintetico-u', 't1', {
       notes: null,
@@ -78,9 +78,17 @@ describe('atualizar_lancamento', () => {
       postedDate: new Date('2030-01-06T12:00:00.000Z'),
       merchantId: 'sintetico-loja',
       kind: 'FEE',
-      status: 'RECONCILED',
+      status: 'PENDING',
     })
     expect(result.avisos).toHaveLength(1)
+  })
+
+  it('recusa marcar como conferido: só o fluxo de conferência faz isso', async () => {
+    const { deps, call } = setup()
+    await expect(async () =>
+      call('atualizar_lancamento', { id: 't1', status: 'RECONCILED' }),
+    ).rejects.toThrow(/status/)
+    expect(deps.updateTxn).not.toHaveBeenCalled()
   })
 
   it('devolve legível a trava do ledger na edição e na exclusão', async () => {

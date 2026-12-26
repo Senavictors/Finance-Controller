@@ -45,6 +45,8 @@ export interface FlowState {
   mappingRequest: CsvMappingRequest | null
   mappingError: string | null
   preview: ImportResult | null
+  /** Duplicados da prévia que o dono marcou para gravar mesmo assim. */
+  forced: string[]
   result: ImportResult | null
   error: FlowError | null
   /** Pedido em andamento; respostas de outros pedidos são descartadas. */
@@ -63,6 +65,7 @@ export type FlowAction =
   | { type: 'COMMIT_STARTED'; requestId: number }
   | { type: 'SUCCEEDED'; requestId: number; result: ImportResult }
   | { type: 'FAILED'; requestId: number; code: string; message?: string; details?: unknown }
+  | { type: 'TOGGLE_FORCED'; externalId: string }
   | { type: 'RESET' }
 
 export const initialFlowState: FlowState = {
@@ -76,6 +79,7 @@ export const initialFlowState: FlowState = {
   mappingRequest: null,
   mappingError: null,
   preview: null,
+  forced: [],
   result: null,
   error: null,
   requestId: 0,
@@ -107,7 +111,7 @@ export function canCommit(state: FlowState): boolean {
     (state.status === 'previewReady' || retrying) &&
     state.file !== null &&
     state.accountId !== null &&
-    (state.preview?.counts.new ?? 0) > 0
+    (state.preview?.counts.new ?? 0) + state.forced.length > 0
   )
 }
 
@@ -189,9 +193,18 @@ export function importFlowReducer(state: FlowState, action: FlowAction): FlowSta
         status: 'previewing',
         requestId: action.requestId,
         preview: null,
+        forced: [],
         error: null,
         passwordError: null,
         mappingError: null,
+      }
+    case 'TOGGLE_FORCED':
+      if (committing || !state.preview) return state
+      return {
+        ...state,
+        forced: state.forced.includes(action.externalId)
+          ? state.forced.filter((id) => id !== action.externalId)
+          : [...state.forced, action.externalId],
       }
     case 'COMMIT_STARTED':
       if (!canCommit(state)) return state
@@ -218,6 +231,7 @@ function requestFrom(state: FlowState, dryRun: boolean): ImportRequest | null {
     kind: state.kind,
     password: state.password,
     mapping: state.mapping,
+    forceDuplicates: dryRun ? [] : state.forced,
   }
 }
 
@@ -278,6 +292,7 @@ export function useImportFlow({ onImported }: { onImported: () => void }) {
     setKind: (kind: ImportKind | null) => changeAndPreview({ type: 'SET_KIND', kind }),
     submitPassword: (password: string) => changeAndPreview({ type: 'SET_PASSWORD', password }),
     submitMapping: (mapping: CsvMapping) => changeAndPreview({ type: 'SET_MAPPING', mapping }),
+    toggleForced: (externalId: string) => dispatch({ type: 'TOGGLE_FORCED', externalId }),
     editMapping: () => dispatch({ type: 'EDIT_MAPPING' }),
     commit: () => void send(state, 'commit'),
     retry: () => void send(state, state.error?.stage ?? 'preview'),

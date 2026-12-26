@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CsvMapping, ImportResult } from './api-types'
-import { sendImport } from './import-api'
+import { buildImportForm, sendImport } from './import-api'
 import {
   canCommit,
   importFlowReducer,
@@ -20,6 +20,8 @@ const result = (patch: Partial<ImportResult['counts']> = {}): ImportResult => ({
   counts: { total: 3, new: 2, duplicate: 1, ignored: 0, error: 0, uncategorized: 1, ...patch },
   period: null,
   warnings: [],
+  duplicateEntries: [],
+  possibleDuplicates: [],
   statement: null,
 })
 
@@ -293,5 +295,27 @@ describe('envio (fetch simulado)', () => {
     expect(await sendImport(request)).toMatchObject({ code: 'FILE_TOO_LARGE' })
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
     expect(await sendImport(request)).toMatchObject({ code: 'NETWORK' })
+  })
+})
+
+describe('duplicados marcados para gravar', () => {
+  const toggle: FlowAction = { type: 'TOGGLE_FORCED', externalId: 'sintetico-item' }
+
+  it('habilita a gravação, desmarca no segundo toque e zera numa nova prévia', () => {
+    const state = ready({ new: 0 })
+    expect(canCommit(state)).toBe(false)
+    const marked = run([toggle], state)
+    expect(marked.forced).toEqual(['sintetico-item'])
+    expect(canCommit(marked)).toBe(true)
+    expect(run([toggle], marked).forced).toEqual([])
+    expect(run([{ type: 'PREVIEW_STARTED', requestId: 2 }], marked).forced).toEqual([])
+  })
+
+  it('vai no formulário só quando há marcados', () => {
+    const request = { file: new File(['x'], 'sintetico.ofx'), accountId: 'a', dryRun: false }
+    expect(buildImportForm(request).has('forceDuplicates')).toBe(false)
+    expect(
+      buildImportForm({ ...request, forceDuplicates: ['sintetico-item'] }).get('forceDuplicates'),
+    ).toBe('["sintetico-item"]')
   })
 })

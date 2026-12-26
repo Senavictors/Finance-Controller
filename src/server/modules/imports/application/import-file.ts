@@ -53,12 +53,16 @@ export interface ImportFileInput {
   dryRun?: boolean
   /** `false`: não guarda o mapeamento informado. Padrão: guarda, como a tela. */
   saveMapping?: boolean
+  /** Identificadores de `duplicateEntries` a gravar mesmo assim (ver `importEntries`). */
+  forceDuplicates?: readonly string[]
 }
 
 export interface ImportFileResult {
   dryRun: boolean
   kind: ImportFileKind
   batchId: string | null
+  previousBatchId: string | null
+  notice: string | null
   counts: {
     /** Linhas de lançamento lidas no arquivo. */
     total: number
@@ -250,6 +254,8 @@ export async function importFile(
     dryRun,
     kind: parsed.kind,
     batchId: null,
+    previousBatchId: null,
+    notice: null,
     counts: {
       total: parsed.rows.length,
       new: 0,
@@ -288,9 +294,12 @@ export async function importFile(
     source: converted.source,
     entries: converted.entries,
     dryRun,
+    forceDuplicates: input.forceDuplicates,
     batch: { kind: parsed.kind, accountId: account.id, label: IMPORT_KIND_LABELS[parsed.kind] },
   })
   result.batchId = imported.batchId
+  result.previousBatchId = imported.previousBatchId
+  result.notice = imported.notice
   result.counts.new = imported.imported
   result.counts.duplicate = imported.duplicates
   result.counts.error += imported.issues.filter((issue) => !issue.warning).length

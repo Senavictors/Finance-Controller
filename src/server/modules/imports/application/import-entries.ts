@@ -36,12 +36,22 @@ export interface ImportEntriesInput {
   dryRun?: boolean
   /** Preenchido pela importação de arquivo: tipo, conta e rótulo do lote no histórico. */
   batch?: ImportBatchOrigin
+  /**
+   * `externalId` dos duplicados por conteúdo a gravar mesmo assim (compra legítima repetida).
+   * Não vale para a chave de importação: reenviar o mesmo item nunca duplica.
+   */
+  forceDuplicates?: readonly string[]
 }
 
 export interface ImportEntriesResult {
   dryRun: boolean
   source: string
+  /** Lote desta gravação; `null` na simulação e quando nada novo foi gravado. */
   batchId: string | null
+  /** Lote anterior com este mesmo conteúdo, quando nada novo foi gravado. */
+  previousBatchId: string | null
+  /** Explica por que não há lote a desfazer, ou que o lote já tinha lançamentos. */
+  notice: string | null
   total: number
   imported: number
   duplicates: number
@@ -72,6 +82,8 @@ export interface DuplicateEntry {
   description: string
   /** Lançamento já gravado; `null` quando reconhecido só pela chave de importação. */
   transactionId: string | null
+  /** `true`: reconhecido pelo conteúdo, pode ir em `forceDuplicates`. */
+  forceable: boolean
 }
 
 const MAX_LISTED_DUPLICATES = 100
@@ -263,6 +275,8 @@ export async function importEntries(
     dryRun,
     source,
     batchId: null,
+    previousBatchId: null,
+    notice: null,
     total: input.entries.length,
     imported: 0,
     duplicates: 0,
@@ -328,22 +342,38 @@ export async function importEntries(
     input.batch !== undefined,
   )
   const existing = new Set(hashed)
-  const describe = (entry: PlannedEntry, transactionId: string | null): DuplicateEntry => ({
+  const force = new Set((input.forceDuplicates ?? []).map((id) => id.trim()))
+  const forced: string[] = []
+  const describe = (
+    entry: PlannedEntry,
+    transactionId: string | null,
+    forceable = false,
+  ): DuplicateEntry => ({
     externalId: entry.externalId,
     date: entry.date.toISOString().slice(0, 10),
     amountCents: signedAmount(entry),
     description: entry.description,
     transactionId,
+    forceable,
   })
   planned.forEach((entry, index) => {
     const same = content.same.get(index)
-    if (same !== undefined) existing.add(entry.importHash)
-    if (existing.has(entry.importHash)) {
-      result.duplicateEntries.push(describe(entry, same ?? null))
+    let possible = content.possible.get(index)
+    if (same !== undefined) {
+      if (force.has(entry.externalId)) {
+        forced.push(entry.externalId)
+        possible = same
+      } else {
+        existing.add(entry.importHash)
+      }
     }
-    const possible = content.possible.get(index)
+    if (existing.has(entry.importHash)) {
+      result.duplicateEntries.push(describe(entry, same ?? null, same !== undefined))
+    }
     if (possible !== undefined) result.possibleDuplicates.push(describe(entry, possible))
   })
+  // Os que dá para forçar primeiro: o corte da lista não pode escondê-los.
+  result.duplicateEntries.sort((a, b) => Number(b.forceable) - Number(a.forceable))
   result.duplicateEntries.splice(MAX_LISTED_DUPLICATES)
   result.possibleDuplicates.splice(MAX_LISTED_DUPLICATES)
 
@@ -406,8 +436,13 @@ export async function importEntries(
   }
 
   // ---- lote e lançamentos -------------------------------------------------------------
-  const fingerprint = batchFingerprint(source, input.entries)
-  const previous = await deps.batches.findByFingerprint(ctx.userId, fingerprint)
+  let fingerprint = batchFingerprint(source, input.entries)
+  let previous = await deps.batches.findByFingerprint(ctx.userId, fingerprint)
+  // Forçado depois da primeira gravação: lote próprio, para o desfazer não levar o original.
+  if (previous && forced.length > 0) {
+    fingerprint = batchFingerprint(source, input.entries, forced)
+    previous = await deps.batches.findByFingerprint(ctx.userId, fingerprint)
+  }
   const batch =
     previous ??
     (await deps.batches.create(ctx.userId, {
@@ -528,5 +563,16 @@ export async function importEntries(
     ...(result.pendingMatches.length > 0 ? { ambiguousCount: result.pendingMatches.length } : {}),
   })
   result.issues = [...result.issues, ...warnings.values()]
+  const earlier = previous && previous.status !== 'UNDONE' ? previous : null
+  if (result.imported === 0) {
+    // Devolver o id aqui convidaria a desfazer a importação original.
+    result.batchId = null
+    result.previousBatchId = earlier?.id ?? null
+    result.notice = earlier
+      ? `Nada novo foi gravado; este conteúdo já tinha sido importado no lote ${earlier.id}.`
+      : 'Nada novo foi gravado; não há lote desta chamada para desfazer.'
+  } else if (earlier && earlier.newCount > 0) {
+    result.notice = `O lote ${batch.id} já tinha lançamentos de um envio anterior: desfazê-lo apaga também aqueles.`
+  }
   return result
 }

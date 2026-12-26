@@ -17,7 +17,17 @@ type Result = Record<string, unknown>
 
 function setup() {
   const env = makeCardsEnv({ today: '2026-10-05' })
-  const batches = new Map<string, { id: string; accountId: string | null; status: string }>()
+  const batches = new Map<
+    string,
+    {
+      id: string
+      fingerprint: string
+      accountId: string | null
+      status: 'PENDING' | 'PROCESSED' | 'UNDONE'
+      newCount: number
+      duplicateCount: number
+    }
+  >()
   const rows = () => [...env.ledgerRepo.txns.values()]
   const accounts = [
     { id: 'chk', name: 'sintetico-conta', isArchived: false, type: 'CHECKING' as const },
@@ -32,13 +42,24 @@ function setup() {
     accounts: { list: async () => accounts, create: unused },
     categories: { list: async () => [], create: unused },
     batches: {
-      findByFingerprint: async () => null,
+      findByFingerprint: async (_userId, fingerprint) =>
+        [...batches.values()].find((batch) => batch.fingerprint === fingerprint) ?? null,
       async create(_userId, input) {
         const id = `sintetico-lote-${batches.size + 1}`
-        batches.set(id, { id, accountId: input.accountId ?? null, status: 'PROCESSED' })
-        return { id, status: 'PENDING', newCount: 0, duplicateCount: 0 }
+        const record = {
+          id,
+          fingerprint: input.fingerprint,
+          accountId: input.accountId ?? null,
+          status: 'PENDING' as const,
+          newCount: 0,
+          duplicateCount: 0,
+        }
+        batches.set(id, record)
+        return { ...record }
       },
-      finish: async () => {},
+      async finish(_userId, id, status, counts) {
+        Object.assign(batches.get(id)!, { status, newCount: counts.newCount })
+      },
       existingHashes: async (_userId, hashes) =>
         new Set(hashes.filter((hash) => rows().some((txn) => txn.importHash === hash))),
       listEntries: async (_userId, { accountIds, from, to }) =>
@@ -104,16 +125,30 @@ function setup() {
     invertSign: false,
     decimalSeparator: ',',
   }
-  const file = (account: string, lines: string[], dryRun = false) =>
+  const file = (account: string, lines: string[], dryRun = false, forcar?: string[]) =>
     call('importar_arquivo', {
+      forcarDuplicados: forcar,
       account,
       contentBase64: Buffer.from(`${lines.join('\n')}\n`).toString('base64'),
       mapping,
       dryRun,
     })
 
-  const lot = (entries: ImportEntryInput[], dryRun = false) =>
-    importEntries(fileDeps, { userId: USER }, { source: 'sintetico-lote', entries, dryRun })
+  const lot = (entries: ImportEntryInput[], dryRun = false, forceDuplicates?: string[]) =>
+    importEntries(
+      fileDeps,
+      { userId: USER },
+      { source: 'sintetico-lote', entries, dryRun, forceDuplicates },
+    )
+  const importTool = (args: unknown) =>
+    findTool('importar_lancamentos', { writeEnabled: true })!.run(
+      {
+        importEntries: (userId: string, input: Parameters<typeof importEntries>[2]) =>
+          importEntries(fileDeps, { userId }, input),
+      } as unknown as ToolDeps,
+      { userId: USER },
+      args,
+    ) as Promise<Result>
   const entry = (
     externalId: string,
     description: string,
@@ -136,7 +171,7 @@ function setup() {
       date: day('2026-10-01'),
       description,
     })
-  return { env, deps, call, file, lot, entry, manual, rows }
+  return { env, deps, call, file, lot, importTool, entry, manual, rows }
 }
 
 const lines = ['01/10/2026;sintetico mercado;-45,90', '02/10/2026;sintetico posto;-10,00']
@@ -317,9 +352,142 @@ describe('duplicado descartado nunca fica sem registro', () => {
         amountCents: -4590,
         description: 'sintetico mercado',
         transactionId: saved,
+        forceable: true,
       },
     ])
     expect(t.rows()).toHaveLength(3)
     t.env.expectConsistent()
+  })
+})
+
+type Listed = { identificador: string; podeForcar: boolean }
+
+describe('forçar duplicado', () => {
+  it('arquivo: descarta e lista; forçando grava uma vez; repetir não grava outra', async () => {
+    const t = setup()
+    await t.manual('sintetico mercado', 4590)
+
+    const preview = await t.file('sintetico-conta', lines, true)
+    const [listed] = preview.duplicados as Listed[]
+    expect(listed).toMatchObject({ podeForcar: true, identificador: expect.any(String) })
+    expect(await t.file('sintetico-conta', lines)).toMatchObject({ novos: 1, jaExistentes: 1 })
+    expect(t.rows()).toHaveLength(2)
+
+    const force = [listed!.identificador]
+    expect(await t.file('sintetico-conta', lines, false, force)).toMatchObject({
+      novos: 1,
+      jaExistentes: 1,
+    })
+    expect(await t.file('sintetico-conta', lines, false, force)).toMatchObject({
+      novos: 0,
+      jaExistentes: 2,
+      duplicados: [{ podeForcar: false }, { podeForcar: false }],
+      loteId: null,
+    })
+    expect(t.rows()).toHaveLength(3)
+    t.env.expectConsistent()
+  })
+
+  it('tool de lote: forcarDuplicados grava o apontado e nunca o mesmo externalId de novo', async () => {
+    const t = setup()
+    await t.file('sintetico-conta', lines)
+    const args = {
+      source: 'sintetico-lote',
+      entries: [t.entry('a', 'sintetico mercado', 4590)],
+    }
+    expect(await t.importTool(args)).toMatchObject({ imported: 0, duplicates: 1 })
+    const force = { ...args, forcarDuplicados: ['a'] }
+    expect(await t.importTool(force)).toMatchObject({ imported: 1, duplicates: 0 })
+    expect(await t.importTool(force)).toMatchObject({
+      imported: 0,
+      duplicates: 1,
+      duplicateEntries: [{ externalId: 'a', forceable: false }],
+    })
+    expect(t.rows()).toHaveLength(3)
+  })
+
+  it('forçado depois vai para lote próprio: desfazê-lo não leva o original', async () => {
+    const t = setup()
+    await t.manual('sintetico mercado', 4590)
+    const first = await t.file('sintetico-conta', lines)
+    const preview = await t.file('sintetico-conta', lines, true)
+    const listed = (preview.duplicados as Array<Listed & { descricao: string }>).find(
+      (item) => item.podeForcar,
+    )!
+    const forced = await t.file('sintetico-conta', lines, false, [listed.identificador])
+    expect(forced).toMatchObject({ novos: 1 })
+    expect(forced.loteId).not.toBe(first.loteId)
+
+    expect(await t.call('desfazer_importacao', { id: forced.loteId, dryRun: false })).toMatchObject(
+      { quantidadeApagada: 1 },
+    )
+    expect(t.rows()).toHaveLength(2)
+  })
+})
+
+describe('reenvio sem nada novo', () => {
+  it('não devolve o lote original como desfazível e aponta qual foi', async () => {
+    const t = setup()
+    const first = await t.file('sintetico-conta', lines)
+    const again = await t.file('sintetico-conta', lines)
+
+    expect(first.loteId).toEqual(expect.any(String))
+    expect(first).not.toHaveProperty('loteAnteriorId')
+    expect(again).toMatchObject({
+      novos: 0,
+      loteId: null,
+      loteAnteriorId: first.loteId,
+      aviso: `Nada novo foi gravado; este conteúdo já tinha sido importado no lote ${first.loteId as string}.`,
+    })
+  })
+
+  it('lote normalizado: batchId null e previousBatchId com o original', async () => {
+    const t = setup()
+    const entries = [t.entry('a', 'sintetico cafe', 500)]
+    const first = await t.lot(entries)
+    expect(await t.lot(entries)).toMatchObject({
+      batchId: null,
+      previousBatchId: first.batchId,
+      duplicates: 1,
+    })
+  })
+
+  it('tudo já gravado por outro caminho: sem lote e sem anterior', async () => {
+    const t = setup()
+    await t.manual('sintetico mercado', 4590)
+    await t.manual('sintetico posto extra', 1)
+    await t.lot([t.entry('b', 'sintetico posto', 1000, { date: '2026-10-02' })])
+    const result = await t.file('sintetico-conta', lines)
+    expect(result).toMatchObject({ loteId: null, aviso: expect.stringContaining('Nada novo') })
+    expect(result).not.toHaveProperty('loteAnteriorId')
+  })
+})
+
+describe('números distintivos na descrição', () => {
+  it('pedidos diferentes com mesma data e valor não são o mesmo lançamento', async () => {
+    const t = setup()
+    await t.manual('sintetico pedido 1111-1', 4590)
+    const other = await t.file('sintetico-conta', lines, true)
+    expect(other).toMatchObject({ jaExistentes: 0 })
+
+    const result = await t.lot([t.entry('a', 'sintetico pedido 2222-2', 4590)], true)
+    expect(result).toMatchObject({ duplicates: 0 })
+  })
+})
+
+describe('desfazer só o que o lote gravou', () => {
+  it('não apaga o criado à mão nem o do outro lote que foi reconhecido', async () => {
+    const t = setup()
+    await t.manual('sintetico mercado', 4590)
+    await t.lot([t.entry('b', 'sintetico posto', 1000, { date: '2026-10-02' })])
+    const imported = await t.file('sintetico-conta', [...lines, '03/10/2026;sintetico pao;-5,00'])
+    expect(imported).toMatchObject({ novos: 1, jaExistentes: 2 })
+
+    const undone = await t.call('desfazer_importacao', { id: imported.loteId, dryRun: false })
+    expect(undone).toMatchObject({
+      quantidadeApagada: 1,
+      apagados: [{ descricao: 'sintetico pao' }],
+    })
+    expect(t.rows().map((txn) => txn.description)).toEqual(['sintetico mercado', 'sintetico posto'])
   })
 })

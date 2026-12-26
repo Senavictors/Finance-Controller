@@ -36,6 +36,8 @@ const fieldsSchema = z.object({
   dryRun: z.enum(['true', 'false']).optional(),
 })
 
+const forcedSchema = z.array(z.string().min(1).max(300)).max(100).optional()
+
 const tooLarge = () =>
   new FileImportError('FILE_TOO_LARGE', 'Arquivo maior que 4 MB. Exporte um período menor.')
 
@@ -79,7 +81,18 @@ export async function readImportRequest(request: Request): Promise<ImportFileInp
     }
   }
 
+  let forced: unknown
+  const rawForced = text(form, 'forceDuplicates')
+  if (rawForced !== undefined) {
+    try {
+      forced = JSON.parse(rawForced)
+    } catch {
+      forced = null
+    }
+  }
+
   return {
+    forceDuplicates: forcedSchema.parse(forced),
     bytes: new Uint8Array(await file.arrayBuffer()),
     accountId: fields.accountId,
     kind: fields.kind,

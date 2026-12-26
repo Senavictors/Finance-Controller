@@ -51,6 +51,17 @@ describe('readImportRequest', () => {
     expect(input.mapping).toBeUndefined()
   })
 
+  it('lê os duplicados forçados e recusa lista malformada', async () => {
+    const base = { file: new Blob(['x']), accountId: 'acc1' }
+    const input = await readImportRequest(
+      request({ ...base, forceDuplicates: '["sintetico-item"]' }),
+    )
+    expect(input.forceDuplicates).toEqual(['sintetico-item'])
+    expect(await codeOf(readImportRequest(request({ ...base, forceDuplicates: '{' })))).toBe(
+      'ZodError',
+    )
+  })
+
   it('4 MB passa; 4 MB + 1 byte é recusado', async () => {
     const exact = await readImportRequest(
       request({ file: new Blob([new Uint8Array(MAX_IMPORT_FILE_BYTES)]), accountId: 'acc1' }),

@@ -374,7 +374,7 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
             saldo: reais(point.balanceCents),
             eventos: point.events.map(dueOut),
           })),
-          floorCents: reais(view.floorCents),
+          pisoDoSaldo: reais(view.floorCents),
           overdraftUse: view.overdraftUse.map((use) => ({
             conta: name.account(use.accountId),
             usado: reais(use.usedCents),

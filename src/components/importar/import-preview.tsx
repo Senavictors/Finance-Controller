@@ -1,6 +1,7 @@
 import { AmountText, Banner, Button, GlassCard } from '@/components/fc'
 
 import type { ImportResult } from './api-types'
+import { ImportDuplicates } from './import-duplicates'
 import {
   PDF_EXPERIMENTAL_MESSAGE,
   PDF_EXPERIMENTAL_TITLE,
@@ -23,6 +24,8 @@ function Count({ label, value }: { label: string; value: number }) {
 
 export function ImportPreview({
   preview,
+  forced,
+  onToggleForced,
   committing,
   errorMessage,
   onCommit,
@@ -30,6 +33,9 @@ export function ImportPreview({
   onClear,
 }: {
   preview: ImportResult
+  /** Duplicados marcados para gravar mesmo assim. */
+  forced: string[]
+  onToggleForced: (externalId: string) => void
   committing: boolean
   /** Falha ao gravar: a prévia continua na tela para tentar de novo. */
   errorMessage: string | null
@@ -41,6 +47,7 @@ export function ImportPreview({
   const warnings = groupWarnings(preview.warnings)
   const strong = warnings.filter((warning) => warning.strong)
   const notes = warnings.filter((warning) => !warning.strong)
+  const toImport = counts.new + forced.length
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -82,6 +89,14 @@ export function ImportPreview({
         ) : null}
       </GlassCard>
 
+      <ImportDuplicates
+        duplicates={preview.duplicateEntries}
+        possible={preview.possibleDuplicates}
+        forced={forced}
+        disabled={committing}
+        onToggle={onToggleForced}
+      />
+
       {isPdfKind(preview.kind) ? (
         <Banner tone="info" title={PDF_EXPERIMENTAL_TITLE}>
           {PDF_EXPERIMENTAL_MESSAGE}
@@ -108,17 +123,17 @@ export function ImportPreview({
       {errorMessage ? <Banner tone="pend" title={errorMessage} /> : null}
 
       <div className="flex flex-col gap-2">
-        {counts.new === 0 ? (
+        {toImport === 0 ? (
           <p className="fc-text-body text-fc-text text-center">
             {counts.duplicate > 0
               ? 'Nada novo neste arquivo.'
               : 'Nenhum lançamento para importar neste arquivo.'}
           </p>
         ) : null}
-        <Button size="lg" loading={committing} disabled={counts.new === 0} onClick={onCommit}>
+        <Button size="lg" loading={committing} disabled={toImport === 0} onClick={onCommit}>
           {errorMessage
             ? 'Tentar de novo'
-            : `Importar ${plural(counts.new, 'lançamento', 'lançamentos')}`}
+            : `Importar ${plural(toImport, 'lançamento', 'lançamentos')}`}
         </Button>
         {onEditMapping ? (
           <Button variant="glass" disabled={committing} onClick={onEditMapping}>

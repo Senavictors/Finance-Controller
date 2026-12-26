@@ -39,17 +39,28 @@ const item = ({ transactionId, date, amountCents, description }: UndoItem) => ({
 })
 
 const duplicate = (entry: ImportFileResult['duplicateEntries'][number]) => ({
+  identificador: entry.externalId,
   data: entry.date,
   valor: reais(entry.amountCents),
   descricao: entry.description,
   lancamentoId: entry.transactionId,
 })
 
+const discarded = (entry: ImportFileResult['duplicateEntries'][number]) => ({
+  ...duplicate(entry),
+  podeForcar: entry.forceable,
+})
+
 /** A amostra de CSV volta para o agente montar o mapping: sem CPF, conta nem cartão. */
 function redactSample(details: unknown): unknown {
-  const sample = details as { sampleRows?: string[][] } | undefined
-  if (!sample?.sampleRows) return details
-  return { ...sample, sampleRows: sample.sampleRows.map((row) => row.map(stripSensitive)) }
+  const sample = details as { headers?: string[]; sampleRows?: string[][] } | undefined
+  if (!sample) return details
+  // Sem cabeçalho no arquivo, `headers` é a primeira linha de dados.
+  return {
+    ...sample,
+    headers: sample.headers?.map(stripSensitive),
+    sampleRows: sample.sampleRows?.map((row) => row.map(stripSensitive)),
+  }
 }
 
 /** O corpo do MCP é limitado a 4 MB e o base64 cresce um terço. */
@@ -60,16 +71,18 @@ const PDF_PASSWORD_MESSAGE =
 
 function decodeFile(content: string): Uint8Array {
   const text = content.replace(/^data:[^,]*;base64,/, '').replace(/\s+/g, '')
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
-    throw new ToolError('contentBase64 não é um base64 válido.')
-  }
-  const bytes = Buffer.from(text, 'base64')
-  if (bytes.byteLength > MAX_TOOL_FILE_BYTES) {
+  // Pelo comprimento, antes de validar e alocar os bytes.
+  const size =
+    Math.floor((text.length * 3) / 4) - (text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0)
+  if (size > MAX_TOOL_FILE_BYTES) {
     throw new ToolError(
       'Arquivo maior que 3 MB, o limite pelo conector. Exporte um período menor ou use a tela.',
     )
   }
-  return new Uint8Array(bytes)
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
+    throw new ToolError('contentBase64 não é um base64 válido.')
+  }
+  return new Uint8Array(Buffer.from(text, 'base64'))
 }
 
 const importFileSchema = z.object({
@@ -82,6 +95,13 @@ const importFileSchema = z.object({
     .boolean()
     .optional()
     .describe('Guarda o mapping informado para a conta ao gravar (padrão true).'),
+  forcarDuplicados: z
+    .array(z.string().min(1).max(300))
+    .max(100)
+    .optional()
+    .describe(
+      'identificador de itens de duplicados (podeForcar true) a gravar mesmo assim, por serem compras legítimas repetidas.',
+    ),
   dryRun: z.boolean().default(true).describe('true: só a prévia, nada é gravado.'),
 })
 
@@ -91,7 +111,8 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
   description: [
     'Importa um arquivo OFX, CSV ou PDF sem senha para uma conta, igual à tela Importar. Comece com dryRun=true (padrão), mostre a prévia ao dono e só então chame com dryRun=false.',
     'Reenviar o mesmo arquivo não duplica. Também é reconhecido o que já entrou por importar_lancamentos, pela tela ou por tool com a mesma conta, data, valor e descrição: aparece em duplicados e não é gravado. possiveisDuplicados tem mesma conta, data e valor com outra descrição e SERÁ gravado: confira com o dono.',
-    'A resposta da gravação traz loteId; desfazer_importacao desfaz o lote.',
+    'A simulação lista os duplicados: se algum for compra legítima repetida (confirme com o dono), reenvie o mesmo arquivo com forcarDuplicados contendo o identificador dele. Reenvio do mesmo item nunca é forçado (podeForcar false), e repetir a chamada não grava de novo.',
+    'A resposta da gravação traz loteId; desfazer_importacao desfaz o lote. Se nada novo foi gravado, loteId vem null, aviso explica e loteAnteriorId aponta a importação original: não a desfaça por causa disso.',
     'CSV com colunas não reconhecidas devolve precisaDeMapeamento com os cabeçalhos: repita com mapping. PDF protegido por senha só pela tela: não peça a senha.',
   ].join(' '),
   write: true,
@@ -108,6 +129,7 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
         kind: args.kind,
         mapping: args.mapping,
         saveMapping: args.saveMapping,
+        forceDuplicates: args.forcarDuplicados,
         dryRun: args.dryRun,
       })
       return {
@@ -115,10 +137,12 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
         formato: result.kind,
         conta: account.name,
         loteId: result.batchId,
+        ...(result.previousBatchId ? { loteAnteriorId: result.previousBatchId } : {}),
+        ...(result.notice ? { aviso: result.notice } : {}),
         linhas: result.counts.total,
         novos: result.counts.new,
         jaExistentes: result.counts.duplicate,
-        duplicados: result.duplicateEntries.map(duplicate),
+        duplicados: result.duplicateEntries.map(discarded),
         possiveisDuplicados: result.possibleDuplicates.map(duplicate),
         ignorados: result.counts.ignored,
         comErro: result.counts.error,

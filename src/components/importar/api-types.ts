@@ -45,6 +45,16 @@ export interface ImportWarning {
   message: string
 }
 
+export interface ImportDuplicate {
+  externalId: string
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  /** Reconhecido pelo conteúdo: o dono pode mandar gravar mesmo assim. */
+  forceable: boolean
+}
+
 export interface ImportResult {
   dryRun: boolean
   kind: ImportKind
@@ -52,6 +62,8 @@ export interface ImportResult {
   counts: ImportCounts
   period: { from: string; to: string } | null
   warnings: ImportWarning[]
+  duplicateEntries: ImportDuplicate[]
+  possibleDuplicates: ImportDuplicate[]
   statement: {
     dueDate: string | null
     closingDate: string | null

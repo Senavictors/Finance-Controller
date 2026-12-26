@@ -23,8 +23,8 @@ Endpoint `POST /api/mcp`: Streamable HTTP sem estado (cada POST devolve um JSON)
 | `resumo_financeiro` | leitura | Totais, mês a mês, categorias, contas, maiores gastos e diagnóstico do período |
 | `listar_lancamentos` | leitura | Lançamentos do período com filtro por conta, categoria, texto e situação (`status`), `incluirForaDoOrcamento` e paginação por `cursor` |
 | `listar_contas_e_categorias` | leitura | Nomes válidos para usar na importação |
-| `importar_lancamentos` | escrita | Grava um lote normalizado (ver [`../domain/imports.md`](../domain/imports.md)); aceita `dryRun` |
-| `atualizar_lancamento` | escrita | Corrige categoria, descrição, valor, data, situação, `postedDate`, `merchantId`, notas, tags e `kind`; conferido só aceita rótulos |
+| `importar_lancamentos` | escrita | Grava um lote normalizado (ver [`../domain/imports.md`](../domain/imports.md)); aceita `dryRun` e `forcarDuplicados` |
+| `atualizar_lancamento` | escrita | Corrige categoria, descrição, valor, data, situação (`CLEARED`, `PENDING` ou `PLANNED`; não marca como conferido), `postedDate`, `merchantId`, notas, tags e `kind`; conferido só aceita rótulos |
 | `excluir_lancamento` | escrita, destrutiva | Apaga um lançamento |
 
 Erros de regra voltam como resultado da tool com `isError: true` e mensagem em português; erro interno vira "Falha ao executar a tool." (sem detalhe).
@@ -58,10 +58,26 @@ O conector é a interface principal do dono: toda função do app tem leitura, c
 | `atualizar_categoria` | `sortOrder`, `archived` |
 | `criar_recorrencia`, `atualizar_recorrencia` | `amountTolerancePct`, `dayTolerance`, `merchantId` |
 | `listar_para_revisao` | `limit`, `offset` |
+| `criar_compra_no_cartao` | `merchantId` |
+| `criar_transferencia` | `tags` |
+| `importar_arquivo`, `importar_lancamentos` | `forcarDuplicados` |
+
+Removido: `atualizar_lancamento` não aceita mais `status: "RECONCILED"`. Conferir é só por `conferir_saldo`, que é o que `desfazer_conferencia` consegue destravar.
+
+### Campos de resposta acrescentados na FC2-EX-14
+
+- `consultar_disponivel`: `cashSeries` (`data`, `saldo`, `eventos`), `pisoDoSaldo` e `overdraftUse` (`conta`, `usado`, `limite`), em reais.
+- `listar_dividas`: `contaId`, `conta`, `categoriaId`, `categoria`, `notas`, `multaPorAtraso`, `jurosDeMoraMensal` e `contratadoEm`.
 
 ### Importação por arquivo
 
-`importar_arquivo` recebe `account`, `contentBase64` (até 3 MB), `filename`, `kind`, `mapping`, `saveMapping` e `dryRun` (padrão `true`: nada é gravado). A resposta traz `novos`, `jaExistentes`, `duplicados`, `possiveisDuplicados` (serão gravados) e, na gravação, `loteId`, que `desfazer_importacao` aceita. O critério de duplicado está em [`../domain/imports.md`](../domain/imports.md). Não há campo de senha: PDF protegido só é importado pela tela.
+`importar_arquivo` recebe `account`, `contentBase64` (até 3 MB), `filename`, `kind`, `mapping`, `saveMapping` e `dryRun` (padrão `true`: nada é gravado). A resposta traz `novos`, `jaExistentes`, `duplicados` (com `identificador` e `podeForcar`), `possiveisDuplicados` (serão gravados) e, na gravação, `loteId`, que `desfazer_importacao` aceita. O critério de duplicado está em [`../domain/imports.md`](../domain/imports.md). Não há campo de senha: PDF protegido só é importado pela tela.
+
+### Duplicados e reenvio
+
+**Forçar.** A simulação lista os duplicados. Se algum for compra legítima repetida, reenvie o mesmo conteúdo com `forcarDuplicados: ["..."]`: em `importar_arquivo`, o `identificador` de `duplicados` com `podeForcar: true`; em `importar_lancamentos`, o `externalId` de `duplicateEntries` com `forceable: true`. Item reconhecido pela chave de importação (reenvio do mesmo item) nunca é forçado, então repetir a chamada não grava outra cópia. Se o conteúdo já tinha um lote, os forçados vão para um lote novo, e desfazê-lo não apaga o original.
+
+**Nada novo gravado.** `loteId` (em `importar_lancamentos`, `batchId`) vem `null`, com `aviso` (`notice`). Se o mesmo conteúdo já tinha lote não desfeito, `loteAnteriorId` (`previousBatchId`) o aponta, só como informação. `importar_lancamentos` não tem `clientRequestId`: a idempotência é `source` + `externalId`.
 
 ### Cuidados conhecidos
 

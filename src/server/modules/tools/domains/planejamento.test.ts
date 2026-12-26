@@ -264,7 +264,7 @@ describe('disponível e recorrências completos', () => {
     expect(await call('consultar_disponivel')).toMatchObject({
       obrigacoes: [{ id: 'sintetico-previsto' }],
       cashSeries: [{ saldo: 50, eventos: [{ id: 'sintetico-previsto', valor: 10 }] }],
-      floorCents: -200,
+      pisoDoSaldo: -200,
       overdraftUse: [{ conta: 'sintetico-conta', usado: 5, limite: 200 }],
     })
   })
