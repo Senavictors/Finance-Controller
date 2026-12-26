@@ -34,6 +34,7 @@ import {
   listSeries,
   updateSeries,
 } from '@/server/modules/recurring'
+import { runDailyJob } from '@/server/modules/recurring/application/run-daily-job'
 import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
 
 import type { PlanejamentoDeps } from './planejamento'
@@ -68,6 +69,7 @@ export function getPlanejamentoDeps(): PlanejamentoDeps {
     updateSeries: (userId, id, input) => updateSeries(userId, id, input, getRecurringDeps()),
     deactivateSeries: (userId, id) => deactivateSeries(userId, id, getRecurringDeps()),
     listOutstanding: (userId, today) => listOutstanding(userId, today, getRecurringDeps()),
+    runDailyJob: (userId) => runDailyJob(getRecurringDeps(), { userId }),
     confirmPlanned: (userId, input) => confirmPlanned(userId, input, getRecurringDeps()),
 
     listGoals: async (userId, options) => (await listGoals(userId, options, getGoalsDeps())).goals,

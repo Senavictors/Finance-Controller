@@ -4,6 +4,7 @@ import { getAccountsService } from '@/server/modules/accounts/service'
 import { createPrismaCategoryRepository } from '@/server/modules/categories'
 import { runImportEntries } from '@/server/modules/imports/service'
 import { getLedgerService } from '@/server/modules/ledger/service'
+import { getMerchantsService } from '@/server/modules/merchants/service'
 import { getFinancialReport, listReportTxns } from '@/server/modules/reports/service'
 
 import { getCartoesDeps } from './domains/cartoes-deps'
@@ -17,6 +18,7 @@ import { getDividasRendaDeps } from './domains/dividas-renda-deps'
 import { getPlanejamentoDeps } from './domains/planejamento-deps'
 import { getRegrasDeps } from './domains/regras-deps'
 import { getRelatoriosDeps } from './domains/relatorios-deps'
+import { createLedgerMutations } from './ledger-mutations'
 import type { DomainDeps, ToolDeps } from './registry'
 
 let deps: ToolDeps | undefined
@@ -61,6 +63,11 @@ function lazyDomains(): DomainDeps {
   }
 }
 
+const mutations = () =>
+  createLedgerMutations(getLedgerService(), (userId, merchantId) =>
+    getMerchantsService().refreshMerchantMemory(userId, merchantId),
+  )
+
 export function getToolDeps(): ToolDeps {
   if (deps) return deps
   const categories = createPrismaCategoryRepository(prisma)
@@ -87,12 +94,8 @@ export function getToolDeps(): ToolDeps {
       }))
     },
     importEntries: runImportEntries,
-    async updateTxn(userId, id, patch) {
-      await getLedgerService().updateTransaction({ userId }, id, patch)
-    },
-    async deleteTxn(userId, id) {
-      await getLedgerService().deleteTransaction({ userId }, id)
-    },
+    updateTxn: (userId, id, patch) => mutations().update(userId, id, patch),
+    deleteTxn: (userId, id) => mutations().remove(userId, id),
     dominios: lazyDomains(),
   }
   return deps

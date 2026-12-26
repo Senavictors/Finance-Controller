@@ -6,6 +6,7 @@
 import { z } from 'zod'
 
 import type { ImportEntriesInput, ImportEntriesResult } from '@/server/modules/imports'
+import { isLedgerError, isReservedTag, type UpdateTransactionInput } from '@/server/modules/ledger'
 import type { FinancialReport, ReportTxn } from '@/server/modules/reports'
 
 import { CARTOES_TOOLS, type CartoesDeps } from './domains/cartoes'
@@ -106,15 +107,39 @@ const listSchema = periodSchema.extend({
   category: z.string().optional().describe('Filtra pelo nome ou chave da categoria (ou da raiz).'),
   search: z.string().optional().describe('Trecho da descrição.'),
   limit: z.number().int().min(1).max(500).optional().describe('Padrão 100.'),
+  status: z.enum(['PLANNED', 'PENDING', 'CLEARED', 'RECONCILED']).optional(),
+  incluirForaDoOrcamento: z
+    .boolean()
+    .optional()
+    .describe(
+      'true: inclui o que fica fora do orçamento (transferências, pagamentos de fatura, ajustes).',
+    ),
+  cursor: z.string().min(1).optional().describe('proximoCursor da resposta anterior.'),
 })
 
 const updateSchema = z.object({
   id: z.string().min(1),
   category: z.string().nullish().describe('Nova categoria (chave ou nome); null remove.'),
   description: z.string().min(1).max(200).optional(),
-  amountCents: z.number().int().positive().optional(),
+  amountCents: z
+    .number()
+    .int()
+    .min(-2_000_000_000)
+    .max(2_000_000_000)
+    .refine((value) => value !== 0, 'O valor não pode ser zero')
+    .optional()
+    .describe('Centavos, positivo; só em ADJUSTMENT leva sinal.'),
   date: dateString.optional(),
-  status: z.enum(['CLEARED', 'PENDING', 'PLANNED']).optional(),
+  status: z.enum(['CLEARED', 'PENDING', 'PLANNED', 'RECONCILED']).optional(),
+  postedDate: dateString.nullable().optional().describe('Data de lançamento no banco; null limpa.'),
+  merchantId: z.string().min(1).max(64).nullable().optional().describe('null remove.'),
+  notes: z.string().trim().max(2000).nullable().optional().describe('null limpa.'),
+  tags: z
+    .array(z.string().trim().min(1).max(40))
+    .max(20)
+    .optional()
+    .describe('Substitui as tags. A tag reservada "saldo-inicial" é ignorada.'),
+  kind: z.enum(['EXPENSE', 'INCOME', 'FEE', 'INTEREST', 'ADJUSTMENT']).optional(),
 })
 
 const deleteSchema = z.object({ id: z.string().min(1) })
@@ -136,7 +161,12 @@ export interface ToolDeps {
       description?: string
       amount?: number
       date?: Date
-      status?: 'CLEARED' | 'PENDING' | 'PLANNED'
+      status?: UpdateTransactionInput['status']
+      postedDate?: Date | null
+      merchantId?: string | null
+      notes?: string | null
+      tags?: string[]
+      kind?: UpdateTransactionInput['kind']
     },
   ): Promise<void>
   deleteTxn(userId: string, id: string): Promise<void>
@@ -184,6 +214,16 @@ function define<S extends z.ZodType>(tool: {
 
 const reais = (cents: number) => Math.round(cents) / 100
 const norm = (value: string) => value.trim().toLocaleLowerCase('pt-BR')
+
+/** Travas do ledger chegam ao agente com a mensagem em português. */
+async function ledgerGuard(run: () => Promise<void>): Promise<void> {
+  try {
+    await run()
+  } catch (error) {
+    if (isLedgerError(error)) throw new ToolError(error.message)
+    throw error
+  }
+}
 
 const BASE_TOOLS: readonly ToolDefinition[] = [
   define({
@@ -247,7 +287,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'listar_lancamentos',
     title: 'Listar lançamentos',
     description:
-      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria e texto. Valor em reais, assinado (negativo = saída).',
+      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria, texto e situação. Valor em reais, assinado (negativo = saída). Sem incluirForaDoOrcamento, transferências e ajustes não aparecem. Detalhes em detalhar_lancamento.',
     write: false,
     schema: listSchema,
     async run(deps, ctx, args) {
@@ -256,7 +296,8 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
       const category = args.category ? norm(args.category) : null
       const search = args.search ? norm(args.search) : null
       const matches = txns
-        .filter((txn) => !txn.excludeFromBudget)
+        .filter((txn) => args.incluirForaDoOrcamento || !txn.excludeFromBudget)
+        .filter((txn) => !args.status || txn.status === args.status)
         .filter((txn) => !account || norm(txn.account.name) === account)
         .filter(
           (txn) =>
@@ -268,10 +309,18 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
         .filter((txn) => !search || norm(txn.description).includes(search))
         .reverse()
       const limit = args.limit ?? 100
+      let start = 0
+      if (args.cursor) {
+        const at = matches.findIndex((txn) => txn.id === args.cursor)
+        if (at < 0) throw new ToolError('Cursor inválido para este período e estes filtros.')
+        start = at + 1
+      }
+      const page = matches.slice(start, start + limit)
       return {
         total: matches.length,
         soma: reais(matches.reduce((sum, txn) => sum + txn.amount, 0)),
-        lancamentos: matches.slice(0, limit).map((txn) => ({
+        ...(start + limit < matches.length ? { proximoCursor: page[page.length - 1]!.id } : {}),
+        lancamentos: page.map((txn) => ({
           id: txn.id,
           data: txn.date.toISOString().slice(0, 10),
           descricao: txn.description,
@@ -280,6 +329,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
           conta: txn.account.name,
           situacao: txn.status,
           tags: txn.tags,
+          ...(txn.excludeFromBudget ? { foraDoOrcamento: true } : {}),
         })),
       }
     },
@@ -324,7 +374,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'atualizar_lancamento',
     title: 'Corrigir um lançamento',
     description:
-      'Corrige categoria, descrição, valor, data ou situação de um lançamento existente (id vem de listar_lancamentos). Não mude o valor de um ajuste de saldo: refaça a conferência com conferir_saldo.',
+      'Corrige categoria, descrição, valor, data, tipo, situação, notas, tags, data de lançamento ou estabelecimento de um lançamento (id vem de listar_lancamentos). Lançamento conciliado só aceita rótulos. Não mude o valor de um ajuste de saldo: refaça a conferência com conferir_saldo.',
     write: true,
     schema: updateSchema,
     async run(deps, ctx, args) {
@@ -339,14 +389,30 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
         if (!found) throw new ToolError(`Categoria não encontrada: ${args.category}.`)
         categoryId = found.id
       }
-      await deps.updateTxn(ctx.userId, args.id, {
+      const patch = {
+        ...(args.postedDate !== undefined
+          ? {
+              postedDate: args.postedDate ? new Date(`${args.postedDate}T12:00:00.000Z`) : null,
+            }
+          : {}),
+        ...(args.merchantId !== undefined ? { merchantId: args.merchantId } : {}),
+        ...(args.notes !== undefined ? { notes: args.notes } : {}),
+        ...(args.tags !== undefined ? { tags: args.tags } : {}),
+        ...(args.kind ? { kind: args.kind } : {}),
         ...(categoryId !== undefined ? { categoryId } : {}),
         ...(args.description ? { description: args.description } : {}),
         ...(args.amountCents ? { amount: args.amountCents } : {}),
         ...(args.date ? { date: new Date(`${args.date}T12:00:00.000Z`) } : {}),
         ...(args.status ? { status: args.status } : {}),
-      })
-      return { ok: true, id: args.id }
+      }
+      await ledgerGuard(() => deps.updateTxn(ctx.userId, args.id, patch))
+      return {
+        ok: true,
+        id: args.id,
+        ...(args.tags?.some(isReservedTag)
+          ? { avisos: ['A tag "saldo-inicial" é reservada pelo sistema e foi ignorada.'] }
+          : {}),
+      }
     },
   }),
   define({
@@ -358,7 +424,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     destructive: true,
     schema: deleteSchema,
     async run(deps, ctx, args) {
-      await deps.deleteTxn(ctx.userId, args.id)
+      await ledgerGuard(() => deps.deleteTxn(ctx.userId, args.id))
       return { ok: true, id: args.id }
     },
   }),

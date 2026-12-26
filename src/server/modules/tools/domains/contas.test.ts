@@ -81,6 +81,7 @@ function setup() {
       pendingUntilDate: 0,
     })),
     listReconciliations: vi.fn(async () => []),
+    reorderAccounts: vi.fn(async () => {}),
   } satisfies ContasDeps
 }
 
@@ -197,5 +198,131 @@ describe('idempotência por clientRequestId (contas)', () => {
     const again = await call(deps, 'criar_conta', args)
     expect(deps.createAccount).toHaveBeenCalledTimes(1)
     expect(again).toEqual({ ...first, jaExistia: true })
+  })
+})
+
+describe('campos das telas e rotas (contas e lançamentos)', () => {
+  it('detalhar_lancamento devolve notas, datas, fatura, série e vínculo', async () => {
+    const deps = setup()
+    deps.getTransaction.mockResolvedValue(
+      txn({
+        postedDate: new Date('2027-01-06T12:00:00.000Z'),
+        notes: 'sintetico-nota',
+        tags: ['pix'],
+        review: 'NEEDS_REVIEW',
+        merchantId: 'sintetico-loja',
+        transferId: 'sintetico-par',
+        statementKey: '2027-01',
+        seriesId: 'sintetico-serie',
+      }),
+    )
+    expect(await call(deps, 'detalhar_lancamento', { id: 'x' })).toMatchObject({
+      conta: 'sintetico-corrente',
+      valor: -5,
+      dataDeLancamento: '2027-01-06',
+      notas: 'sintetico-nota',
+      tags: ['pix'],
+      revisao: 'NEEDS_REVIEW',
+      estabelecimentoId: 'sintetico-loja',
+      transferenciaId: 'sintetico-par',
+      fatura: '2027-01',
+      serieId: 'sintetico-serie',
+    })
+  })
+
+  it('criar_lancamento aceita tarifa, juros, ajuste com sinal e campos extras', async () => {
+    const deps = setup()
+    for (const kind of ['fee', 'interest']) {
+      await call(deps, 'criar_lancamento', { ...expense, kind })
+    }
+    await call(deps, 'criar_lancamento', {
+      ...expense,
+      category: undefined,
+      kind: 'adjustment',
+      amountCents: -700,
+      tags: ['pix'],
+      postedDate: '2027-01-06',
+      merchantId: 'sintetico-loja',
+      clientRequestId: 'sintetico-req-9',
+    })
+    const inputs = (deps.createTransaction.mock.calls as unknown[][]).map((c) => c[1])
+    expect(inputs).toMatchObject([
+      { kind: 'FEE' },
+      { kind: 'INTEREST' },
+      {
+        kind: 'ADJUSTMENT',
+        amount: -700,
+        tags: ['pix'],
+        postedDate: new Date('2027-01-06T12:00:00.000Z'),
+        merchantId: 'sintetico-loja',
+        review: 'REVIEWED',
+      },
+    ])
+    expect(deps.createTransaction).toHaveBeenLastCalledWith(
+      'sintetico-user',
+      expect.anything(),
+      'sintetico-req-9',
+    )
+  })
+
+  it('criar_transferencia repassa tags e avisa da reservada', async () => {
+    const deps = setup()
+    const result = await call(deps, 'criar_transferencia', {
+      fromAccount: 'sintetico-corrente',
+      toAccount: 'sintetico-poupanca',
+      amountCents: 100,
+      date: '2027-01-05',
+      tags: ['saldo-inicial', 'pix'],
+    })
+    expect(deps.createTransfer).toHaveBeenCalledWith(
+      'sintetico-user',
+      expect.objectContaining({ tags: ['saldo-inicial', 'pix'] }),
+      undefined,
+    )
+    expect(result).toHaveProperty('avisos')
+  })
+
+  it('criar_conta e atualizar_conta repassam bandeira, cor e ícone', async () => {
+    const deps = setup()
+    const view = account('a9', 'sintetico-nova', 'CHECKING')
+    deps.createAccount.mockResolvedValue({ account: view, warnings: [] })
+    deps.updateAccount.mockResolvedValue({ account: view, warnings: [] })
+    const keys = { networkKey: 'visa', colorKey: 'cat-1', icon: 'wallet' }
+    await call(deps, 'criar_conta', { name: 'sintetico-nova', type: 'CHECKING', ...keys })
+    expect(deps.createAccount).toHaveBeenCalledWith('sintetico-user', expect.objectContaining(keys))
+    await call(deps, 'atualizar_conta', { account: 'sintetico-corrente', ...keys, icon: null })
+    expect(deps.updateAccount).toHaveBeenCalledWith('sintetico-user', 'a1', {
+      ...keys,
+      icon: null,
+    })
+  })
+
+  it('listar_contas devolve as chaves visuais e repassa excludeBusiness', async () => {
+    const deps = setup()
+    const result = await call(deps, 'listar_contas', { excludeBusiness: true })
+    expect(deps.listAccounts).toHaveBeenCalledWith('sintetico-user', { excludeBusiness: true })
+    expect(result).toMatchObject({
+      totais: { caixa: 25 },
+      contas: [{ id: 'a1', bandeira: null, cor: null, icone: null }, {}, {}],
+    })
+  })
+
+  it('reordenar_contas resolve nomes e ids, e repetir dá o mesmo pedido', async () => {
+    const deps = setup()
+    const args = { accounts: ['sintetico-poupanca', 'a1'] }
+    await call(deps, 'reordenar_contas', args)
+    await call(deps, 'reordenar_contas', args)
+    expect(deps.reorderAccounts.mock.calls).toEqual([
+      ['sintetico-user', ['a2', 'a1']],
+      ['sintetico-user', ['a2', 'a1']],
+    ])
+    await expect(call(deps, 'reordenar_contas', { accounts: ['x'] })).rejects.toThrow(ToolError)
+  })
+
+  it('atualizar_categoria aceita sortOrder', async () => {
+    const deps = setup()
+    deps.updateCategory.mockResolvedValue({ key: 'mercado', name: 'Mercado', isArchived: false })
+    await call(deps, 'atualizar_categoria', { category: 'mercado', sortOrder: 3 })
+    expect(deps.updateCategory).toHaveBeenCalledWith('sintetico-user', 'c1', { sortOrder: 3 })
   })
 })

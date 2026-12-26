@@ -10,9 +10,11 @@ import {
 } from '@/server/modules/categories'
 import { requestAlias, type LedgerTxn } from '@/server/modules/ledger'
 import { getLedgerService, getReconciliationService } from '@/server/modules/ledger/service'
+import { getMerchantsService } from '@/server/modules/merchants/service'
 import { matchIncomingTransaction } from '@/server/modules/recurring'
 import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
 
+import { createLedgerMutations } from '../ledger-mutations'
 import type { ContasDeps } from './contas'
 
 /** Espaço próprio das chaves de idempotência do conector (`occurrenceKey`). */
@@ -26,10 +28,15 @@ export function getContasDeps(): ContasDeps {
   const accounts = getAccountsService()
   const ledger = getLedgerService()
   const reconciliation = getReconciliationService()
+  const mutations = createLedgerMutations(ledger, (userId, merchantId) =>
+    getMerchantsService().refreshMerchantMemory(userId, merchantId),
+  )
 
   deps = {
     runOnce: createRunOnce(createPrismaIdempotencyRepository(prisma)),
-    listAccounts: (userId) => accounts.listAccounts(userId, { includeArchived: true }),
+    listAccounts: (userId, opts) =>
+      accounts.listAccounts(userId, { ...opts, includeArchived: true }),
+    reorderAccounts: (userId, ids) => accounts.reorderAccounts(userId, ids),
     createAccount: accounts.createAccount,
     updateAccount: accounts.updateAccount,
     setAccountArchived: async (userId, id, archived) =>
@@ -99,12 +106,8 @@ export function getContasDeps(): ContasDeps {
     },
 
     getTransaction: (userId, id) => ledger.getTransaction({ userId }, id),
-    async updateTransaction(userId, id, patch) {
-      await ledger.updateTransaction({ userId }, id, patch)
-    },
-    async deleteTransaction(userId, id) {
-      await ledger.deleteTransaction({ userId }, id)
-    },
+    updateTransaction: mutations.update,
+    deleteTransaction: mutations.remove,
     async listTransactions(userId, period) {
       const items = []
       let cursor: string | undefined
