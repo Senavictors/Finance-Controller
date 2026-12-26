@@ -53,3 +53,27 @@ Item A5 do parecer do QA da FC2-EX-14: a trava era só por lançamento. Criar um
 - `npm run lint`: sem erros.
 - `npm test`: 258 arquivos e 3523 testes aprovados; 11 arquivos e 104 testes pulados (integração sem banco).
 - `npm run guard:data`: 4 arquivos, 195 testes aprovados.
+
+## Parecer do QA
+
+**Veredito (26/12/2026, `ed15966..d70bb55`): APROVADO COM RESSALVAS.** Nenhum achado impede a publicação; os itens 1 a 3 devem virar correção em seguida.
+
+| Critério | Situação |
+| --- | --- |
+| Recusa por padrão com a data | Atendido, com o furo do item 1 |
+| Liberação explícita avisa, mostra a diferença e pede reconferência | Parcial: API e tools atendem; a tela não mostra a diferença (item 2) |
+| Vale para os caminhos listados; importação lista antes de gravar | Parcial: duplicado forçado (item 3) |
+| `PLANNED` e rótulos fora | Atendido (ressalva do item 4) |
+| Ajuste de `conferir_saldo` permitido | Atendido |
+| Desfazer a conferência libera | Atendido |
+
+Achados:
+
+1. Importante. `PENDING -> CLEARED` e `CLEARED -> PENDING` em conta que não é cartão mudam o saldo conferido (que soma só compensados) sem recusa nem aviso: `ledger/domain/period-lock.ts:36`. A decisão "desefetivar exige liberação" não vale para `CLEARED -> PENDING`. A doc `docs/domain/reconciliacao.md` ("já contava") está errada.
+2. Importante. A tela não mostra a diferença: `src/lib/period-fetch.ts:33-42` ignora `differenceCents`.
+3. Importante. Duplicado marcado na prévia da Importar, com data no período, não aparece em "itens em período conferido" e não é gravado; a tela não oferece a liberação (`imports/application/import-entries.ts:233`, `components/importar/import-reconciled.tsx:18`).
+4. Menor. No cartão a conferência soma `PLANNED` até a data (`ledger/domain/reconciliation.ts`, `countsInComparison`), e a trava o ignora: previsto em cartão com data no período muda o saldo sem aviso. O pedido exclui `PLANNED`; registrar a exceção.
+5. Menor. `docs/integrations/mcp.md:125` ainda diz que a trava não é por período e que `criar_lancamento` no período é aceito.
+6. Menor. Exclusão adiada recusada ao fechar a página não grava e a linha volta sem explicação; ao navegar, o diálogo abre em outra tela com "Gravar mesmo assim" sem dizer que é uma exclusão.
+
+Validação: `tsc --noEmit` sem erros; `npm run lint` sem erros; `npm test` 261 arquivos e 3536 testes aprovados, 11 e 104 pulados; `guard:data` 195 aprovados. Testes novos: `period-lock-adversarial.test.ts`, `period-lock-maintenance.test.ts`, `app/api/period-gate-routes.test.ts`. O diálogo foi exercitado em Edge headless com harness isolado (gravar, cancelar e Esc preservam o formulário). Não verificado: Postgres real e concorrência, visual da aplicação, `next build`.
