@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 
 import { AuthError, requireAuth } from '@/server/auth'
-import { isLedgerError, mapErrorToHttp } from '@/server/modules/ledger'
+import { isLedgerError, mapErrorToHttp, withPeriodGateHttp } from '@/server/modules/ledger'
 
 import { ACCOUNT_ERROR_STATUS, AccountError } from '../domain/errors'
 
@@ -69,7 +69,7 @@ export async function accountRoute(
 ): Promise<NextResponse> {
   try {
     const { userId } = await requireAuth()
-    return await handler({ userId })
+    return await withPeriodGateHttp(() => handler({ userId }))
   } catch (error) {
     const { status, body } = mapAccountError(error)
     if (status === 500) {

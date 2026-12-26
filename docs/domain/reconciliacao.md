@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/server/modules/ledger/ (reconcile-account, get-balance-as-of, list-reconciliations, domain/reconciliation) e src/app/(app)/mais/contas/reconcile-sheet.tsx (task FC2-F1-04); ADR-019, ADR-025
-ultima-revisao: 2026-12-24
+ultima-revisao: 2026-12-26
 ---
 
 # Conferência de saldo
@@ -69,11 +69,22 @@ Gravar a conferência (`MATCHED` ou `ADJUSTED`) marca `RECONCILED` os `CLEARED` 
 | recusado (`LEDGER_RECONCILED_LOCKED`) | valor, data, conta, tipo, status, exclusão (também pela perna de uma transferência) |
 | permitido | categoria, descrição, tags, notas, estabelecimento, data de postagem, `excludeFromBudget`, vínculos |
 
-Repetir a conferência da mesma data destrava só o ajuste quando precisa regravá-lo. Criar lançamento novo com data dentro do período conferido continua permitido.
+Repetir a conferência da mesma data destrava só o ajuste quando precisa regravá-lo. Além da trava por lançamento há a trava por período (abaixo).
+
+## Trava por período (FC2-EX-19)
+
+A última conferência não desfeita de uma conta fecha o período até a data dela, **inclusive**. É recusada (`LEDGER_RECONCILED_PERIOD`, 409) a gravação que muda a soma dos lançamentos **efetivados** (`CLEARED`, `RECONCILED` e `PENDING`) com data nesse período: criar, excluir, mudar valor, mover a data ou a conta para dentro ou para fora, e efetivar um `PLANNED`. Cada conta afetada é checada contra a própria conferência.
+
+- `PENDING` conta porque entra no saldo atual e vira `CLEARED` sem nova pergunta. `PENDING -> CLEARED` é livre (já contava).
+- Livres: `PLANNED`; categoria, descrição, tags, notas e estabelecimento; mudança de data que continua dentro do período (o saldo na data conferida não muda).
+- A regra é pura (`ledger/domain/period-lock.ts`) e aplicada em `ledger/application/period-guard.ts`, no fim da transação, sobre o efeito líquido: apagar e recriar o mesmo lançamento (matching, revisão) não é recusado.
+- Liberação: `runWithPeriodGate({ allowReconciledPeriod: true }, fn)`, usado pelas tools (`permitirPeriodoConferido`) e pelas rotas (cabeçalho `x-permitir-periodo-conferido: true`). O retorno traz a diferença causada no saldo da data, por conta.
+- `conferir_saldo` e o desfazer dela são isentos.
+- Nunca recusam, mas informam: desfazer importação, desfazer captura, confirmação automática de recorrências (`periodoConferido` no retorno do job) e matching automático. A promoção de situação por data na fatura do cartão é isenta (a conferência do cartão já soma todas as situações).
 
 ## Desfazer
 
-`undoReconciliation({ accountId, reconciliationId | asOfDate })`, numa única transação: só a última ativa da conta (`RECON_NOT_LATEST`); destrava o que ela travou, apaga o ajuste que ela criou, marca `UNDONE`. Repetir devolve `alreadyUndone: true` sem gravar. Conferência anterior a esta trava não tem ids: só o ajuste é apagado.
+`undoReconciliation({ accountId, reconciliationId | asOfDate })`, numa única transação: só a última ativa da conta (`RECON_NOT_LATEST`); destrava o que ela travou, apaga o ajuste que ela criou, marca `UNDONE`. O período passa a ser o da conferência anterior ainda ativa, se houver. Repetir devolve `alreadyUndone: true` sem gravar. Conferência anterior a esta trava não tem ids: só o ajuste é apagado.
 
 ## Suspeitos
 

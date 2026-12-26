@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withPeriodGateHttp } from './period-gate'
 import { requireAuth } from '@/server/auth'
 import { InvalidJsonError, mapErrorToHttp } from './error-response'
 
@@ -11,7 +12,7 @@ export async function ledgerRoute(
 ): Promise<NextResponse> {
   try {
     const { userId } = await requireAuth()
-    return await handler({ userId })
+    return await withPeriodGateHttp(() => handler({ userId }))
   } catch (error) {
     const { status, body } = mapErrorToHttp(error)
     if (status === 500) {

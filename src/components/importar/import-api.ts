@@ -2,6 +2,7 @@
  * Envio do arquivo para `POST /api/imports`. Nada aqui é registrado em log, guardado no
  * navegador ou colocado na URL: arquivo e senha só viajam no corpo multipart.
  */
+import { PERIOD_HEADER, periodFetch } from '@/lib/period-fetch'
 import type { CsvMapping, ImportKind, ImportResult } from './api-types'
 
 export interface ImportRequest {
@@ -12,6 +13,8 @@ export interface ImportRequest {
   password?: string
   mapping?: CsvMapping | null
   forceDuplicates?: string[]
+  /** Grava também o que cai em período já conferido. */
+  allowReconciledPeriod?: boolean
 }
 
 export type ImportFailure = {
@@ -51,8 +54,9 @@ export async function sendImport(
   signal?: AbortSignal,
 ): Promise<ImportOutcome> {
   try {
-    const response = await fetch('/api/imports', {
+    const response = await periodFetch('/api/imports', {
       method: 'POST',
+      ...(request.allowReconciledPeriod ? { headers: { [PERIOD_HEADER]: 'true' } } : {}),
       body: buildImportForm(request),
       signal,
     })

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireAuth } from '@/server/auth'
 import { isCardsError } from '@/server/modules/cards'
 import { isDebtError } from '@/server/modules/debts'
-import { mapErrorToHttp } from '@/server/modules/ledger'
+import { mapErrorToHttp, withPeriodGateHttp } from '@/server/modules/ledger'
 import { GoalError, isGoalError } from '../domain/errors'
 
 export async function readJsonBody(request: Request): Promise<unknown> {
@@ -40,7 +40,7 @@ export async function goalsRoute(
 ): Promise<NextResponse> {
   try {
     const { userId } = await requireAuth()
-    return await handler({ userId })
+    return await withPeriodGateHttp(() => handler({ userId }))
   } catch (error) {
     const { status, body } = mapGoalErrorToHttp(error)
     if (status === 500) {

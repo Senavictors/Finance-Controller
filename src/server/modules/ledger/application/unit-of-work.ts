@@ -14,6 +14,9 @@ import {
 import { deleteTransaction, type DeleteTransactionResult } from './delete-transaction'
 import { getAccountPosition, type ListTransactionsInput } from './get-position'
 import { openAccountBalance } from './open-account-balance'
+import type { PeriodChange, PeriodImpact } from '../domain/period-lock'
+import { reportPeriodImpacts } from './period-gate'
+import { enforcePeriodLock } from './period-guard'
 import type {
   LedgerContext,
   LedgerDeps,
@@ -115,9 +118,11 @@ export function bindToTransaction(
   deps: LedgerDeps,
   tx: LedgerTx,
   events: LedgerMutationEvent[],
+  periodChanges: PeriodChange[] = [],
 ): LedgerDeps {
   const repo: LedgerRepository = {
     findAccount: (...args) => tx.findAccount(...args),
+    findReconciledUntil: (...args) => tx.findReconciledUntil(...args),
     listAccounts: (...args) => tx.listAccounts(...args),
     findBalance: (...args) => tx.findBalance(...args),
     listBalances: (...args) => tx.listBalances(...args),
@@ -134,6 +139,7 @@ export function bindToTransaction(
   return {
     ...deps,
     repo,
+    periodChanges,
     afterLedgerMutation: (event) => {
       events.push(event)
     },
@@ -147,8 +153,9 @@ export function createUnitOfWork(
   tx: LedgerTx,
   ctx: LedgerContext,
   events: LedgerMutationEvent[],
+  periodChanges: PeriodChange[] = [],
 ): LedgerUnitOfWork & { close(): void } {
-  const bound = bindToTransaction(deps, tx, events)
+  const bound = bindToTransaction(deps, tx, events, periodChanges)
   let closed = false
   const live = <T>(fn: () => Promise<T>): Promise<T> => {
     if (closed) {
@@ -227,18 +234,24 @@ export async function runInTransactionWithTx<T>(
   deps: LedgerDeps,
   ctx: LedgerContext,
   fn: (uow: LedgerUnitOfWork, tx: LedgerTx) => Promise<T>,
-  options?: TransactionOptions,
+  options?: TransactionOptions & { periodExempt?: boolean },
 ): Promise<T> {
   let events: LedgerMutationEvent[] = []
+  let impacts: PeriodImpact[] = []
   const result = await deps.repo.withTransaction(async (tx) => {
     events = []
-    const uow = createUnitOfWork(deps, tx, ctx, events)
+    const changes: PeriodChange[] = []
+    const uow = createUnitOfWork(deps, tx, ctx, events, changes)
     try {
-      return await fn(uow, tx)
+      const value = await fn(uow, tx)
+      // A conferência e o desfazer dela mexem no próprio período por definição.
+      impacts = options?.periodExempt ? [] : await enforcePeriodLock(tx, ctx.userId, changes)
+      return value
     } finally {
       uow.close()
     }
   }, options)
+  reportPeriodImpacts(impacts)
 
   if (deps.afterLedgerMutation) {
     for (const event of events) {

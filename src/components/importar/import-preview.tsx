@@ -2,6 +2,7 @@ import { AmountText, Banner, Button, GlassCard } from '@/components/fc'
 
 import type { ImportResult } from './api-types'
 import { ImportDuplicates } from './import-duplicates'
+import { ImportReconciled } from './import-reconciled'
 import {
   PDF_EXPERIMENTAL_MESSAGE,
   PDF_EXPERIMENTAL_TITLE,
@@ -26,6 +27,8 @@ export function ImportPreview({
   preview,
   forced,
   onToggleForced,
+  allowReconciled = false,
+  onToggleReconciled,
   committing,
   errorMessage,
   onCommit,
@@ -36,6 +39,8 @@ export function ImportPreview({
   /** Duplicados marcados para gravar mesmo assim. */
   forced: string[]
   onToggleForced: (externalId: string) => void
+  allowReconciled?: boolean
+  onToggleReconciled?: () => void
   committing: boolean
   /** Falha ao gravar: a prévia continua na tela para tentar de novo. */
   errorMessage: string | null
@@ -47,7 +52,9 @@ export function ImportPreview({
   const warnings = groupWarnings(preview.warnings)
   const strong = warnings.filter((warning) => warning.strong)
   const notes = warnings.filter((warning) => !warning.strong)
-  const toImport = counts.new + forced.length
+  // Na prévia sem liberação, `counts.new` já vem sem os itens do período conferido.
+  const toImport =
+    counts.new + forced.length + (allowReconciled ? (preview.skippedByReconciledPeriod ?? 0) : 0)
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -88,6 +95,13 @@ export function ImportPreview({
           </dl>
         ) : null}
       </GlassCard>
+
+      <ImportReconciled
+        entries={preview.reconciledPeriodEntries ?? []}
+        allowed={allowReconciled}
+        disabled={committing}
+        onToggle={() => onToggleReconciled?.()}
+      />
 
       <ImportDuplicates
         duplicates={preview.duplicateEntries}

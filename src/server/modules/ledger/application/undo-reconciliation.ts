@@ -101,6 +101,6 @@ export async function undoReconciliation(
       )
       return { ...result, unlockedCount }
     },
-    { timeoutMs: 60_000 },
+    { timeoutMs: 60_000, periodExempt: true },
   )
 }

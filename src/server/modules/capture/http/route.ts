@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withPeriodGateHttp } from '@/server/modules/ledger'
 import { requireAuth } from '@/server/auth'
 import { mapErrorToHttp as mapCardsErrorToHttp } from '@/server/modules/cards/http/error-response'
 import { CaptureError, type CaptureErrorCategory } from '../domain/errors'
@@ -26,7 +27,7 @@ export async function captureRoute(
 ): Promise<NextResponse> {
   try {
     const { userId } = await requireAuth()
-    return await handler({ userId })
+    return await withPeriodGateHttp(() => handler({ userId }))
   } catch (error) {
     const { status, body } = mapErrorToHttp(error)
     if (status === 500) {

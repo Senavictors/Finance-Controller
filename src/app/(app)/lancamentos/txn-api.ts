@@ -2,6 +2,7 @@
  * Chamadas finas às rotas `/api/transactions/[id]`: a tela só manda o corpo e mostra a
  * resposta, com a mensagem de erro sempre em pt-BR.
  */
+import { periodFetch } from '@/lib/period-fetch'
 import type { TransactionDto } from '@/server/modules/ledger/http/dto'
 
 import type { TxnPatchBody } from './txn-edit'
@@ -35,7 +36,7 @@ async function call(
   init: RequestInit,
 ): Promise<{ status: number; ok: boolean; body: unknown } | null> {
   try {
-    const response = await fetch(target, init)
+    const response = await periodFetch(target, init)
     const body: unknown = await response.json().catch(() => ({}))
     return { status: response.status, ok: response.ok, body }
   } catch {

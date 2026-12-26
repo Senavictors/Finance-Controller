@@ -1,4 +1,4 @@
-import type { LedgerTxn, LedgerUnitOfWork } from '@/server/modules/ledger'
+import { asPeriodRoutine, type LedgerTxn, type LedgerUnitOfWork } from '@/server/modules/ledger'
 import { fromIsoDate, todayInZone } from '../domain/dates'
 import { occurrencePrefix } from '../domain/materialize'
 import type { RecurringDeps, SeriesRecord } from './ports'
@@ -74,20 +74,23 @@ export async function autoConfirmSeries(
   if (!series.autoConfirm || (await loadSeriesAccounts(deps, series)).archived) return 0
   const floor = fromIsoDate(todayInZone(series.createdAt))
   const { userId, id } = series
-  return deps.ledger.runInTransaction({ userId }, async (uow) => {
-    const locked = await deps.repo.lockSeries(userId, id, uow.tx)
-    if (!locked || !locked.isActive || !locked.autoConfirm) return 0
-    const filter = {
-      occurrenceKeyPrefix: occurrencePrefix(id),
-      status: 'PLANNED' as const,
-      from: floor,
-      to: fromIsoDate(today),
-    }
-    const due = await listAll((input) => uow.listTransactions(input), filter)
-    if (due.length === 0) return 0
-    await lockPlanned(uow, due)
-    const stillDue = await listAll((input) => uow.listTransactions(input), filter)
-    for (const txn of stillDue) await confirmForReview(uow, txn)
-    return stillDue.length
-  })
+  // Rotina: não é recusada em período conferido, só informada (FC2-EX-19).
+  const confirm = () =>
+    deps.ledger.runInTransaction({ userId }, async (uow) => {
+      const locked = await deps.repo.lockSeries(userId, id, uow.tx)
+      if (!locked || !locked.isActive || !locked.autoConfirm) return 0
+      const filter = {
+        occurrenceKeyPrefix: occurrencePrefix(id),
+        status: 'PLANNED' as const,
+        from: floor,
+        to: fromIsoDate(today),
+      }
+      const due = await listAll((input) => uow.listTransactions(input), filter)
+      if (due.length === 0) return 0
+      await lockPlanned(uow, due)
+      const stillDue = await listAll((input) => uow.listTransactions(input), filter)
+      for (const txn of stillDue) await confirmForReview(uow, txn)
+      return stillDue.length
+    })
+  return asPeriodRoutine(confirm)
 }

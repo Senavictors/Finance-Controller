@@ -11,6 +11,7 @@ import {
   type TxnSource,
   type TxnStatus,
 } from '../domain/types'
+import { guardedTransaction, recordPeriodChange } from './period-guard'
 import type { LedgerContext, LedgerDeps } from './ports'
 import {
   applyDeltas,
@@ -93,7 +94,7 @@ export async function createTransfer(
     incoming: input.incoming,
   })
 
-  const result = await deps.repo.withTransaction(async (tx) => {
+  const result = await guardedTransaction(deps, ctx.userId, async (tx, changes) => {
     const source = await loadAccount(tx, ctx.userId, input.sourceAccountId)
     const destination = await loadAccount(tx, ctx.userId, input.destinationAccountId)
     assertAccountWritable(source, kind)
@@ -110,6 +111,8 @@ export async function createTransfer(
     await assertLinkRefs(tx, ctx.userId, legs.incoming)
 
     const [outgoing, incoming] = await tx.insertTxns([legs.outgoing, legs.incoming])
+    recordPeriodChange(changes, null, outgoing)
+    recordPeriodChange(changes, null, incoming)
     await applyDeltas(
       tx,
       ctx.userId,

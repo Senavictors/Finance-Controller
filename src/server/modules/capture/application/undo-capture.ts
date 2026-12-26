@@ -4,7 +4,7 @@
  * (`userLocked`); fatura paga é recusada pelo módulo de cartões. A conferência e a exclusão são
  * transações separadas.
  */
-import { requestAlias, type LedgerTxn } from '@/server/modules/ledger'
+import { asPeriodRoutine, requestAlias, type LedgerTxn } from '@/server/modules/ledger'
 import { CaptureError } from '../domain/errors'
 import { transferLegs } from './create-from-draft'
 import type { CaptureDeps } from './ports'
@@ -17,6 +17,15 @@ export interface UndoCaptureResult {
 }
 
 export async function undoCapture(
+  deps: CaptureDeps,
+  userId: string,
+  undoToken: string,
+): Promise<UndoCaptureResult> {
+  // Desfazer não é recusado em período conferido, só informado (FC2-EX-19).
+  return asPeriodRoutine(() => undo(deps, userId, undoToken))
+}
+
+async function undo(
   deps: CaptureDeps,
   userId: string,
   undoToken: string,

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAuth } from '@/server/auth'
-import { mapErrorToHttp } from '@/server/modules/ledger'
+import { mapErrorToHttp, withPeriodGateHttp } from '@/server/modules/ledger'
 import { DebtError, isDebtError, type DebtErrorCategory } from '../domain/errors'
 
 /** Lê o corpo JSON; inválido vira `DEBT_INVALID_INPUT` (400). */
@@ -41,7 +41,7 @@ export async function debtsRoute(
 ): Promise<NextResponse> {
   try {
     const { userId } = await requireAuth()
-    return await handler({ userId, now: new Date() })
+    return await withPeriodGateHttp(() => handler({ userId, now: new Date() }))
   } catch (error) {
     const { status, body } = mapDebtErrorToHttp(error)
     if (status === 500) {

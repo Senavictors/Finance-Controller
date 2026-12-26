@@ -1,4 +1,4 @@
-import { isLedgerError } from '@/server/modules/ledger'
+import { isLedgerError, periodAllowed } from '@/server/modules/ledger'
 
 import { matchByContent, type ContentEntry } from '../domain/duplicates'
 import {
@@ -72,6 +72,20 @@ export interface ImportEntriesResult {
   duplicateEntries: DuplicateEntry[]
   /** Serão gravados, mas há outro com a mesma conta, data e valor; no máximo 100. */
   possibleDuplicates: DuplicateEntry[]
+  /** Efetivados com data até a última conferência da conta (FC2-EX-19), gravados ou não. */
+  reconciledPeriodEntries: ReconciledPeriodEntry[]
+  /** Quantos deles ficaram (ou ficariam) de fora por falta de liberação. */
+  skippedByReconciledPeriod: number
+}
+
+export interface ReconciledPeriodEntry {
+  externalId: string
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  account: string
+  reconciledUntil: string
 }
 
 export interface DuplicateEntry {
@@ -204,6 +218,45 @@ function periodOf(planned: readonly PlannedEntry[]) {
   return { from: new Date(Math.min(...times)), to: new Date(Math.max(...times)) }
 }
 
+/**
+ * Lista em `result` os efetivados novos que caem em período conferido e devolve os hashes a não
+ * gravar (nenhum, com a liberação). Conta criada pelo lote ainda não tem conferência.
+ */
+async function separateReconciled(
+  deps: ImportDeps,
+  userId: string,
+  planned: readonly PlannedEntry[],
+  existing: ReadonlySet<string>,
+  accounts: ReadonlyMap<string, ImportAccountRef>,
+  result: ImportEntriesResult,
+): Promise<Set<string>> {
+  const withheld = new Set<string>()
+  if (!deps.reconciledUntil) return withheld
+  const limits = new Map<string, string | null>()
+  for (const entry of planned) {
+    const account = accounts.get(entry.accountKey)
+    if (!account || entry.status === 'PLANNED' || existing.has(entry.importHash)) continue
+    if (!limits.has(account.id)) {
+      const until = await deps.reconciledUntil(userId, account.id)
+      limits.set(account.id, until ? until.toISOString().slice(0, 10) : null)
+    }
+    const until = limits.get(account.id)
+    const date = entry.date.toISOString().slice(0, 10)
+    if (!until || date > until) continue
+    result.reconciledPeriodEntries.push({
+      externalId: entry.externalId,
+      date,
+      amountCents: signedAmount(entry),
+      description: entry.description,
+      account: account.name,
+      reconciledUntil: until,
+    })
+    if (!periodAllowed()) withheld.add(entry.importHash)
+  }
+  result.skippedByReconciledPeriod = withheld.size
+  return withheld
+}
+
 /** Pós-gravação: previstos absorvem os lançamentos reais. Falha não desfaz o que entrou. */
 async function matchCreated(
   deps: ImportDeps,
@@ -290,6 +343,8 @@ export async function importEntries(
     pendingMatches: [],
     duplicateEntries: [],
     possibleDuplicates: [],
+    reconciledPeriodEntries: [],
+    skippedByReconciledPeriod: 0,
     period: period
       ? { from: period.from.toISOString().slice(0, 10), to: period.to.toISOString().slice(0, 10) }
       : null,
@@ -377,14 +432,17 @@ export async function importEntries(
   result.duplicateEntries.splice(MAX_LISTED_DUPLICATES)
   result.possibleDuplicates.splice(MAX_LISTED_DUPLICATES)
 
+  const withheld = await separateReconciled(deps, ctx.userId, planned, existing, accounts, result)
+
   if (dryRun) {
     result.duplicates = planned.filter((entry) => existing.has(entry.importHash)).length
-    result.imported = planned.length - result.duplicates
+    result.imported = planned.length - result.duplicates - withheld.size
     // Prévia do que entraria sem categoria: o mesmo critério da gravação (ausente ou
     // desconhecida, e nenhuma regra que categorize).
     const pending = planned.filter(
       (entry) =>
         !existing.has(entry.importHash) &&
+        !withheld.has(entry.importHash) &&
         (entry.categoryRef === null ||
           (!categoryIndex.byKey.has(entry.categoryRef) &&
             !categoryIndex.byName.has(entry.categoryRef) &&
@@ -401,6 +459,16 @@ export async function importEntries(
     result.uncategorized = pending.filter((_, index) => !outcomes[index]?.patch.categoryId).length
     result.createdAccounts = [...accountsToCreate.values()].map((account) => account.name)
     result.createdCategories = categoriesToCreate.map((category) => category.name)
+    return result
+  }
+
+  // Só sobrou período conferido: não cria contas, categorias nem lote vazio.
+  if (
+    withheld.size > 0 &&
+    planned.every((entry) => existing.has(entry.importHash) || withheld.has(entry.importHash))
+  ) {
+    result.duplicates = planned.filter((entry) => existing.has(entry.importHash)).length
+    result.notice = 'Nada novo foi gravado: o que falta cai em período já conferido.'
     return result
   }
 
@@ -463,7 +531,9 @@ export async function importEntries(
           entry.ledgerKind === 'INCOME' ? 'INCOME' : 'EXPENSE',
         )
       : null
-  const fresh = planned.filter((entry) => !existing.has(entry.importHash))
+  const fresh = planned.filter(
+    (entry) => !existing.has(entry.importHash) && !withheld.has(entry.importHash),
+  )
   const outcomes = await classifyEntries(
     deps,
     ctx.userId,
@@ -487,6 +557,7 @@ export async function importEntries(
       result.duplicates += 1
       continue
     }
+    if (withheld.has(entry.importHash)) continue
     const account = accounts.get(entry.accountKey)!
     const category = categoryOf(entry)
     const rule = byHash.get(entry.importHash)

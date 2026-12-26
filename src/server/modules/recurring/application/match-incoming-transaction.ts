@@ -1,4 +1,5 @@
 import {
+  asPeriodRoutine,
   isRequestKey,
   requestAlias,
   type LedgerTxn,
@@ -167,6 +168,14 @@ export async function matchIncomingTransaction(
   transactionId: string,
   deps: RecurringDeps,
 ): Promise<MatchIncomingResult> {
+  return asPeriodRoutine(() => matchIncoming(userId, transactionId, deps))
+}
+
+async function matchIncoming(
+  userId: string,
+  transactionId: string,
+  deps: RecurringDeps,
+): Promise<MatchIncomingResult> {
   return deps.ledger.runInTransaction({ userId }, async (uow) => {
     const given = await requireTxn(uow, transactionId)
     const incoming = (await legsOf(uow, given))[0]!
@@ -238,6 +247,14 @@ export async function matchIncomingTransaction(
  * criada. `AMBIGUOUS` não altera nada.
  */
 export async function adoptOccurrence(
+  userId: string,
+  transactionId: string,
+  deps: RecurringDeps,
+): Promise<MatchIncomingResult> {
+  return asPeriodRoutine(() => adopt(userId, transactionId, deps))
+}
+
+async function adopt(
   userId: string,
   transactionId: string,
   deps: RecurringDeps,

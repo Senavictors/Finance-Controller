@@ -227,6 +227,7 @@ export const LEDGER_ERROR_CODES = [
   'RECON_DATE_IN_FUTURE',
   'RECON_DATE_BEFORE_LAST',
   'RECON_ADJUSTMENT_MOVED',
+  'LEDGER_RECONCILED_PERIOD',
 ] as const
 export type LedgerErrorCode = (typeof LEDGER_ERROR_CODES)[number]
 
@@ -263,6 +264,7 @@ const CATEGORY_BY_CODE: Record<LedgerErrorCode, LedgerErrorCategory> = {
   RECON_DATE_IN_FUTURE: 'INVALID',
   RECON_DATE_BEFORE_LAST: 'CONFLICT',
   RECON_ADJUSTMENT_MOVED: 'CONFLICT',
+  LEDGER_RECONCILED_PERIOD: 'CONFLICT',
 }
 
 /** Erro de regra do ledger com código estável (a camada HTTP traduz para 400/404/409). */

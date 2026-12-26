@@ -33,6 +33,12 @@ export function ImportDone({ result, onReset }: { result: ImportResult; onReset:
           Confira em Lançamentos o que entrou antes de enviar o arquivo de novo.
         </Banner>
       ) : null}
+      {result.skippedByReconciledPeriod ? (
+        <Banner
+          tone="pend"
+          title={`${plural(result.skippedByReconciledPeriod, 'lançamento ficou', 'lançamentos ficaram')} de fora por cair em período já conferido.`}
+        />
+      ) : null}
       {uncategorized > 0 ? (
         <p className="fc-text-sub text-fc-text-2">
           {plural(uncategorized, 'ficou sem categoria', 'ficaram sem categoria')}.

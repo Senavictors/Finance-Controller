@@ -1,4 +1,5 @@
 import type { LinkRefs } from '../domain/links'
+import type { PeriodChange } from '../domain/period-lock'
 import type {
   AccountKind,
   Buckets,
@@ -26,6 +27,8 @@ export interface LedgerAccount {
   id: string
   userId: string
   type: AccountKind
+  /** Só para mensagens (trava por período). */
+  name?: string
   isArchived: boolean
   /** Cheque especial, centavos (>= 0). */
   overdraftLimit: number
@@ -116,6 +119,8 @@ export interface ReviewStatePatch {
 /** Leituras (dentro ou fora de transação). Todas filtram por `userId` (RN-08). */
 export interface LedgerReader {
   findAccount(userId: string, accountId: string): Promise<LedgerAccount | null>
+  /** Data da última conferência não desfeita da conta (trava por período); `null` se não há. */
+  findReconciledUntil(userId: string, accountId: string): Promise<Date | null>
   listAccounts(userId: string, opts?: { includeArchived?: boolean }): Promise<LedgerAccount[]>
   findBalance(userId: string, accountId: string): Promise<BalanceRow | null>
   listBalances(userId: string): Promise<BalanceRow[]>
@@ -219,6 +224,8 @@ export interface LedgerMutationEvent {
 /** Dependências injetadas em todo use-case (teste determinístico, ADR-025). */
 export interface LedgerDeps {
   repo: LedgerRepository
+  /** Preenchido só dentro de uma unit of work: mudanças a conferir no fim dela. */
+  periodChanges?: PeriodChange[]
   clock: () => Date
   /** UUID v4 (`transferId`). */
   uuid: () => string

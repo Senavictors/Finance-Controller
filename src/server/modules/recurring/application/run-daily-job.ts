@@ -1,3 +1,4 @@
+import { runWithPeriodGate, type PeriodImpact } from '@/server/modules/ledger'
 import { autoConfirmSeries } from './auto-confirm'
 import { listOutstanding } from './list-outstanding'
 import { materializeSeries } from './materialize-series'
@@ -15,6 +16,8 @@ export interface DailyJobResult {
   outstanding: number
   /** Séries que falharam (o job segue com as demais; a próxima execução repete). */
   failed: number
+  /** Saldos já conferidos que a rotina mudou; ausente quando nenhum. */
+  periodoConferido?: PeriodImpact[]
 }
 
 /**
@@ -24,6 +27,14 @@ export interface DailyJobResult {
 export async function runDailyJob(
   deps: RecurringDeps,
   opts: { today?: string; userId?: string } = {},
+): Promise<DailyJobResult> {
+  const { result, impacts } = await runWithPeriodGate({}, () => processSeries(deps, opts))
+  return impacts.length > 0 ? { ...result, periodoConferido: impacts } : result
+}
+
+async function processSeries(
+  deps: RecurringDeps,
+  opts: { today?: string; userId?: string },
 ): Promise<DailyJobResult> {
   const today = resolveToday(deps, opts.today)
   const userIds = opts.userId ? [opts.userId] : await deps.repo.listUserIdsWithActiveSeries()

@@ -2,7 +2,7 @@
  * Histórico e desfazer de lotes (FC2-F4-07). Apaga pelo ledger só o que o lote criou e ninguém
  * mexeu depois; o resto é mantido e explicado.
  */
-import { isLedgerError } from '@/server/modules/ledger'
+import { asPeriodRoutine, isLedgerError } from '@/server/modules/ledger'
 
 import { ImportError } from '../domain/errors'
 import { keepReason, type KeepReason } from '../domain/undo'
@@ -56,6 +56,15 @@ export function listImportBatches(
  * seguro. Se alguma exclusão falhar, o lote segue `PROCESSED` para uma nova tentativa.
  */
 export async function undoImportBatch(
+  deps: UndoImportDeps,
+  userId: string,
+  input: { batchId: string; dryRun?: boolean },
+): Promise<UndoImportResult> {
+  // Desfazer não é recusado em período conferido, só informado (FC2-EX-19).
+  return asPeriodRoutine(() => undoBatch(deps, userId, input))
+}
+
+async function undoBatch(
   deps: UndoImportDeps,
   userId: string,
   input: { batchId: string; dryRun?: boolean },

@@ -55,6 +55,16 @@ export interface ImportDuplicate {
   forceable: boolean
 }
 
+export interface ImportPeriodEntry {
+  externalId: string
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  account: string
+  reconciledUntil: string
+}
+
 export interface ImportResult {
   dryRun: boolean
   kind: ImportKind
@@ -64,6 +74,10 @@ export interface ImportResult {
   warnings: ImportWarning[]
   duplicateEntries: ImportDuplicate[]
   possibleDuplicates: ImportDuplicate[]
+  /** Itens com data até a última conferência da conta. */
+  reconciledPeriodEntries?: ImportPeriodEntry[]
+  /** Quantos ficaram de fora por falta de liberação. */
+  skippedByReconciledPeriod?: number
   statement: {
     dueDate: string | null
     closingDate: string | null

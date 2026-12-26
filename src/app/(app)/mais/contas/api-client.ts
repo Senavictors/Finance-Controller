@@ -2,6 +2,8 @@
  * Chamada fina às rotas `/api/accounts/**` (a tela não tem regra de negócio: manda o corpo,
  * mostra a resposta). Erros vêm em pt-BR no formato `{ error, code, details? }`.
  */
+import { periodFetch } from '@/lib/period-fetch'
+
 export type ApiResult =
   | { ok: true; data: Record<string, unknown> }
   | {
@@ -14,7 +16,7 @@ export type ApiResult =
 
 export async function callApi(method: string, url: string, body?: unknown): Promise<ApiResult> {
   try {
-    const response = await fetch(url, {
+    const response = await periodFetch(url, {
       method,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),

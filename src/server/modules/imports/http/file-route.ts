@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withPeriodGateHttp } from '@/server/modules/ledger'
 import { z } from 'zod'
 
 import { requireAuth } from '@/server/auth'
@@ -140,7 +141,7 @@ export async function importRoute(
 ): Promise<NextResponse> {
   try {
     const { userId } = await requireAuth()
-    return await handler({ userId })
+    return await withPeriodGateHttp(() => handler({ userId }))
   } catch (error) {
     const { status, body } = mapImportErrorToHttp(error)
     if (status === 500) {

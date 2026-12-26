@@ -24,6 +24,17 @@ export type {
   TxnPage,
 } from './application/ports'
 
+// ---- trava por período conferido (FC2-EX-19) -------------------------------------------
+export {
+  asPeriodRoutine,
+  outsidePeriodLock,
+  periodAllowed,
+  runWithPeriodGate,
+  type PeriodGateResult,
+} from './application/period-gate'
+export type { PeriodImpact } from './domain/period-lock'
+export { PERIOD_HEADER, withPeriodGateHttp } from './http/period-gate'
+
 // ---- conferência de saldo (FC2-F1-04) ------------------------------------------------
 export {
   createReconciliationService,

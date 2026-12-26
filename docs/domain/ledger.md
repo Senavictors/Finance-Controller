@@ -23,7 +23,7 @@ Código: `src/server/modules/ledger/{domain,application,infra,http}`. Rotas: `sr
 | `TRANSFER`, `CARD_PAYMENT`   | par: `-X` na origem, `+X` no destino | mesmo `transferId`, sempre fora de orçamento |
 
 - **A API recebe o valor em módulo e o use-case aplica o sinal pelo `kind`** (decisão da task). Só `ADJUSTMENT` recebe o valor já assinado. Em transferências o valor também é informado em módulo.
-- Lançamento conferido (`RECONCILED`) só aceita rótulos (categoria, notas, tags, estabelecimento, descrição, fora do orçamento). Valor, data, data de compensação (`postedDate`), conta, tipo, situação e exclusão são recusados (`LEDGER_RECONCILED_LOCKED`) até desfazer a conferência. A trava é por lançamento, não por período: um lançamento novo com data dentro de um período já conferido é aceito.
+- Lançamento conferido (`RECONCILED`) só aceita rótulos (categoria, notas, tags, estabelecimento, descrição, fora do orçamento). Valor, data, data de compensação (`postedDate`), conta, tipo, situação e exclusão são recusados (`LEDGER_RECONCILED_LOCKED`) até desfazer a conferência. Há também a trava por período (`LEDGER_RECONCILED_PERIOD`, 409): mudar o saldo efetivado até a última conferência da conta exige liberação explícita; ver [`reconciliacao.md`](reconciliacao.md).
 - Datas de calendário (`date`, `postedDate`) são sempre meio-dia UTC (ADR-002). A API aceita `YYYY-MM-DD` estrito (`2026-02-30` é rejeitado) e o use-case rejeita `Date` fora do padrão (`LEDGER_INVALID_DATE`).
 - Não existe coluna de saldo inicial: ele é um `ADJUSTMENT` "Saldo inicial", `CLEARED`, `excludeFromBudget = true`.
 
@@ -290,7 +290,7 @@ await ledger.runInTransaction(ctx, async (uow) => {
 | ----------------------------------------------------------------------------------------------- | ---- |
 | `LEDGER_INVALID_SIGN`, `LEDGER_ZERO_AMOUNT`, `LEDGER_AMOUNT_OUT_OF_RANGE`, `LEDGER_INVALID_DATE`, `LEDGER_INVALID_KIND`, `LEDGER_SAME_ACCOUNT`, `LEDGER_USE_TRANSFER`, `LEDGER_CARD_TRANSFER_SOURCE`, `LEDGER_EMPTY_PATCH`, `LEDGER_INVALID_INPUT`, `LEDGER_INVALID_LINK`, `RECON_DATE_IN_FUTURE` | 400 |
 | `LEDGER_ACCOUNT_NOT_FOUND`, `LEDGER_TXN_NOT_FOUND`, `LEDGER_CATEGORY_NOT_FOUND`, `LEDGER_MERCHANT_NOT_FOUND`, `LEDGER_LINK_NOT_FOUND`, `RECON_NOT_FOUND` | 404 |
-| `LEDGER_RECONCILED_LOCKED`, `LEDGER_INVALID_STATUS_CHANGE`, `LEDGER_TRANSFER_ACCOUNT_IMMUTABLE`, `LEDGER_TRANSFER_KIND_IMMUTABLE`, `LEDGER_TRANSFER_PAIR_BROKEN`, `LEDGER_ACCOUNT_ARCHIVED`, `LEDGER_CONCURRENT_UPDATE`, `LEDGER_DUPLICATE_KEY`, `LEDGER_NESTED_TRANSACTION`, `RECON_DATE_BEFORE_LAST`, `RECON_ADJUSTMENT_MOVED`, `RECON_NOT_LATEST` | 409 |
+| `LEDGER_RECONCILED_LOCKED`, `LEDGER_INVALID_STATUS_CHANGE`, `LEDGER_TRANSFER_ACCOUNT_IMMUTABLE`, `LEDGER_TRANSFER_KIND_IMMUTABLE`, `LEDGER_TRANSFER_PAIR_BROKEN`, `LEDGER_ACCOUNT_ARCHIVED`, `LEDGER_CONCURRENT_UPDATE`, `LEDGER_DUPLICATE_KEY`, `LEDGER_NESTED_TRANSACTION`, `RECON_DATE_BEFORE_LAST`, `RECON_ADJUSTMENT_MOVED`, `RECON_NOT_LATEST`, `LEDGER_RECONCILED_PERIOD` | 409 |
 
 Corpo de erro: `{ error, code }` (validação Zod: `code: 'VALIDATION_FAILED'` com `details`; sessão: 401 `UNAUTHORIZED`).
 

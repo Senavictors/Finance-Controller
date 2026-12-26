@@ -82,6 +82,10 @@ Além do `importHash`, `importEntries` compara o conteúdo (`domain/duplicates.t
 - OFX de cartão enviado para conta corrente é aceito (o OFX não chega ao use-case com o tipo da conta de origem).
 - A conta de destino é resolvida pelo nome dentro do `importEntries`; duas contas que só diferem por maiúsculas se confundem.
 
+## Período conferido (FC2-EX-19)
+
+Itens novos, não `PLANNED`, com data até a última conferência da conta vêm em `reconciledPeriodEntries` (`externalId`, `date`, `amountCents`, `description`, `account`, `reconciledUntil`) na prévia e na gravação. Sem liberação não são gravados (`skippedByReconciledPeriod`); os demais entram. Reenviar o mesmo lote com a liberação grava só os que faltavam. Ver [`reconciliacao.md`](reconciliacao.md).
+
 ## Desfazer um lote (FC2-F4-07)
 `undoImportBatch` apaga pelo ledger, um por transação, os lançamentos do lote; `dryRun` mostra a prévia. Só lote `PROCESSED`; depois fica `UNDONE`, e repetir não apaga nada. Se alguma exclusão falhar, o lote segue `PROCESSED`.
 

@@ -316,6 +316,6 @@ export async function reconcileAccount(
       const assessment = await assess(deps, tx, ctx, input, adjustment, uow.tx)
       return apply(deps, ctx, input, uow, tx, assessment)
     },
-    { timeoutMs: LOCK_TIMEOUT_MS },
+    { timeoutMs: LOCK_TIMEOUT_MS, periodExempt: true },
   )
 }

@@ -22,6 +22,7 @@ import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './domains/planejament
 import { REGRAS_TOOLS, type RegrasDeps } from './domains/regras'
 import { RELATORIOS_TOOLS, type RelatoriosDeps } from './domains/relatorios'
 import { dateString, ToolError, type DomainTool, type ToolContext } from './kit'
+import { PERIOD_RETRY_HINT, withPeriodLock } from './period-lock'
 
 export { ToolError, type ToolContext }
 
@@ -380,8 +381,17 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     ].join(' '),
     write: true,
     schema: importSchema,
-    run: (deps, ctx, { forcarDuplicados, ...args }) =>
-      deps.importEntries(ctx.userId, { ...args, forceDuplicates: forcarDuplicados }),
+    async run(deps, ctx, { forcarDuplicados, ...args }) {
+      const result = await deps.importEntries(ctx.userId, {
+        ...args,
+        forceDuplicates: forcarDuplicados,
+      })
+      if (!result.skippedByReconciledPeriod) return result
+      return {
+        ...result,
+        reconciledPeriodNotice: `${result.skippedByReconciledPeriod} item(ns) em período já conferido ficam de fora (ver reconciledPeriodEntries). ${PERIOD_RETRY_HINT}`,
+      }
+    },
   }),
   define({
     name: 'atualizar_lancamento',
@@ -458,7 +468,7 @@ function fromDomain<K extends keyof DomainDeps>(
   }))
 }
 
-export const TOOLS: readonly ToolDefinition[] = [
+const ALL_TOOLS: readonly ToolDefinition[] = [
   ...BASE_TOOLS,
   ...fromDomain('contas', CONTAS_TOOLS),
   ...fromDomain('cartoes', CARTOES_TOOLS),
@@ -473,6 +483,8 @@ export const TOOLS: readonly ToolDefinition[] = [
   ...fromDomain('ritual', RITUAL_TOOLS),
   ...fromDomain('visoes', VISOES_TOOLS),
 ]
+
+export const TOOLS: readonly ToolDefinition[] = ALL_TOOLS.map(withPeriodLock)
 
 export function listTools(opts: { writeEnabled: boolean }): ToolDefinition[] {
   return TOOLS.filter((tool) => opts.writeEnabled || !tool.write)

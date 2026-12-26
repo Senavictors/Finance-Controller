@@ -4,6 +4,7 @@ import { CaptureSheet } from '@/components/capture/capture-sheet'
 import { Toaster } from '@/components/fc'
 
 import { CaptureProvider } from './capture-provider'
+import { PeriodGateDialog } from './period-gate-dialog'
 import { ShellAura } from './shell-aura'
 import { TabBar } from './tab-bar'
 
@@ -20,6 +21,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <TabBar />
       </div>
       <CaptureSheet />
+      <PeriodGateDialog />
       <Toaster />
     </CaptureProvider>
   )

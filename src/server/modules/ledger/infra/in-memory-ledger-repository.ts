@@ -111,6 +111,9 @@ export class InMemoryLedgerRepository implements LedgerRepository {
   readonly balances = new Map<string, BalanceRow>()
   readonly txns = new Map<string, LedgerTxn>()
 
+  /** Ligado por `InMemoryReconciliationRepository`; sem ele não há período conferido. */
+  reconciledUntil: (userId: string, accountId: string) => Date | null = () => null
+
   private seq = 0
   /** @internal */
   readonly locks = new RowLocks()
@@ -123,6 +126,10 @@ export class InMemoryLedgerRepository implements LedgerRepository {
   }
 
   // ---- fixtures de teste ----------------------------------------------------------------
+
+  async findReconciledUntil(userId: string, accountId: string): Promise<Date | null> {
+    return this.reconciledUntil(userId, accountId)
+  }
 
   addAccount(account: Partial<LedgerAccount> & { id: string; userId: string }): LedgerAccount {
     const full: LedgerAccount = {
@@ -416,6 +423,9 @@ class InMemoryTx implements LedgerTx {
   }
   listReviewSnoozes(userId: string) {
     return this.repo.listReviewSnoozes(userId)
+  }
+  findReconciledUntil(userId: string, accountId: string) {
+    return this.repo.findReconciledUntil(userId, accountId)
   }
   linkRefsExist(
     userId: string,

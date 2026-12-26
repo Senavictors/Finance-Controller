@@ -69,6 +69,29 @@ Removido: `atualizar_lancamento` não aceita mais `status: "RECONCILED"`. Confer
 - `consultar_disponivel`: `cashSeries` (`data`, `saldo`, `eventos`), `pisoDoSaldo` e `overdraftUse` (`conta`, `usado`, `limite`), em reais.
 - `listar_dividas`: `contaId`, `conta`, `categoriaId`, `categoria`, `notas`, `multaPorAtraso`, `jurosDeMoraMensal` e `contratadoEm`.
 
+### Período conferido (FC2-EX-19)
+
+Mudar o saldo efetivado de uma conta com data até a última conferência dela é recusado. Aceitam `permitirPeriodoConferido` (booleano, padrão `false`): `criar_lancamento`, `atualizar_lancamento`, `excluir_lancamento`, `mover_lancamento_de_conta`, `criar_transferencia`, `excluir_transferencia`, `criar_compra_no_cartao`, `excluir_compra_no_cartao`, `pagar_fatura`, `mover_lancamento_de_fatura`, `estornar_compra_no_cartao`, `antecipar_parcelas`, `aplicar_sugestao_de_transferencia`, `aplicar_sugestao_de_pagamento_de_fatura`, `casar_lancamento_com_previsto`, `pagar_parcela_de_emprestimo`, `confirmar_renda`, `confirmar_previsto`, `aportar_na_meta`, `converter_desejo_em_compra`, `lancar_por_texto`, `importar_lancamentos` e `importar_arquivo`.
+
+Erro (`isError: true`):
+
+```text
+A conta "sintetico-conta" foi conferida até 2026-12-20. Este lançamento muda o saldo já conferido. Confirme com o dono e reenvie com permitirPeriodoConferido=true; depois refaça a conferência com conferir_saldo.
+```
+
+Bloco acrescentado à resposta quando um saldo conferido muda (diferença em reais, no saldo da data conferida):
+
+```json
+"periodoConferido": {
+  "aviso": "O saldo já conferido mudou. Refaça a conferência com conferir_saldo.",
+  "contas": [{ "conta": "sintetico-conta", "conferidaAte": "2026-12-20", "diferencaNoSaldo": -12.5 }]
+}
+```
+
+O bloco também pode vir, sem recusa, de `desfazer_importacao`, `desfazer_lancamento_por_texto`, `executar_rotina_de_recorrencias`, `criar_recorrencia` e `atualizar_recorrencia`. A repetição idempotente (`jaExistia: true`) não o repete.
+
+Na importação os itens do período não geram erro: `importar_lancamentos` traz `reconciledPeriodEntries`, `skippedByReconciledPeriod` e `reconciledPeriodNotice`; `importar_arquivo` traz `noPeriodoConferido` e `foraPorPeriodoConferido`. Os demais itens são gravados.
+
 ### Importação por arquivo
 
 `importar_arquivo` recebe `account`, `contentBase64` (até 3 MB), `filename`, `kind`, `mapping`, `saveMapping` e `dryRun` (padrão `true`: nada é gravado). A resposta traz `novos`, `jaExistentes`, `duplicados` (com `identificador` e `podeForcar`), `possiveisDuplicados` (serão gravados) e, na gravação, `loteId`, que `desfazer_importacao` aceita. O critério de duplicado está em [`../domain/imports.md`](../domain/imports.md). Não há campo de senha: PDF protegido só é importado pela tela.

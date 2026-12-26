@@ -14,7 +14,12 @@ import {
   type PdfImportKind,
 } from '../domain/file/types'
 import { findSavedMapping, saveCsvMapping } from './csv-mappings'
-import { importEntries, type DuplicateEntry, type PendingMatch } from './import-entries'
+import {
+  importEntries,
+  type DuplicateEntry,
+  type PendingMatch,
+  type ReconciledPeriodEntry,
+} from './import-entries'
 import type { FileImportDeps, ImportContext } from './ports'
 
 /** Rótulo genérico do lote no histórico; nunca o nome do arquivo enviado. */
@@ -80,6 +85,8 @@ export interface ImportFileResult {
   pendingMatches: PendingMatch[]
   duplicateEntries: DuplicateEntry[]
   possibleDuplicates: DuplicateEntry[]
+  reconciledPeriodEntries: ReconciledPeriodEntry[]
+  skippedByReconciledPeriod: number
   statement: {
     dueDate: string | null
     closingDate: string | null
@@ -269,6 +276,8 @@ export async function importFile(
     pendingMatches: [],
     duplicateEntries: [],
     possibleDuplicates: [],
+    reconciledPeriodEntries: [],
+    skippedByReconciledPeriod: 0,
     warnings: capWarnings([
       ...savedWarnings,
       ...parsed.warnings,
@@ -312,6 +321,8 @@ export async function importFile(
   result.pendingMatches = imported.pendingMatches
   result.duplicateEntries = imported.duplicateEntries
   result.possibleDuplicates = imported.possibleDuplicates
+  result.reconciledPeriodEntries = imported.reconciledPeriodEntries
+  result.skippedByReconciledPeriod = imported.skippedByReconciledPeriod
 
   // Confirmado: guarda as colunas que o dono indicou. Falha aqui não desfaz a importação.
   const keepMapping = input.saveMapping !== false

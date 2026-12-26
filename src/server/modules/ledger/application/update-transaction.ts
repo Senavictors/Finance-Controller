@@ -17,6 +17,7 @@ import {
   type TxnStatus,
   type UserLocked,
 } from '../domain/types'
+import { guardedTransaction, recordPeriodChange } from './period-guard'
 import type { LedgerContext, LedgerDeps, TxnPatch } from './ports'
 import {
   applyDeltas,
@@ -113,7 +114,7 @@ export async function updateTransaction(
   }
   if (requested.status !== undefined) assertKnownStatus(requested.status, true)
 
-  const result = await deps.repo.withTransaction(async (tx) => {
+  const result = await guardedTransaction(deps, ctx.userId, async (tx, changes) => {
     const legs = await loadLockedWithCounterpart(tx, ctx.userId, id)
     const txn = legs[0]!
     const counterpart: LedgerTxn | null = legs[1] ?? null
@@ -303,6 +304,8 @@ export async function updateTransaction(
       changedIds.push(counterpart.id)
     }
     await applyDeltas(tx, ctx.userId, deltas)
+    recordPeriodChange(changes, txn, updated)
+    if (counterpart) recordPeriodChange(changes, counterpart, updatedCounterpart)
 
     const positions = await positionsFor(tx, ctx.userId, [
       txn.accountId,

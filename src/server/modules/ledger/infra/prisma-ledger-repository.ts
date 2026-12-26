@@ -128,12 +128,22 @@ class PrismaLedgerReader implements LedgerReader {
       select: {
         id: true,
         userId: true,
+        name: true,
         type: true,
         isArchived: true,
         overdraftLimit: true,
         creditLimit: true,
       },
     })
+  }
+
+  async findReconciledUntil(userId: string, accountId: string): Promise<Date | null> {
+    const row = await this.db.reconciliation.findFirst({
+      where: { userId, accountId, status: { not: 'UNDONE' } },
+      orderBy: { asOfDate: 'desc' },
+      select: { asOfDate: true },
+    })
+    return row?.asOfDate ?? null
   }
 
   async listAccounts(

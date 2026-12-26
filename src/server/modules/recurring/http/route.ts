@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAuth, requireCronSecret } from '@/server/auth'
-import { mapErrorToHttp } from '@/server/modules/ledger'
+import { mapErrorToHttp, withPeriodGateHttp } from '@/server/modules/ledger'
 import { isRecurringError, RecurringError, type RecurringErrorCategory } from '../domain/errors'
 
 const STATUS_BY_CATEGORY: Record<RecurringErrorCategory, number> = {
@@ -37,7 +37,7 @@ export async function recurringRoute(
 ): Promise<NextResponse> {
   try {
     const { userId } = await requireAuth()
-    return await handler({ userId })
+    return await withPeriodGateHttp(() => handler({ userId }))
   } catch (error) {
     return errorResponse(error)
   }

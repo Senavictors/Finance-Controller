@@ -5,12 +5,25 @@ import type {
   ReconciliationRecord,
   ReconciliationRepository,
 } from '../application/reconciliation-ports'
+import type { InMemoryLedgerRepository } from './in-memory-ledger-repository'
 import { onRollback } from './transaction-handle'
 
 /** Conferências em memória (testes); escritas entram no rollback da unit of work. */
 export class InMemoryReconciliationRepository implements ReconciliationRepository {
   readonly rows = new Map<string, ReconciliationRecord>()
   private seq = 0
+
+  /** Com o repositório do ledger, a trava por período enxerga estas conferências. */
+  constructor(ledger?: InMemoryLedgerRepository) {
+    if (ledger) {
+      ledger.reconciledUntil = (userId, accountId) => {
+        const dates = [...this.rows.values()]
+          .filter((r) => r.userId === userId && r.accountId === accountId && r.status !== 'UNDONE')
+          .map((r) => r.asOfDate.getTime())
+        return dates.length > 0 ? new Date(Math.max(...dates)) : null
+      }
+    }
+  }
 
   async listByAccount(userId: string, accountId: string) {
     return [...this.rows.values()]

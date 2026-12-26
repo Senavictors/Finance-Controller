@@ -3,6 +3,7 @@
  * resposta, com a mensagem de erro sempre em pt-BR. `status: null` é falha de rede.
  */
 import { apiErrorMessage } from '@/app/(app)/lancamentos/txn-api'
+import { periodFetch } from '@/lib/period-fetch'
 import type { CaptureContext } from '@/server/modules/capture/application/get-capture-context'
 import type { CaptureResult } from '@/server/modules/capture/application/ports'
 import type { CapturePreview } from '@/server/modules/capture/domain/preview'
@@ -18,7 +19,7 @@ const OFFLINE = 'Sem conexão. Tente novamente.'
 
 async function call<T>(url: string, init: RequestInit): Promise<CaptureApiResult<T>> {
   try {
-    const response = await fetch(url, init)
+    const response = await periodFetch(url, init)
     const body: unknown = await response.json().catch(() => null)
     if (!response.ok) {
       return {

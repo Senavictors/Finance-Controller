@@ -125,6 +125,8 @@ export function ImportWizard({ accounts }: { accounts: ImportAccountOption[] }) 
           preview={state.preview}
           forced={state.forced}
           onToggleForced={flow.toggleForced}
+          allowReconciled={state.allowReconciled}
+          onToggleReconciled={flow.toggleReconciled}
           committing={state.status === 'committing'}
           errorMessage={commitError ? (state.error?.message ?? null) : null}
           onCommit={commitError ? flow.retry : flow.commit}

@@ -47,6 +47,8 @@ export interface FlowState {
   preview: ImportResult | null
   /** Duplicados da prévia que o dono marcou para gravar mesmo assim. */
   forced: string[]
+  /** O dono mandou gravar também o que cai em período conferido. */
+  allowReconciled: boolean
   result: ImportResult | null
   error: FlowError | null
   /** Pedido em andamento; respostas de outros pedidos são descartadas. */
@@ -66,6 +68,7 @@ export type FlowAction =
   | { type: 'SUCCEEDED'; requestId: number; result: ImportResult }
   | { type: 'FAILED'; requestId: number; code: string; message?: string; details?: unknown }
   | { type: 'TOGGLE_FORCED'; externalId: string }
+  | { type: 'TOGGLE_RECONCILED' }
   | { type: 'RESET' }
 
 export const initialFlowState: FlowState = {
@@ -80,6 +83,7 @@ export const initialFlowState: FlowState = {
   mappingError: null,
   preview: null,
   forced: [],
+  allowReconciled: false,
   result: null,
   error: null,
   requestId: 0,
@@ -111,7 +115,10 @@ export function canCommit(state: FlowState): boolean {
     (state.status === 'previewReady' || retrying) &&
     state.file !== null &&
     state.accountId !== null &&
-    (state.preview?.counts.new ?? 0) + state.forced.length > 0
+    (state.preview?.counts.new ?? 0) +
+      state.forced.length +
+      (state.allowReconciled ? (state.preview?.skippedByReconciledPeriod ?? 0) : 0) >
+      0
   )
 }
 
@@ -194,6 +201,7 @@ export function importFlowReducer(state: FlowState, action: FlowAction): FlowSta
         requestId: action.requestId,
         preview: null,
         forced: [],
+        allowReconciled: false,
         error: null,
         passwordError: null,
         mappingError: null,
@@ -206,6 +214,9 @@ export function importFlowReducer(state: FlowState, action: FlowAction): FlowSta
           ? state.forced.filter((id) => id !== action.externalId)
           : [...state.forced, action.externalId],
       }
+    case 'TOGGLE_RECONCILED':
+      if (committing || !state.preview) return state
+      return { ...state, allowReconciled: !state.allowReconciled }
     case 'COMMIT_STARTED':
       if (!canCommit(state)) return state
       return { ...state, status: 'committing', requestId: action.requestId, error: null }
@@ -232,6 +243,7 @@ function requestFrom(state: FlowState, dryRun: boolean): ImportRequest | null {
     password: state.password,
     mapping: state.mapping,
     forceDuplicates: dryRun ? [] : state.forced,
+    ...(!dryRun && state.allowReconciled ? { allowReconciledPeriod: true } : {}),
   }
 }
 
@@ -293,6 +305,7 @@ export function useImportFlow({ onImported }: { onImported: () => void }) {
     submitPassword: (password: string) => changeAndPreview({ type: 'SET_PASSWORD', password }),
     submitMapping: (mapping: CsvMapping) => changeAndPreview({ type: 'SET_MAPPING', mapping }),
     toggleForced: (externalId: string) => dispatch({ type: 'TOGGLE_FORCED', externalId }),
+    toggleReconciled: () => dispatch({ type: 'TOGGLE_RECONCILED' }),
     editMapping: () => dispatch({ type: 'EDIT_MAPPING' }),
     commit: () => void send(state, 'commit'),
     retry: () => void send(state, state.error?.stage ?? 'preview'),

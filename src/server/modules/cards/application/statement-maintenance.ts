@@ -1,4 +1,4 @@
-import type { LedgerTxn, LedgerUnitOfWork } from '@/server/modules/ledger'
+import { outsidePeriodLock, type LedgerTxn, type LedgerUnitOfWork } from '@/server/modules/ledger'
 import { desiredCardTxnStatus, desiredPaymentStatus } from '../domain/card-status'
 import { getStatementStatus } from '../domain/statement-status'
 import { computeStatementTotals } from '../domain/statement-totals'
@@ -56,7 +56,7 @@ export async function promoteStatuses(
     const statement = txn.statementId ? statementsById.get(txn.statementId) : undefined
     const desired = promotionFor(txn, statement, today)
     if (!desired) continue
-    await uow.changeTransactionStatus(txn.id, desired)
+    await outsidePeriodLock(() => uow.changeTransactionStatus(txn.id, desired))
     view.set(txn.id, { ...txn, status: desired })
     if (desired === 'PENDING') toPending += 1
     else toCleared += 1

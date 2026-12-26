@@ -1,5 +1,6 @@
 import { diffDeltas, mergeDeltas } from '../domain/rules'
 import { LedgerError, type AccountPosition, type LedgerWarning } from '../domain/types'
+import { guardedTransaction, recordPeriodChange } from './period-guard'
 import type { LedgerContext, LedgerDeps } from './ports'
 import {
   applyDeltas,
@@ -26,7 +27,7 @@ export async function deleteTransaction(
   ctx: LedgerContext,
   id: string,
 ): Promise<DeleteTransactionResult> {
-  const result = await deps.repo.withTransaction(async (tx) => {
+  const result = await guardedTransaction(deps, ctx.userId, async (tx, changes) => {
     const legs = await loadLockedWithCounterpart(tx, ctx.userId, id)
     if (legs.some((leg) => leg.status === 'RECONCILED')) {
       throw new LedgerError(
@@ -40,6 +41,7 @@ export async function deleteTransaction(
       legs.map((leg) => leg.id),
     )
     assertAllDeleted(deleted, legs.length)
+    for (const leg of legs) recordPeriodChange(changes, leg, null)
     await applyDeltas(
       tx,
       ctx.userId,

@@ -6,6 +6,7 @@ import { History } from 'lucide-react'
 
 import { Banner, Button, Chip, EmptyState, GlassCard, ListRow } from '@/components/fc'
 import { todayInBusinessZone } from '@/lib/period'
+import { periodFetch } from '@/lib/period-fetch'
 
 import type { ImportHistoryEntry } from './api-types'
 import { formatDay, kindLabel, plural } from './import-messages'
@@ -30,7 +31,7 @@ interface UndoState {
 }
 
 async function requestJson(url: string, method: string): Promise<unknown> {
-  const response = await fetch(url, { method }).catch(() => null)
+  const response = await periodFetch(url, { method }).catch(() => null)
   if (!response) throw new Error('Sem conexão. Tente de novo.')
   const body = (await response.json().catch(() => null)) as { error?: string } | null
   if (!response.ok) throw new Error(body?.error ?? 'Não foi possível concluir. Tente de novo.')

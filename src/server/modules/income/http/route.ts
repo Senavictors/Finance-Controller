@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAuth } from '@/server/auth'
-import { mapErrorToHttp } from '@/server/modules/ledger'
+import { mapErrorToHttp, withPeriodGateHttp } from '@/server/modules/ledger'
 import { isIncomeError, type IncomeErrorCategory } from '../domain/errors'
 
 const STATUS_BY_CATEGORY: Record<IncomeErrorCategory, number> = {
@@ -27,7 +27,7 @@ export async function incomeRoute(
 ): Promise<NextResponse> {
   try {
     const { userId } = await requireAuth()
-    return await handler({ userId })
+    return await withPeriodGateHttp(() => handler({ userId }))
   } catch (error) {
     if (isIncomeError(error)) {
       return NextResponse.json(

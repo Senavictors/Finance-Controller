@@ -1,5 +1,6 @@
 import { diffDeltas, mergeDeltas, validateStatusChange } from '../domain/rules'
 import type { TxnStatus } from '../domain/types'
+import { guardedTransaction, recordPeriodChange } from './period-guard'
 import type { LedgerContext, LedgerDeps } from './ports'
 import {
   applyDeltas,
@@ -25,7 +26,7 @@ export async function changeTransactionStatus(
 ): Promise<MutationResult> {
   assertKnownStatus(to, true)
 
-  const result = await deps.repo.withTransaction(async (tx) => {
+  const result = await guardedTransaction(deps, ctx.userId, async (tx, changes) => {
     const legs = await loadLockedWithCounterpart(tx, ctx.userId, id)
     const txn = legs[0]!
     const targets = to === 'RECONCILED' ? [txn] : legs
@@ -36,6 +37,7 @@ export async function changeTransactionStatus(
     const updatedById = new Map<string, typeof txn>()
     for (const leg of changed) {
       updatedById.set(leg.id, await tx.updateTxn(ctx.userId, leg.id, { status: to }))
+      recordPeriodChange(changes, leg, { ...leg, status: to })
     }
     await applyDeltas(
       tx,

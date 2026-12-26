@@ -50,6 +50,9 @@ export function createLedgerService(deps: LedgerDeps) {
     listAccountPositions: (ctx: LedgerContext, opts?: { includeArchived?: boolean }) =>
       listAccountPositions(deps, ctx, opts),
     getTransaction: (ctx: LedgerContext, id: string) => getTransaction(deps, ctx, id),
+    /** Data até a qual a conta está conferida (trava por período). */
+    getReconciledUntil: (ctx: LedgerContext, accountId: string) =>
+      deps.repo.findReconciledUntil(ctx.userId, accountId),
     listTransactions: (ctx: LedgerContext, input?: ListTransactionsInput) =>
       listTransactions(deps, ctx, input),
     setTransactionLinks: (
