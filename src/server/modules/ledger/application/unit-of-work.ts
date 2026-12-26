@@ -123,6 +123,14 @@ export function bindToTransaction(
   const repo: LedgerRepository = {
     findAccount: (...args) => tx.findAccount(...args),
     findReconciledUntil: (...args) => tx.findReconciledUntil(...args),
+    findReconciledUntilByAccount: async (userId, accountIds) => {
+      const found = new Map<string, Date>()
+      for (const accountId of accountIds) {
+        const until = await tx.findReconciledUntil(userId, accountId)
+        if (until) found.set(accountId, until)
+      }
+      return found
+    },
     listAccounts: (...args) => tx.listAccounts(...args),
     findBalance: (...args) => tx.findBalance(...args),
     listBalances: (...args) => tx.listBalances(...args),

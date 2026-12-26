@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { deleteTxn } from '@/app/(app)/lancamentos/txn-api'
+import { deletionSubject } from '@/app/(app)/lancamentos/txn-list'
+
+import { formatCurrency } from './format'
 import { PERIOD_HEADER, periodFetch, registerPeriodHandlers } from './period-fetch'
 
 const refusal = () =>
@@ -10,7 +14,9 @@ const refusal = () =>
 const saved = () =>
   Response.json({
     ok: true,
-    periodoConferido: [{ accountName: 'sintetico-conta', reconciledUntil: '2026-12-20' }],
+    periodoConferido: [
+      { accountName: 'sintetico-conta', reconciledUntil: '2026-12-20', differenceCents: -1000 },
+    ],
   })
 
 function setup(confirmed: boolean) {
@@ -29,11 +35,24 @@ describe('periodFetch', () => {
     const env = setup(true)
     const response = await periodFetch('/api/sintetico', { method: 'POST', body: '{}' })
     expect(response.status).toBe(200)
-    expect(env.confirm).toHaveBeenCalledWith('sintetico: conferida até 2026-12-20.')
+    expect(env.confirm).toHaveBeenCalledWith('sintetico: conferida até 2026-12-20.', undefined)
     const init = env.fetchMock.mock.calls[1]![1] as RequestInit
     expect(new Headers(init.headers).get(PERIOD_HEADER)).toBe('true')
     expect(init.body).toBe('{}')
-    expect(env.notify.mock.calls[0]![0]).toContain('sintetico-conta (até 20/12/2026)')
+    expect(env.notify.mock.calls[0]![0]).toContain(
+      `sintetico-conta (até 20/12/2026, diferença de ${formatCurrency(-1000)})`,
+    )
+    env.unregister()
+  })
+
+  it('exclusão adiada recusada diz o que está sendo excluído', async () => {
+    const env = setup(true)
+    const subject = deletionSubject({ description: 'sintetico-gasto', date: '2026-09-15' })
+    await deleteTxn('sintetico-id', subject)
+    expect(env.confirm).toHaveBeenCalledWith(
+      'Exclusão do lançamento "sintetico-gasto" de 15/09/2026. sintetico: conferida até 2026-12-20.',
+      'Excluir mesmo assim',
+    )
     env.unregister()
   })
 

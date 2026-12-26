@@ -49,8 +49,8 @@ export function getImportDeps(): ImportDeps {
   const categories = createPrismaCategoryRepository(prisma)
   deps = {
     ledger: getLedgerService(),
-    reconciledUntil: (userId, accountId) =>
-      getLedgerService().getReconciledUntil({ userId }, accountId),
+    reconciledUntil: (userId, accountIds) =>
+      getLedgerService().getReconciledUntilByAccount({ userId }, accountIds),
     createRefund: (userId, input) => getCardsService().createImportedRefund({ userId }, input),
     matchPlanned: (userId, id) => matchIncomingTransaction(userId, id, getRecurringDeps()),
     rules: getRulesService(),

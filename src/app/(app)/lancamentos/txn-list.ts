@@ -24,6 +24,11 @@ export function filterLines(
   })
 }
 
+/** Como a exclusão adiada se apresenta se for recusada depois de o dono ter saído da linha. */
+export function deletionSubject({ description, date }: Pick<TxnLine, 'description' | 'date'>) {
+  return `Exclusão do lançamento "${description}" de ${date.slice(0, 10).split('-').reverse().join('/')}`
+}
+
 export interface DayGroup {
   date: string
   total: number

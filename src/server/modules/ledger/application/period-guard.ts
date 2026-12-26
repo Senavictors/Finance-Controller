@@ -53,12 +53,13 @@ export async function enforcePeriodLock(
     await tx.incrementBalance(userId, accountId, zeroBuckets())
     until = await tx.findReconciledUntil(userId, accountId)
     if (!until) continue
-    const difference = periodDifference(changes, accountId, dateKey(until))
-    if (difference.total === 0 && difference.blocking === 0) continue
     const account = await tx.findAccount(userId, accountId)
+    if (!account) continue
+    const difference = periodDifference(changes, account, dateKey(until))
+    if (difference.total === 0 && difference.blocking === 0) continue
     const impact: PeriodImpact = {
       accountId,
-      accountName: account?.name ?? null,
+      accountName: account.name ?? null,
       reconciledUntil: dateKey(until),
       differenceCents: difference.total,
     }

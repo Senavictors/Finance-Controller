@@ -189,8 +189,11 @@ export interface ImportDeps {
   accounts: ImportAccountsPort
   categories: ImportCategoriesPort
   batches: ImportBatchRepository
-  /** Data da última conferência da conta (trava por período); ausente não separa itens. */
-  reconciledUntil?: (userId: string, accountId: string) => Promise<Date | null>
+  /** Última conferência de cada conta (trava por período); ausente não separa itens. */
+  reconciledUntil?: (
+    userId: string,
+    accountIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, Date>>
   /** Matching com previstos (ADR-020); ausente desliga. */
   matchPlanned?: (userId: string, transactionId: string) => Promise<MatchIncomingResult>
   /** Regras de categorização (FC2-F4-03); sem elas o lançamento entra como veio. */

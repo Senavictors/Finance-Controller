@@ -1,4 +1,9 @@
-import { isLedgerError, periodAllowed } from '@/server/modules/ledger'
+import {
+  countsInPeriodLock,
+  isLedgerError,
+  periodAllowed,
+  runWithPeriodGate,
+} from '@/server/modules/ledger'
 
 import { matchByContent, type ContentEntry } from '../domain/duplicates'
 import {
@@ -72,8 +77,13 @@ export interface ImportEntriesResult {
   duplicateEntries: DuplicateEntry[]
   /** Serão gravados, mas há outro com a mesma conta, data e valor; no máximo 100. */
   possibleDuplicates: DuplicateEntry[]
-  /** Efetivados com data até a última conferência da conta (FC2-EX-19), gravados ou não. */
+  /**
+   * Itens que mudam saldo já conferido (FC2-EX-19), gravados ou não; na simulação, também os
+   * duplicados forçáveis que mudariam. No máximo 100.
+   */
   reconciledPeriodEntries: ReconciledPeriodEntry[]
+  /** Quantos são ao todo, antes do corte da lista. */
+  reconciledPeriodTotal: number
   /** Quantos deles ficaram (ou ficariam) de fora por falta de liberação. */
   skippedByReconciledPeriod: number
 }
@@ -86,6 +96,8 @@ export interface ReconciledPeriodEntry {
   description: string
   account: string
   reconciledUntil: string
+  /** Duplicado por conteúdo: além da liberação, precisa ir em `forceDuplicates`. */
+  needsForce?: true
 }
 
 export interface DuplicateEntry {
@@ -218,43 +230,61 @@ function periodOf(planned: readonly PlannedEntry[]) {
   return { from: new Date(Math.min(...times)), to: new Date(Math.max(...times)) }
 }
 
+const periodEntry = (
+  entry: PlannedEntry,
+  account: string,
+  reconciledUntil: string,
+  needsForce: boolean,
+): ReconciledPeriodEntry => ({
+  externalId: entry.externalId,
+  date: entry.date.toISOString().slice(0, 10),
+  amountCents: signedAmount(entry),
+  description: entry.description,
+  account,
+  reconciledUntil,
+  ...(needsForce ? { needsForce: true as const } : {}),
+})
+
 /**
- * Lista em `result` os efetivados novos que caem em período conferido e devolve os hashes a não
- * gravar (nenhum, com a liberação). Conta criada pelo lote ainda não tem conferência.
+ * Lista em `result` os itens novos que mudariam saldo conferido e devolve os hashes a não gravar
+ * (nenhum, com a liberação). Na simulação lista também os duplicados forçáveis, para a liberação
+ * ser oferecida antes de o dono marcá-los. Conta criada pelo lote ainda não tem conferência.
  */
 async function separateReconciled(
   deps: ImportDeps,
   userId: string,
   planned: readonly PlannedEntry[],
   existing: ReadonlySet<string>,
+  sameContent: ReadonlyMap<number, string>,
   accounts: ReadonlyMap<string, ImportAccountRef>,
   result: ImportEntriesResult,
 ): Promise<Set<string>> {
   const withheld = new Set<string>()
   if (!deps.reconciledUntil) return withheld
-  const limits = new Map<string, string | null>()
-  for (const entry of planned) {
+  const accountIds = new Set(planned.flatMap((entry) => accounts.get(entry.accountKey)?.id ?? []))
+  if (accountIds.size === 0) return withheld
+  const limits = await deps.reconciledUntil(userId, [...accountIds])
+  planned.forEach((entry, index) => {
     const account = accounts.get(entry.accountKey)
-    if (!account || entry.status === 'PLANNED' || existing.has(entry.importHash)) continue
-    if (!limits.has(account.id)) {
-      const until = await deps.reconciledUntil(userId, account.id)
-      limits.set(account.id, until ? until.toISOString().slice(0, 10) : null)
-    }
-    const until = limits.get(account.id)
-    const date = entry.date.toISOString().slice(0, 10)
-    if (!until || date > until) continue
-    result.reconciledPeriodEntries.push({
-      externalId: entry.externalId,
-      date,
-      amountCents: signedAmount(entry),
-      description: entry.description,
-      account: account.name,
-      reconciledUntil: until,
-    })
-    if (!periodAllowed()) withheld.add(entry.importHash)
-  }
+    if (!account || !countsInPeriodLock(account.type ?? 'CHECKING', entry.status)) return
+    const duplicated = existing.has(entry.importHash)
+    const needsForce = sameContent.has(index)
+    if (duplicated && !(result.dryRun && needsForce)) return
+    const until = limits.get(account.id)?.toISOString().slice(0, 10)
+    if (!until || entry.date.toISOString().slice(0, 10) > until) return
+    result.reconciledPeriodEntries.push(periodEntry(entry, account.name, until, needsForce))
+    if (!duplicated && !periodAllowed()) withheld.add(entry.importHash)
+  })
   result.skippedByReconciledPeriod = withheld.size
   return withheld
+}
+
+/** Conta o total e corta a lista; os que dependem de forçar vêm primeiro, para não sumirem. */
+function capPeriodEntries(result: ImportEntriesResult): ImportEntriesResult {
+  result.reconciledPeriodTotal = result.reconciledPeriodEntries.length
+  result.reconciledPeriodEntries.sort((a, b) => Number(!!b.needsForce) - Number(!!a.needsForce))
+  result.reconciledPeriodEntries.splice(MAX_LISTED_DUPLICATES)
+  return result
 }
 
 /** Pós-gravação: previstos absorvem os lançamentos reais. Falha não desfaz o que entrou. */
@@ -344,6 +374,7 @@ export async function importEntries(
     duplicateEntries: [],
     possibleDuplicates: [],
     reconciledPeriodEntries: [],
+    reconciledPeriodTotal: 0,
     skippedByReconciledPeriod: 0,
     period: period
       ? { from: period.from.toISOString().slice(0, 10), to: period.to.toISOString().slice(0, 10) }
@@ -432,7 +463,15 @@ export async function importEntries(
   result.duplicateEntries.splice(MAX_LISTED_DUPLICATES)
   result.possibleDuplicates.splice(MAX_LISTED_DUPLICATES)
 
-  const withheld = await separateReconciled(deps, ctx.userId, planned, existing, accounts, result)
+  const withheld = await separateReconciled(
+    deps,
+    ctx.userId,
+    planned,
+    existing,
+    content.same,
+    accounts,
+    result,
+  )
 
   if (dryRun) {
     result.duplicates = planned.filter((entry) => existing.has(entry.importHash)).length
@@ -459,7 +498,7 @@ export async function importEntries(
     result.uncategorized = pending.filter((_, index) => !outcomes[index]?.patch.categoryId).length
     result.createdAccounts = [...accountsToCreate.values()].map((account) => account.name)
     result.createdCategories = categoriesToCreate.map((category) => category.name)
-    return result
+    return capPeriodEntries(result)
   }
 
   // Só sobrou período conferido: não cria contas, categorias nem lote vazio.
@@ -469,7 +508,7 @@ export async function importEntries(
   ) {
     result.duplicates = planned.filter((entry) => existing.has(entry.importHash)).length
     result.notice = 'Nada novo foi gravado: o que falta cai em período já conferido.'
-    return result
+    return capPeriodEntries(result)
   }
 
   for (const [key, account] of accountsToCreate) {
@@ -578,31 +617,44 @@ export async function importEntries(
         }
         return refund
       }
-      const saved = await create({
-        accountId: account.id,
-        kind: entry.ledgerKind,
-        amount: entry.ledgerAmount,
-        date: entry.date,
-        description: entry.description,
-        rawDescription: entry.description,
-        categoryId,
-        categorySource: category ? 'IMPORT' : ruleCategoryId ? 'RULE' : null,
-        merchantId: rule?.merchantId ?? null,
-        excludeFromBudget: rule?.patch.excludeFromBudget,
-        status: entry.status,
-        source: 'IMPORT',
-        review: reviewed ? 'REVIEWED' : 'NEEDS_REVIEW',
-        tags: [...entry.tags, ...(rule?.patch.tags ?? [])],
-        notes: entry.notes,
-        importBatchId: batch.id,
-        importHash: entry.importHash,
-      })
+      // Conferência feita depois da checagem acima: o ledger recusa e o item volta na lista
+      // do período, não como erro. `blocked` vale mesmo que um módulo tenha traduzido a recusa.
+      const { result: saved } = await runWithPeriodGate(
+        { onError: (error, blocked) => blocked ?? error },
+        () =>
+          create({
+            accountId: account.id,
+            kind: entry.ledgerKind,
+            amount: entry.ledgerAmount,
+            date: entry.date,
+            description: entry.description,
+            rawDescription: entry.description,
+            categoryId,
+            categorySource: category ? 'IMPORT' : ruleCategoryId ? 'RULE' : null,
+            merchantId: rule?.merchantId ?? null,
+            excludeFromBudget: rule?.patch.excludeFromBudget,
+            status: entry.status,
+            source: 'IMPORT',
+            review: reviewed ? 'REVIEWED' : 'NEEDS_REVIEW',
+            tags: [...entry.tags, ...(rule?.patch.tags ?? [])],
+            notes: entry.notes,
+            importBatchId: batch.id,
+            importHash: entry.importHash,
+          }),
+      )
       result.imported += 1
       if (entry.status !== 'PLANNED' && saved?.transaction) createdIds.push(saved.transaction.id)
       if (categoryId === null) result.uncategorized += 1
     } catch (error) {
       if (isLedgerError(error) && error.code === 'LEDGER_DUPLICATE_KEY') {
         result.duplicates += 1
+        continue
+      }
+      if (isLedgerError(error) && error.code === 'LEDGER_RECONCILED_PERIOD') {
+        const until = String(error.details?.reconciledUntil)
+        const needsForce = forced.includes(entry.externalId)
+        result.reconciledPeriodEntries.push(periodEntry(entry, account.name, until, needsForce))
+        result.skippedByReconciledPeriod += 1
         continue
       }
       failures.push({
@@ -645,5 +697,5 @@ export async function importEntries(
   } else if (earlier && earlier.newCount > 0) {
     result.notice = `O lote ${batch.id} já tinha lançamentos de um envio anterior: desfazê-lo apaga também aqueles.`
   }
-  return result
+  return capPeriodEntries(result)
 }

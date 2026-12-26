@@ -1,10 +1,11 @@
 /**
  * Trava por período conferido (FC2-EX-19). Regra pura: a última conferência ativa de uma conta
- * fecha o período até a data dela (inclusive). Uma gravação que mude a soma dos lançamentos
- * efetivados (tudo que não é `PLANNED`) com data dentro desse período muda o saldo conferido.
+ * fecha o período até a data dela (inclusive). Uma gravação que mude o saldo comparável da conta
+ * nessa data (a mesma definição da conferência, `countsInComparison`) é recusada ou avisada.
+ * Exceção pedida pelo dono: `PLANNED` fica sempre de fora, inclusive no cartão.
  */
-import { dateKey } from './reconciliation'
-import type { TxnStatus } from './types'
+import { countsInComparison, dateKey } from './reconciliation'
+import type { AccountKind, TxnStatus } from './types'
 
 export interface PeriodEntry {
   accountId: string
@@ -32,12 +33,23 @@ export interface PeriodImpact {
   differenceCents: number
 }
 
-function contribution(entry: PeriodEntry | null, accountId: string, until: string): number {
-  if (!entry || entry.accountId !== accountId || entry.status === 'PLANNED') return 0
+/** Um lançamento nesta situação mexe no saldo conferido de uma conta deste tipo? */
+export function countsInPeriodLock(accountType: AccountKind, status: TxnStatus): boolean {
+  return status !== 'PLANNED' && countsInComparison(accountType, status)
+}
+
+export interface PeriodAccount {
+  id: string
+  type: AccountKind
+}
+
+function contribution(entry: PeriodEntry | null, account: PeriodAccount, until: string): number {
+  if (!entry || entry.accountId !== account.id) return 0
+  if (!countsInPeriodLock(account.type, entry.status)) return 0
   return dateKey(entry.date) <= until ? entry.amount : 0
 }
 
-/** Contas cujos efetivados uma gravação tocou, em ordem estável. */
+/** Contas que uma gravação tocou com algo além de previsto, em ordem estável. */
 export function accountsTouched(changes: readonly PeriodChange[]): string[] {
   const ids = new Set<string>()
   for (const { before, after } of changes) {
@@ -54,14 +66,14 @@ export function accountsTouched(changes: readonly PeriodChange[]): string[] {
  */
 export function periodDifference(
   changes: readonly PeriodChange[],
-  accountId: string,
+  account: PeriodAccount,
   until: string,
 ): { blocking: number; total: number } {
   let blocking = 0
   let total = 0
   for (const change of changes) {
     const delta =
-      contribution(change.after, accountId, until) - contribution(change.before, accountId, until)
+      contribution(change.after, account, until) - contribution(change.before, account, until)
     total += delta
     if (!change.routine) blocking += delta
   }

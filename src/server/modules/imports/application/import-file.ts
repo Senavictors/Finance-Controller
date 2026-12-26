@@ -86,6 +86,7 @@ export interface ImportFileResult {
   duplicateEntries: DuplicateEntry[]
   possibleDuplicates: DuplicateEntry[]
   reconciledPeriodEntries: ReconciledPeriodEntry[]
+  reconciledPeriodTotal: number
   skippedByReconciledPeriod: number
   statement: {
     dueDate: string | null
@@ -277,6 +278,7 @@ export async function importFile(
     duplicateEntries: [],
     possibleDuplicates: [],
     reconciledPeriodEntries: [],
+    reconciledPeriodTotal: 0,
     skippedByReconciledPeriod: 0,
     warnings: capWarnings([
       ...savedWarnings,
@@ -322,6 +324,7 @@ export async function importFile(
   result.duplicateEntries = imported.duplicateEntries
   result.possibleDuplicates = imported.possibleDuplicates
   result.reconciledPeriodEntries = imported.reconciledPeriodEntries
+  result.reconciledPeriodTotal = imported.reconciledPeriodTotal
   result.skippedByReconciledPeriod = imported.skippedByReconciledPeriod
 
   // Confirmado: guarda as colunas que o dono indicou. Falha aqui não desfaz a importação.

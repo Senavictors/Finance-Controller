@@ -39,15 +39,42 @@ const released = <T>(fn: () => Promise<T>) => runWithPeriodGate({ allowReconcile
 const REFUSED = { code: 'LEDGER_RECONCILED_PERIOD' }
 
 describe('trava por período conferido', () => {
-  it('recusa antes e no dia da conferência, aceita depois, e PENDING conta', async () => {
+  it('recusa antes e no dia da conferência, aceita depois; pendente não muda a conta comum', async () => {
     const env = await setup()
     await expect(env.expense('2026-09-15')).rejects.toThrow(CONFERRED)
     await expect(env.expense('2026-09-20')).rejects.toMatchObject(REFUSED)
-    await expect(env.expense('2026-09-15', { status: 'PENDING' })).rejects.toMatchObject(REFUSED)
+    await env.expense('2026-09-15', { status: 'PENDING' })
     await env.expense('2026-09-21')
     await env.expense('2026-09-15', { status: 'PLANNED' })
-    expect(env.repo.txnsOf('acc-a')).toHaveLength(2)
+    expect(env.repo.txnsOf('acc-a')).toHaveLength(3)
     expectCacheMatchesLedger(env.repo)
+  })
+
+  it('segue a soma da conferência: pendente só no cartão; previsto nunca', async () => {
+    for (const [type, pendingCounts] of [
+      ['CHECKING', false],
+      ['CREDIT_CARD', true],
+    ] as const) {
+      const env = await setup()
+      env.repo.accounts.get('acc-a')!.type = type
+      await env.expense('2026-09-15', { status: 'PLANNED' })
+      const pending = env.expense('2026-09-15', { status: 'PENDING' })
+      if (pendingCounts) await expect(pending).rejects.toMatchObject(REFUSED)
+      else {
+        const { id } = (await pending).transaction
+        const to = (status: 'CLEARED' | 'PENDING') =>
+          env.svc.changeTransactionStatus(env.ctx, id, status)
+        await expect(to('CLEARED')).rejects.toMatchObject(REFUSED)
+        await released(() => to('CLEARED'))
+        await expect(to('PENDING')).rejects.toMatchObject(REFUSED)
+        // Pendente não muda o saldo: valor, data e exclusão livres.
+        await released(() => to('PENDING'))
+        await env.svc.updateTransaction(env.ctx, id, { amount: 2000, date: day('2026-09-25') })
+        await env.svc.updateTransaction(env.ctx, id, { date: day('2026-09-10') })
+        await env.svc.deleteTransaction(env.ctx, id)
+      }
+      expectCacheMatchesLedger(env.repo)
+    }
   })
 
   it('tarifa, juros, ajuste e entrada também são recusados', async () => {

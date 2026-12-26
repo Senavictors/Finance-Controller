@@ -32,7 +32,7 @@ export {
   runWithPeriodGate,
   type PeriodGateResult,
 } from './application/period-gate'
-export type { PeriodImpact } from './domain/period-lock'
+export { countsInPeriodLock, type PeriodImpact } from './domain/period-lock'
 export { PERIOD_HEADER, withPeriodGateHttp } from './http/period-gate'
 
 // ---- conferência de saldo (FC2-F1-04) ------------------------------------------------

@@ -2,7 +2,7 @@
  * Chamadas finas às rotas `/api/transactions/[id]`: a tela só manda o corpo e mostra a
  * resposta, com a mensagem de erro sempre em pt-BR.
  */
-import { periodFetch } from '@/lib/period-fetch'
+import { periodFetch, type PeriodContext } from '@/lib/period-fetch'
 import type { TransactionDto } from '@/server/modules/ledger/http/dto'
 
 import type { TxnPatchBody } from './txn-edit'
@@ -34,9 +34,10 @@ const url = (id: string) => `/api/transactions/${encodeURIComponent(id)}`
 async function call(
   target: string,
   init: RequestInit,
+  context?: PeriodContext,
 ): Promise<{ status: number; ok: boolean; body: unknown } | null> {
   try {
-    const response = await periodFetch(target, init)
+    const response = await periodFetch(target, init, context)
     const body: unknown = await response.json().catch(() => ({}))
     return { status: response.status, ok: response.ok, body }
   } catch {
@@ -66,8 +67,12 @@ export async function patchTxn(id: string, body: TxnPatchBody): Promise<TxnApiRe
 }
 
 /** `keepalive`: a exclusão adiada precisa chegar mesmo se a página estiver saindo. */
-export async function deleteTxn(id: string): Promise<TxnApiResult> {
-  const response = await call(url(id), { method: 'DELETE', keepalive: true })
+export async function deleteTxn(id: string, subject?: string): Promise<TxnApiResult> {
+  const response = await call(
+    url(id),
+    { method: 'DELETE', keepalive: true },
+    subject ? { subject, confirmLabel: 'Excluir mesmo assim' } : undefined,
+  )
   if (!response) return { ok: false, error: OFFLINE }
   // 404: já não existe, que é o resultado pedido.
   if (response.ok || response.status === 404) return { ok: true, data: null }

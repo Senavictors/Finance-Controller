@@ -109,16 +109,33 @@ function parseMappingRequest(details: unknown): CsvMappingRequest | null {
   }
 }
 
+/** Quantos lançamentos a gravação deve levar, dado o que o dono marcou. */
+export function importableCount(
+  preview: ImportResult | null,
+  forced: readonly string[],
+  allowReconciled: boolean,
+): number {
+  // Forçado em período conferido não entra sem a liberação.
+  const held = allowReconciled
+    ? 0
+    : (preview?.reconciledPeriodEntries ?? []).filter(
+        (entry) => entry.needsForce && forced.includes(entry.externalId),
+      ).length
+  return (
+    (preview?.counts.new ?? 0) +
+    forced.length -
+    held +
+    (allowReconciled ? (preview?.skippedByReconciledPeriod ?? 0) : 0)
+  )
+}
+
 export function canCommit(state: FlowState): boolean {
   const retrying = state.status === 'error' && state.error?.stage === 'commit'
   return (
     (state.status === 'previewReady' || retrying) &&
     state.file !== null &&
     state.accountId !== null &&
-    (state.preview?.counts.new ?? 0) +
-      state.forced.length +
-      (state.allowReconciled ? (state.preview?.skippedByReconciledPeriod ?? 0) : 0) >
-      0
+    importableCount(state.preview, state.forced, state.allowReconciled) > 0
   )
 }
 

@@ -209,6 +209,11 @@ export interface TransactionOptions {
 }
 
 export interface LedgerRepository extends LedgerReader {
+  /** `findReconciledUntil` de várias contas numa consulta só; sem conferência, fora do mapa. */
+  findReconciledUntilByAccount(
+    userId: string,
+    accountIds: readonly string[],
+  ): Promise<Map<string, Date>>
   /** Executa `fn` em uma única transação de banco; qualquer erro desfaz tudo. */
   withTransaction<T>(fn: (tx: LedgerTx) => Promise<T>, options?: TransactionOptions): Promise<T>
 }

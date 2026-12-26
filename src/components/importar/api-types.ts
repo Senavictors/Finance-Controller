@@ -63,6 +63,8 @@ export interface ImportPeriodEntry {
   description: string
   account: string
   reconciledUntil: string
+  /** Já existe: só entra se o dono também marcar em duplicados. */
+  needsForce?: boolean
 }
 
 export interface ImportResult {
@@ -76,6 +78,8 @@ export interface ImportResult {
   possibleDuplicates: ImportDuplicate[]
   /** Itens com data até a última conferência da conta. */
   reconciledPeriodEntries?: ImportPeriodEntry[]
+  /** Total de itens do período (a lista vem cortada em 100). */
+  reconciledPeriodTotal?: number
   /** Quantos ficaram de fora por falta de liberação. */
   skippedByReconciledPeriod?: number
   statement: {

@@ -77,3 +77,16 @@ Achados:
 6. Menor. Exclusão adiada recusada ao fechar a página não grava e a linha volta sem explicação; ao navegar, o diálogo abre em outra tela com "Gravar mesmo assim" sem dizer que é uma exclusão.
 
 Validação: `tsc --noEmit` sem erros; `npm run lint` sem erros; `npm test` 261 arquivos e 3536 testes aprovados, 11 e 104 pulados; `guard:data` 195 aprovados. Testes novos: `period-lock-adversarial.test.ts`, `period-lock-maintenance.test.ts`, `app/api/period-gate-routes.test.ts`. O diálogo foi exercitado em Edge headless com harness isolado (gravar, cancelar e Esc preservam o formulário). Não verificado: Postgres real e concorrência, visual da aplicação, `next build`.
+
+### Correções dos achados (26/12/2026)
+
+1. A trava usa `countsInComparison` (`countsInPeriodLock`): conta comum soma só compensados; cartão soma também pendentes; `PLANNED` fora nos dois (exceção do dono, documentada). Substitui a decisão "efetivado = tudo que não é `PLANNED`". A importação usa o mesmo critério.
+2. O aviso da tela traz a diferença em reais por conta.
+3. A simulação lista o duplicado forçável do período com `needsForce`; a tela oferece a liberação e o conector recebe `precisaForcar`.
+4. Sem mudança de código: a ressalva do cartão com `PLANNED` foi registrada em `docs/domain/reconciliacao.md`.
+5. `docs/integrations/mcp.md` e `docs/domain/reconciliacao.md` atualizados.
+6. Exclusão adiada recusada diz qual lançamento, no diálogo ("Excluir mesmo assim") e no erro. Não feito: aviso após fechar a página com o envio em curso, porque a resposta não chega ao navegador e não há estado persistido para isso.
+7. Lista do período limitada a 100 com `reconciledPeriodTotal`; conferências do lote numa consulta; conferência durante a gravação volta na mesma lista.
+
+A consulta `groupBy` nova não foi exercitada contra Postgres real.
+

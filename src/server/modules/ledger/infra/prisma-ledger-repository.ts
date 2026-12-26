@@ -446,6 +446,20 @@ class PrismaLedgerTx extends PrismaLedgerReader implements LedgerTx {
 }
 
 export class PrismaLedgerRepository extends PrismaLedgerReader implements LedgerRepository {
+  async findReconciledUntilByAccount(
+    userId: string,
+    accountIds: readonly string[],
+  ): Promise<Map<string, Date>> {
+    const rows = await this.db.reconciliation.groupBy({
+      by: ['accountId'],
+      where: { userId, accountId: { in: [...accountIds] }, status: { not: 'UNDONE' } },
+      _max: { asOfDate: true },
+    })
+    return new Map(
+      rows.flatMap((row) => (row._max.asOfDate ? [[row.accountId, row._max.asOfDate]] : [])),
+    )
+  }
+
   constructor(private readonly client: PrismaClient) {
     super(client)
   }

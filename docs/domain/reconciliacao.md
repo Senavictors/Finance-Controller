@@ -73,14 +73,27 @@ Repetir a conferência da mesma data destrava só o ajuste quando precisa regrav
 
 ## Trava por período (FC2-EX-19)
 
-A última conferência não desfeita de uma conta fecha o período até a data dela, **inclusive**. É recusada (`LEDGER_RECONCILED_PERIOD`, 409) a gravação que muda a soma dos lançamentos **efetivados** (`CLEARED`, `RECONCILED` e `PENDING`) com data nesse período: criar, excluir, mudar valor, mover a data ou a conta para dentro ou para fora, e efetivar um `PLANNED`. Cada conta afetada é checada contra a própria conferência.
+A última conferência não desfeita de uma conta fecha o período até a data dela, **inclusive**. É recusada (`LEDGER_RECONCILED_PERIOD`, 409) a gravação que muda o **saldo comparável** da conta na data conferida, pela mesma função que a conferência usa (`countsInComparison`, em `domain/reconciliation.ts`). Cada conta afetada é checada contra a própria conferência.
 
-- `PENDING` conta porque entra no saldo atual e vira `CLEARED` sem nova pergunta. `PENDING -> CLEARED` é livre (já contava).
-- Livres: `PLANNED`; categoria, descrição, tags, notas e estabelecimento; mudança de data que continua dentro do período (o saldo na data conferida não muda).
+| operação em lançamento com data no período | conta comum | cartão |
+| --- | --- | --- |
+| criar, excluir ou mudar valor de `CLEARED`/`RECONCILED` | exige liberação | exige liberação |
+| criar, excluir ou mudar valor de `PENDING` | livre | exige liberação |
+| criar, excluir ou mudar valor de `PLANNED` | livre | livre |
+| `PENDING` para `CLEARED` e o inverso | exige liberação | livre (já contava) |
+| `PLANNED` para `CLEARED` e o inverso | exige liberação | exige liberação |
+| `PLANNED` para `PENDING` e o inverso | livre | exige liberação |
+| mover para dentro ou fora do período, ou de conta (situação que conta) | exige liberação | exige liberação |
+
+- "Situação que conta": conta comum, `CLEARED` e `RECONCILED`; cartão, também `PENDING`. As recusas próprias de lançamento travado (acima) continuam valendo.
+- **Exceção pedida pelo dono:** `PLANNED` fica sempre fora da trava, mesmo no cartão, onde a conferência o soma. Um previsto retroativo em cartão muda o valor comparado **sem recusa nem aviso**.
+- Sempre livres: categoria, descrição, tags, notas e estabelecimento; mudança de data que continua dentro do período (o saldo na data conferida não muda).
 - A regra é pura (`ledger/domain/period-lock.ts`) e aplicada em `ledger/application/period-guard.ts`, no fim da transação, sobre o efeito líquido: apagar e recriar o mesmo lançamento (matching, revisão) não é recusado.
 - Liberação: `runWithPeriodGate({ allowReconciledPeriod: true }, fn)`, usado pelas tools (`permitirPeriodoConferido`) e pelas rotas (cabeçalho `x-permitir-periodo-conferido: true`). O retorno traz a diferença causada no saldo da data, por conta.
 - `conferir_saldo` e o desfazer dela são isentos.
 - Nunca recusam, mas informam: desfazer importação, desfazer captura, confirmação automática de recorrências (`periodoConferido` no retorno do job) e matching automático. A promoção de situação por data na fatura do cartão é isenta (a conferência do cartão já soma todas as situações).
+- Tela: o aviso depois de gravar traz conta, data e a diferença em reais. A exclusão adiada recusada identifica o lançamento (descrição e data) no diálogo e no erro. Se a página fechar antes da resposta, a exclusão não acontece e a linha volta sem aviso.
+- Importação: os itens do período vão em `reconciledPeriodEntries` (no máximo 100; total em `reconciledPeriodTotal`), nunca como erro por linha, inclusive se a conferência acontecer durante a gravação. Duplicado forçável aparece na simulação com `needsForce`: só entra forçado **e** liberado. As conferências das contas do lote são carregadas numa consulta só; o ledger ainda confere cada gravação dentro da transação.
 
 ## Desfazer
 

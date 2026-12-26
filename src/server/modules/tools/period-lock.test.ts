@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { AccountView } from '@/server/modules/accounts'
 import { createInMemoryIdempotencyRepository, createRunOnce } from '@/server/modules/idempotency'
@@ -42,7 +42,8 @@ function setup() {
   const importDeps: FileImportDeps = {
     ledger,
     createRefund: (userId, input) => ledger.createTransaction({ userId }, input),
-    reconciledUntil: (userId, accountId) => ledger.getReconciledUntil({ userId }, accountId),
+    reconciledUntil: (userId, accountIds) =>
+      ledger.getReconciledUntilByAccount({ userId }, accountIds),
     accounts: {
       list: async () => views,
       create: async () => {
@@ -68,7 +69,8 @@ function setup() {
         return record
       },
       finish: async () => {},
-      listEntries: async () => [],
+      listEntries: async () =>
+        [...repo.txns.values()].map((t) => ({ ...t, fromFile: true, seriesId: null })),
       existingHashes: async (_userId, hashes) =>
         new Set(
           [...repo.txns.values()].flatMap((t) =>
@@ -282,6 +284,144 @@ describe('trava por período nas tools', () => {
       jaExistentes: 2,
     })
     expect(env.repo.txns.size).toBe(2)
+  })
+
+  it('corrente: efetivar pendente do período pede liberação e informa -10,00 (QA A)', async () => {
+    const env = setup()
+    const { id } = await env.call(
+      'criar_lancamento',
+      expense('2026-12-15', { amountCents: 1000, status: 'PENDING' }),
+    )
+    await env.conferir()
+    const clear = { id, status: 'CLEARED' }
+    await expect(env.call('atualizar_lancamento', clear)).rejects.toThrow(CONFERRED)
+    expect(env.repo.txns.get(id)!.status).toBe('PENDING')
+    const result = await env.call('atualizar_lancamento', {
+      ...clear,
+      permitirPeriodoConferido: true,
+    })
+    expect(result.periodoConferido).toMatchObject({ contas: [{ diferencaNoSaldo: -10 }] })
+  })
+
+  it('corrente: voltar de efetivado a pendente sem liberação é recusado (QA B)', async () => {
+    const env = setup()
+    await env.conferir()
+    const { id } = await env.call(
+      'criar_lancamento',
+      expense('2026-12-15', { permitirPeriodoConferido: true }),
+    )
+    await expect(env.call('atualizar_lancamento', { id, status: 'PENDING' })).rejects.toThrow(
+      CONFERRED,
+    )
+    expect(env.repo.txns.get(id)!.status).toBe('CLEARED')
+    // Pendente novo não muda o saldo comparável: entra sem liberação.
+    const pending = await env.call('criar_lancamento', expense('2026-12-15', { status: 'PENDING' }))
+    expect(pending).not.toHaveProperty('periodoConferido')
+  })
+
+  describe('duplicado forçável em período conferido (tools)', () => {
+    async function existing() {
+      const env = setup()
+      await env.call('criar_lancamento', expense('2026-12-15', { amountCents: 1000 }))
+      await env.conferir('2026-12-20', -1000)
+      return env
+    }
+
+    it('importar_arquivo: a prévia lista, forçar sem liberação segura, com ela grava', async () => {
+      const env = await existing()
+      const file = {
+        account: 'sintetico-corrente',
+        contentBase64: Buffer.from(
+          'Data;Descrição;Valor\n15/12/2026;sintetico-gasto;-10,00\n',
+        ).toString('base64'),
+      }
+      const preview = await env.call('importar_arquivo', file)
+      expect(preview).toMatchObject({
+        novos: 0,
+        foraPorPeriodoConferido: 0,
+        totalNoPeriodoConferido: 1,
+        duplicados: [{ podeForcar: true }],
+        noPeriodoConferido: [{ precisaForcar: true, conferidaAte: CONFERRED }],
+      })
+      const forcarDuplicados = [
+        (preview.duplicados as Array<{ identificador: string }>)[0]!.identificador,
+      ]
+      const forced = { ...file, dryRun: false, forcarDuplicados }
+      expect(await env.call('importar_arquivo', forced)).toMatchObject({
+        novos: 0,
+        foraPorPeriodoConferido: 1,
+        noPeriodoConferido: [{ precisaForcar: true }],
+      })
+      expect(
+        await env.call('importar_arquivo', { ...forced, permitirPeriodoConferido: true }),
+      ).toMatchObject({ novos: 1, foraPorPeriodoConferido: 0 })
+    })
+
+    it('importar_lancamentos: mesmo aviso na prévia e na gravação forçada', async () => {
+      const env = await existing()
+      const batch = {
+        source: 'sintetico-lote',
+        entries: [
+          {
+            externalId: 'sintetico-rep',
+            date: '2026-12-15',
+            amountCents: 1000,
+            kind: 'expense',
+            account: 'sintetico-corrente',
+            description: 'sintetico-gasto',
+          },
+        ],
+      }
+      const listed = {
+        reconciledPeriodEntries: [{ externalId: 'sintetico-rep', needsForce: true }],
+      }
+      expect(await env.call('importar_lancamentos', { ...batch, dryRun: true })).toMatchObject({
+        ...listed,
+        skippedByReconciledPeriod: 0,
+      })
+      expect(
+        await env.call('importar_lancamentos', { ...batch, forcarDuplicados: ['sintetico-rep'] }),
+      ).toMatchObject({ ...listed, imported: 0, skippedByReconciledPeriod: 1 })
+    })
+  })
+
+  it('corta a lista em 100, informa o total e consulta as conferências uma vez', async () => {
+    const env = setup()
+    await env.conferir()
+    const load = vi.spyOn(env.repo, 'findReconciledUntilByAccount')
+    const many = Array.from({ length: 120 }, (_, index) => ({
+      externalId: `sintetico-${index}`,
+      date: '2026-12-15',
+      amountCents: 100 + index,
+      kind: 'expense',
+      account: index % 2 ? 'sintetico-corrente' : 'sintetico-poupanca',
+      description: `sintetico-item-${index}`,
+    }))
+    const result = await env.call('importar_lancamentos', {
+      source: 'sintetico-lote',
+      entries: many.map((item) => ({ ...item, account: 'sintetico-corrente' })),
+      dryRun: true,
+    })
+    expect(result.reconciledPeriodEntries).toHaveLength(100)
+    expect(result).toMatchObject({ reconciledPeriodTotal: 120, skippedByReconciledPeriod: 120 })
+    load.mockClear()
+    await env.call('importar_lancamentos', { source: 'sintetico-lote', entries: many })
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('conferência feita durante a gravação volta na lista do período, não como erro', async () => {
+    const env = setup()
+    await env.conferir()
+    // A checagem da importação ainda não enxerga a conferência; o ledger, sim.
+    vi.spyOn(env.repo, 'findReconciledUntilByAccount').mockResolvedValue(new Map())
+    const result = await env.call('importar_lancamentos', { source: 'sintetico-lote', entries })
+    expect(result).toMatchObject({
+      imported: 1,
+      issues: [],
+      skippedByReconciledPeriod: 1,
+      reconciledPeriodTotal: 1,
+      reconciledPeriodEntries: [{ externalId: 'sintetico-1', reconciledUntil: CONFERRED }],
+    })
   })
 
   it('desfazer a conferência libera o mesmo lançamento', async () => {

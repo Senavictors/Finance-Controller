@@ -71,7 +71,7 @@ Removido: `atualizar_lancamento` não aceita mais `status: "RECONCILED"`. Confer
 
 ### Período conferido (FC2-EX-19)
 
-Mudar o saldo efetivado de uma conta com data até a última conferência dela é recusado. Aceitam `permitirPeriodoConferido` (booleano, padrão `false`): `criar_lancamento`, `atualizar_lancamento`, `excluir_lancamento`, `mover_lancamento_de_conta`, `criar_transferencia`, `excluir_transferencia`, `criar_compra_no_cartao`, `excluir_compra_no_cartao`, `pagar_fatura`, `mover_lancamento_de_fatura`, `estornar_compra_no_cartao`, `antecipar_parcelas`, `aplicar_sugestao_de_transferencia`, `aplicar_sugestao_de_pagamento_de_fatura`, `casar_lancamento_com_previsto`, `pagar_parcela_de_emprestimo`, `confirmar_renda`, `confirmar_previsto`, `aportar_na_meta`, `converter_desejo_em_compra`, `lancar_por_texto`, `importar_lancamentos` e `importar_arquivo`.
+Mudar o saldo que a conferência compara, numa data até a última conferência da conta, é recusado. Em conta comum contam `CLEARED` e `RECONCILED` (criar, mudar ou excluir um `PENDING` é livre, mas efetivá-lo ou voltar um efetivado para pendente exige liberação). Em cartão conta também `PENDING`. `PLANNED` fica sempre de fora, mesmo em cartão. Tabela completa em [`../domain/reconciliacao.md`](../domain/reconciliacao.md). Aceitam `permitirPeriodoConferido` (booleano, padrão `false`): `criar_lancamento`, `atualizar_lancamento`, `excluir_lancamento`, `mover_lancamento_de_conta`, `criar_transferencia`, `excluir_transferencia`, `criar_compra_no_cartao`, `excluir_compra_no_cartao`, `pagar_fatura`, `mover_lancamento_de_fatura`, `estornar_compra_no_cartao`, `antecipar_parcelas`, `aplicar_sugestao_de_transferencia`, `aplicar_sugestao_de_pagamento_de_fatura`, `casar_lancamento_com_previsto`, `pagar_parcela_de_emprestimo`, `confirmar_renda`, `confirmar_previsto`, `aportar_na_meta`, `converter_desejo_em_compra`, `lancar_por_texto`, `importar_lancamentos` e `importar_arquivo`.
 
 Erro (`isError: true`):
 
@@ -90,7 +90,7 @@ Bloco acrescentado à resposta quando um saldo conferido muda (diferença em rea
 
 O bloco também pode vir, sem recusa, de `desfazer_importacao`, `desfazer_lancamento_por_texto`, `executar_rotina_de_recorrencias`, `criar_recorrencia` e `atualizar_recorrencia`. A repetição idempotente (`jaExistia: true`) não o repete.
 
-Na importação os itens do período não geram erro: `importar_lancamentos` traz `reconciledPeriodEntries`, `skippedByReconciledPeriod` e `reconciledPeriodNotice`; `importar_arquivo` traz `noPeriodoConferido` e `foraPorPeriodoConferido`. Os demais itens são gravados.
+Na importação os itens do período não geram erro: `importar_lancamentos` traz `reconciledPeriodEntries`, `reconciledPeriodTotal`, `skippedByReconciledPeriod` e `reconciledPeriodNotice`; `importar_arquivo` traz `noPeriodoConferido`, `totalNoPeriodoConferido` e `foraPorPeriodoConferido`. As listas têm no máximo 100 itens. Os demais itens são gravados. Na simulação, um duplicado forçável que mudaria o saldo conferido também é listado, com `needsForce` (`precisaForcar` em `importar_arquivo`): para gravá-lo são necessários `forcarDuplicados` **e** `permitirPeriodoConferido`.
 
 ### Importação por arquivo
 
@@ -122,7 +122,7 @@ Como funciona (`src/server/modules/idempotency/`, tabela `idempotency_keys`, cha
 
 **Fatura: cobrado e previsto (FC2-EX-11).** Em `resumo_do_cartao`, `listar_faturas`, `detalhar_fatura` e nas demais respostas com fatura, `total` e `emAberto` contam só o já cobrado (parcelas de compras feitas incluídas). O campo `previstoAteFechamento` soma as recorrências do cartão ainda não cobradas, que não entram neles nem no limite usado; em `detalhar_fatura` cada lançamento traz `previsto`. `pagar_fatura` aceita até o `emAberto`.
 
-**Conferidos.** Lançamento conferido só aceita rótulos em `atualizar_lancamento` (tipo e data de compensação inclusive são recusados) e não é excluído. A trava é por lançamento, não por período: `criar_lancamento` com data dentro de um período conferido é aceito.
+**Conferidos.** Lançamento conferido (`RECONCILED`) só aceita rótulos em `atualizar_lancamento` (tipo e data de compensação inclusive são recusados) e não é excluído; isso não é liberado por parâmetro, só por `desfazer_conferencia`. Além disso há a trava por período (acima): `criar_lancamento` que mude o saldo conferido é recusado sem `permitirPeriodoConferido`.
 
 **Limite do cartão.** `usado` é a dívida real, mesmo acima do limite; `disponivel` fica 0 e `acimaDoLimite` mostra quanto passou.
 

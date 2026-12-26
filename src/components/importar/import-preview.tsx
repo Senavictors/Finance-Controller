@@ -13,6 +13,7 @@ import {
   kindLabel,
   plural,
 } from './import-messages'
+import { importableCount } from './use-import-flow'
 
 function Count({ label, value }: { label: string; value: number }) {
   return (
@@ -52,9 +53,7 @@ export function ImportPreview({
   const warnings = groupWarnings(preview.warnings)
   const strong = warnings.filter((warning) => warning.strong)
   const notes = warnings.filter((warning) => !warning.strong)
-  // Na prévia sem liberação, `counts.new` já vem sem os itens do período conferido.
-  const toImport =
-    counts.new + forced.length + (allowReconciled ? (preview.skippedByReconciledPeriod ?? 0) : 0)
+  const toImport = importableCount(preview, forced, allowReconciled)
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -98,6 +97,7 @@ export function ImportPreview({
 
       <ImportReconciled
         entries={preview.reconciledPeriodEntries ?? []}
+        total={preview.reconciledPeriodTotal}
         allowed={allowReconciled}
         disabled={committing}
         onToggle={() => onToggleReconciled?.()}

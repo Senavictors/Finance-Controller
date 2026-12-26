@@ -16,23 +16,27 @@ const NO_IDS: ReadonlySet<string> = new Set()
  */
 export function useDeferredDelete() {
   const router = useRouter()
-  const [{ controller, toastIds }] = React.useState(() => {
+  const [{ controller, toastIds, subjects }] = React.useState(() => {
     const toastIds = new Map<string, number>()
+    // "Exclusão do lançamento X de dd/mm/aaaa": a recusa pode aparecer já em outra tela.
+    const subjects = new Map<string, string>()
     const controller = createDeferredDelete({
-      send: deleteTxn,
+      send: (id) => deleteTxn(id, subjects.get(id)),
       onCommit: (id) => {
         const toastId = toastIds.get(id)
         if (toastId !== undefined) dismissToast(toastId)
         toastIds.delete(id)
       },
-      onSettled: (_id, outcome) => {
+      onSettled: (id, outcome) => {
         if (!outcome.ok) {
-          toast({ tone: 'error', message: `Não foi possível excluir. ${outcome.error}` })
+          const subject = subjects.get(id)
+          const prefix = subject ? `${subject} não concluída.` : 'Não foi possível excluir.'
+          toast({ tone: 'error', message: `${prefix} ${outcome.error}` })
         }
         router.refresh()
       },
     })
-    return { controller, toastIds }
+    return { controller, toastIds, subjects }
   })
 
   React.useEffect(() => {
@@ -46,7 +50,8 @@ export function useDeferredDelete() {
   const hidden = React.useSyncExternalStore(controller.subscribe, controller.hidden, () => NO_IDS)
 
   const remove = React.useCallback(
-    (id: string) => {
+    (id: string, subject?: string) => {
+      if (subject) subjects.set(id, subject)
       if (!controller.request(id)) return
       toastIds.set(
         id,
@@ -63,7 +68,7 @@ export function useDeferredDelete() {
         }),
       )
     },
-    [controller, toastIds],
+    [controller, toastIds, subjects],
   )
 
   return { hidden, remove }

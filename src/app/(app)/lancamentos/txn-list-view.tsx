@@ -11,7 +11,7 @@ import type { TxnLine } from '@/server/modules/reports'
 
 import type { CategoryChoice } from './txn-edit'
 import { TxnEditSheet, type TxnEditTarget } from './txn-edit-sheet'
-import { filterLines, groupByDay, type TxnFilter } from './txn-list'
+import { deletionSubject, filterLines, groupByDay, type TxnFilter } from './txn-list'
 import { useDeferredDelete } from './use-deferred-delete'
 
 const FILTERS: ReadonlyArray<{ key: TxnFilter; label: string }> = [
@@ -133,7 +133,8 @@ export function TxnListView({
         }}
         onDelete={(id, session) => {
           close(session)
-          remove(id)
+          const line = lines.find((item) => item.id === id)
+          remove(id, line ? deletionSubject(line) : undefined)
         }}
       />
     </div>

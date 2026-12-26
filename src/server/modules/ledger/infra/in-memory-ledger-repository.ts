@@ -125,6 +125,18 @@ export class InMemoryLedgerRepository implements LedgerRepository {
     this.now = opts.now ?? (() => new Date('2026-10-05T12:00:00.000Z'))
   }
 
+  async findReconciledUntilByAccount(
+    userId: string,
+    accountIds: readonly string[],
+  ): Promise<Map<string, Date>> {
+    return new Map(
+      accountIds.flatMap((id) => {
+        const until = this.reconciledUntil(userId, id)
+        return until ? [[id, until] as const] : []
+      }),
+    )
+  }
+
   // ---- fixtures de teste ----------------------------------------------------------------
 
   async findReconciledUntil(userId: string, accountId: string): Promise<Date | null> {
