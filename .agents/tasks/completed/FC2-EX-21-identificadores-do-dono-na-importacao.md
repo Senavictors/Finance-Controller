@@ -45,3 +45,28 @@ A FC2-EX-20 só reconhece transferência quando os dois lados já existem. O don
 - `npm run guard:data`: 195 passaram.
 - Testes dedicados: `tools/domains/importacao-identificadores.test.ts`, `owner-identifiers/owner-identifiers.test.ts`.
 - Não verificado: Postgres real e a tela no navegador.
+
+## Parecer do QA
+
+Veredito: APROVADO COM RESSALVAS (revisão independente de `07fa9c4..77471d2`, 2026-12-27). Nenhum achado bloqueia a publicação; 1 e 2 devem ser corrigidos logo. Os `it.fails` em "QA: defeitos abertos" (`importacao-identificadores.test.ts`) reproduzem os achados.
+
+| Critério | Atendido | Evidência |
+|---|---|---|
+| Cadastro só na tela, fora de repositório e log | Sim | rota exige sessão e não aceita o token do conector; só um arquivo lê `memories`; `guard:data` |
+| Contraparte que bate nunca vira gasto nem renda | Sim na importação | lançamento manual já gravado como gasto continua gasto (achado 6) |
+| Outra conta certa ou "transferência sem par" | Sim, com ressalva | achado 2 |
+| Extrato da outra conta reconhece a perna | Sim, com ressalva | achado 1 |
+| Soma do dia fica de fora | Sim | "soma do dia" |
+| Par conferido não é alterado | Sim | "par já conferido não é alterado sozinho" e teste do QA com lado efetivado |
+| Pagamento de fatura de fora aparece; registrado é duplicado | Sim | ver achado 1 do parecer da FC2-EX-20 |
+
+Achados:
+1. Importante. Perna conciliada (ou criada à mão) nunca é carimbada (`import-entries.ts:1174`) ou só é carimbada depois de absorver: transferência real de mesmo valor até 1 dia depois some como "já registrada", em toda importação seguinte, sem como forçar e com `saldoDivergenteDoBanco` 0. Reprodução: PJ para PF 500,00 em 02/10, conferir a PF, importar na PF um arquivo só com 500,00 em 03/10. O limite documentado não cobre a repetição. Sugestão: carimbar também a conciliada (`setTransactionLinks` aceita) e, em data diferente, pedir confirmação.
+2. Importante. Em `OTHER_SIDE_EXISTS`, o `oQueFazer` manda reenviar com `contasDasTransferencias` (`tools/import-report.ts:122`); seguir isso cria a segunda perna ao lado do lançamento existente e a conta fica com o valor em dobro (500,00 viram 1.000,00). O texto deve mandar conferir ou excluir o lançamento existente antes.
+3. Menor. Se a criação do par falha com as duas pontas no lote, a segunda linha não aparece em nenhuma lista (`import-entries.ts:1369`).
+4. Menor. Queda entre gravar e fechar o lote: ele fica `PENDING` (desfazer recusa) e o `merge_log` se perde; o reenvio fecha o lote sem os pares. Mitigação: gravar o `merge_log` a cada par.
+5. Menor. "NOME - ME" casa com o nome cadastrado, porque o hífen separa trechos (`owner-match.ts:84`).
+6. Menor. Gasto manual com a mesma descrição de uma linha do dono responde só "já existente"; forçar cria a transferência e mantém o gasto.
+7. Menor. Na tela, se o `GET` falhar os campos ficam vazios e "Salvar" apaga o cadastro (`owner-identifiers-card.tsx`).
+
+Validação: a mesma do parecer da FC2-EX-20. Não verificado: Postgres real, navegador, `next build`.

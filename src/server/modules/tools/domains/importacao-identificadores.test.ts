@@ -836,3 +836,168 @@ describe('pagamento de fatura de fora ou já registrado', () => {
     expect(t.of('chk')).toHaveLength(1)
   })
 })
+
+/**
+ * QA independente (FC2-EX-20 e FC2-EX-21). Os `it.fails` descrevem o comportamento esperado de
+ * defeitos ainda abertos: passam enquanto o defeito existe. Ao corrigir, troque por `it`.
+ */
+describe('QA: conservação das linhas', () => {
+  it.each([true, false])(
+    'todo item de um arquivo misto é contado (simulação: %s)',
+    async (dryRun) => {
+      const t = setup({ accounts: ['chk', 'chk2', 'sav', 'card'] })
+      await t.manual('sintetico dividido a', 4500)
+      await t.manual('sintetico dividido b', 5500)
+      await t.manual('sintetico antiga', 7000)
+      await t.manual('sintetico igual', 800)
+      const result = await t.file(
+        [
+          ['02/10/2026', '-10.00', 'sintetico nova'],
+          ['02/10/2026', '-8.00', 'sintetico igual'],
+          ['02/10/2026', '-70.00', 'sintetico reescrita'],
+          ['02/10/2026', '-100.00', 'sintetico soma'],
+          ['02/10/2026', '0.00', 'sintetico zero'],
+          ['02/10/2026', '-123.00', 'Pagamento de fatura'],
+          ['02/10/2026', '-55.00', `Transferência enviada pelo Pix - ${NAME}`],
+          ['02/10/2026', '-66.00', 'Aplicação RDB'],
+          ['02/10/2026', '-500.00', 'sintetico loja'],
+        ],
+        'sintetico-conta',
+        { dryRun },
+      )
+      const report = result as unknown as Record<string, number> & {
+        transferenciasSemPar: Array<{ gravado: boolean }>
+        transferenciasPossiveis: Array<{ gravado: boolean }>
+      }
+      const left =
+        report.jaExistentes! +
+        report.foraPorPossivelDuplicado! +
+        report.ignorados! +
+        report.foraPorPeriodoConferido! +
+        report.comErro! +
+        report.transferenciasSemPar.filter((item) => !item.gravado).length +
+        report.transferenciasPossiveis.filter((item) => !item.gravado).length
+      expect(report.novos! + left).toBe(report.linhas)
+    },
+  )
+})
+
+describe('QA: falha no meio e conferência', () => {
+  it('a conversão que falha não deixa o lançamento novo sozinho', async () => {
+    const t = setup()
+    await t.manual('Transferência enviada pelo Pix', 50_000, { accountId: 'chk2' })
+    const before = t.rows().map((txn) => ({ ...txn }))
+    let calls = 0
+    t.deps.conciliation!.hasDependents = async () => {
+      // A primeira chamada é a do planejamento; a segunda, dentro da transação.
+      if (++calls > 1) throw new Error('sintetico falha')
+      return false
+    }
+    const result = await t.file([['02/10/2026', '500.00', 'Transferência recebida pelo Pix']])
+    expect(result).toMatchObject({ novos: 0, comErro: 1 })
+    expect(t.rows()).toEqual(before)
+  })
+
+  it('outro lado efetivado (não conciliado) em período conferido: o saldo não muda', async () => {
+    const t = setup()
+    await t.manual('sintetico base', 1000, { accountId: 'chk2' })
+    await t.conferir('chk2', UNTIL)
+    await t.file(
+      [['01/10/2026', '-500.00', 'Transferência enviada pelo Pix - SINTETICO OUTRO']],
+      'sintetico-mei',
+      { permitirPeriodoConferido: true },
+    )
+    const before = t.conferred('chk2', UNTIL)
+    await t.file([['02/10/2026', '500.00', 'Transferência recebida pelo Pix - SINTETICO OUTRO']])
+    expect(t.conferred('chk2', UNTIL)).toBe(before)
+  })
+})
+
+describe('QA: acesso ao cadastro', () => {
+  it('sem sessão a rota é recusada, mesmo com o token do conector', async () => {
+    const { decide, tokenKindFor } = await import('@/server/auth/proxy-rules')
+    expect(tokenKindFor('/api/owner-identifiers')).toBeNull()
+    expect(
+      decide({
+        pathname: '/api/owner-identifiers',
+        hasCookie: false,
+        accept: 'application/json',
+        isProduction: true,
+      }),
+    ).toBe('unauthorized')
+  })
+})
+
+describe('QA: defeitos abertos', () => {
+  it.fails('pagamento parcial igual no dia seguinte, em outro arquivo, não some', async () => {
+    const t = setup()
+    await t.env.ledger.createTransaction(t.env.ctx, {
+      accountId: 'card',
+      kind: 'EXPENSE',
+      amount: 80_000,
+      date: day('2026-09-01'),
+      description: 'sintetico compra',
+      statementKey: '2026-09',
+    })
+    await t.file([['01/10/2026', '-300.00', 'Pagamento de fatura']])
+    await t.file([['02/10/2026', '-300.00', 'Pagamento de fatura']])
+    expect(t.total('chk')).toBe(-60_000)
+  })
+
+  it.fails('perna conferida não absorve transferências de importações seguintes', async () => {
+    const t = setup()
+    await t.file([fromMeiClean], 'sintetico-mei')
+    await t.conferir('chk', '2026-10-02')
+    await t.file([['02/10/2026', '500.00', `Transferência recebida pelo Pix - ${NAME}`]])
+    const next = await t.file([
+      ['03/10/2026', '500.00', `Transferência recebida pelo Pix - ${NAME}`],
+    ])
+    expect(next).not.toMatchObject({ novos: 0, jaExistentes: 1 })
+  })
+
+  it.fails('escolher a conta quando ela já tem o valor não conta em dobro', async () => {
+    const t = setup()
+    await t.manual('sintetico deposito', 50_000, { kind: 'INCOME' })
+    const first = (await t.file([fromMeiClean], 'sintetico-mei')) as unknown as {
+      transferenciasSemPar: Array<{ identificador: string }>
+    }
+    await t.file([fromMeiClean], 'sintetico-mei', {
+      contasDasTransferencias: [
+        { identificador: first.transferenciasSemPar[0]!.identificador, conta: 'sintetico-conta' },
+      ],
+    })
+    expect(t.total('chk')).toBe(50_000)
+  })
+
+  it.fails('falha ao criar o par: as duas linhas aparecem na resposta', async () => {
+    const t = setup()
+    t.deps.conciliation!.ledger = {
+      ...t.deps.conciliation!.ledger,
+      createTransfer: async () => {
+        throw new Error('sintetico falha')
+      },
+    }
+    const entry = { date: '2026-10-02', amountCents: 50_000 }
+    const result = await t.lot({
+      source: 'sintetico-lote-qa',
+      dryRun: false,
+      entries: [
+        {
+          ...entry,
+          externalId: 'sintetico-s',
+          kind: 'expense',
+          account: 'sintetico-mei',
+          description: `Pix enviado - ${NAME}`,
+        },
+        {
+          ...entry,
+          externalId: 'sintetico-e',
+          kind: 'income',
+          account: 'sintetico-conta',
+          description: `Pix recebido - ${NAME}`,
+        },
+      ],
+    })
+    expect(JSON.stringify(result)).toContain('sintetico-e')
+  })
+})

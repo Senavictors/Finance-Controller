@@ -50,3 +50,23 @@ O dono lança tudo pelo conector. Teste de `importar_arquivo` com extrato de con
 - `npm run guard:data`: 195 passaram.
 - Teste dedicado: `src/server/modules/tools/domains/importacao-extrato-nubank.test.ts`.
 - Não verificado: Postgres real (os testes de integração ficam pulados) e a tela no navegador.
+
+## Parecer do QA
+
+Veredito: APROVADO COM RESSALVAS (revisão independente de `07fa9c4..77471d2`, 2026-12-27). Nenhum achado bloqueia a publicação; o primeiro deve ser corrigido logo.
+
+| Critério | Atendido | Evidência |
+|---|---|---|
+| Possível duplicado não grava sem confirmação | Sim | `importacao-extrato-nubank.test.ts` (casos 1 e 2) |
+| Soma do dia | Sim | idem, caso 2; um lançamento gravado só explica uma linha |
+| Transferência com par não ambíguo | Sim | caso 3 |
+| Pagamento de fatura e Pix ao emissor não viram gasto | Sim, com ressalva | caso 4; achado 1 |
+| Compra e estorno se anulam | Sim | caso 5 |
+| Período conferido | Sim | caso 6 e "QA: falha no meio e conferência" |
+
+Achados:
+1. Importante. Pagamento parcial de mesmo valor no dia seguinte, em outro arquivo, é tratado como "pagamento de fatura já registrado" (`imports/application/import-entries.ts:383`): não grava, `podeForcar` falso, `saldoDivergenteDoBanco` 0. Reprodução: fatura 800,00; arquivo com 300,00 em 01/10; outro arquivo com 300,00 em 02/10; só o primeiro entra. Contorno: `pagar_fatura`. Sugestão: certeza só no mesmo dia e sem `importHash`; o resto vira possível duplicado.
+2. Menor. `importar_arquivo` (2131 caracteres) e `importar_lancamentos` (1866) passam de 1500 na descrição.
+3. Menor. `possibleDuplicates` é cortado em 100 (`import-entries.ts:960`): os demais só entram na contagem.
+
+Validação: `tsc` sem erros; `lint` sem erros; `npm test` 268 arquivos, 3649 passaram, 4 falhas esperadas, 104 pulados; `guard:data` 195; 107 tools (63 de escrita); `format:check` acusa 20 arquivos, nenhum deste diff. Não verificado: Postgres real, navegador, `next build`.
