@@ -63,13 +63,20 @@ export function TxnRow({
       }
       trailing={
         <>
-          {returned ? <span className="sr-only">Valor estornado: </span> : null}
+          {returned ? (
+            <span className="sr-only">
+              {returned.situation === 'estornado' ? 'Valor estornado: ' : 'Valor do gasto: '}
+            </span>
+          ) : null}
           <AmountText
             cents={line.amount}
             // Só renda é verde: estorno e reembolso têm cor própria.
             tone={status ? 'pend' : line.refund ? 'info' : line.income ? 'in' : 'neutral'}
             showSign={line.amount > 0}
-            className={returned ? 'fc-text-label line-through' : 'fc-text-label'}
+            // Só o estornado por inteiro é riscado; em parte, o detalhe diz o que voltou.
+            className={
+              returned?.situation === 'estornado' ? 'fc-text-label line-through' : 'fc-text-label'
+            }
           />
         </>
       }

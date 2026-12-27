@@ -143,13 +143,10 @@ describe('repositório Prisma do orçamento', () => {
     expect(byKind.OR).toEqual([
       { kind: 'EXPENSE', seriesId: null },
       { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
-      { kind: 'INCOME', seriesId: null, refundAllocations: { some: {} } },
-      {
-        kind: 'ADJUSTMENT',
-        tags: { has: 'estorno' },
-        seriesId: null,
-        OR: [{ refundOfId: null }, { refundOf: { is: { seriesId: null } } }],
-      },
+      { kind: 'ADJUSTMENT', seriesId: null, refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
+      { kind: { in: ['INCOME', 'ADJUSTMENT'] }, seriesId: null, refundAllocations: { some: {} } },
+      { kind: 'ADJUSTMENT', tags: { has: 'estorno' }, seriesId: null, refundOfId: null },
+      { kind: 'INCOME', tags: { hasEvery: ['estorno', 'pix'] }, seriesId: null, refundOfId: null },
     ])
     expect(db.transaction.findMany.mock.calls[0]![0].select).toMatchObject({
       tags: true,

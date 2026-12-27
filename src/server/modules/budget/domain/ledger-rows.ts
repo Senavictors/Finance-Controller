@@ -1,6 +1,10 @@
 import type { AccountType } from '@/server/modules/accounts'
-import { refundParts, splitRefund } from '@/server/modules/reports/domain/refund'
-import { isCardPaymentCredit, REFUND_TAG } from '@/server/modules/reports/domain/shared'
+import {
+  abatementCategory,
+  isDeclaredRefund,
+  refundParts,
+  splitRefund,
+} from '@/server/modules/reports/domain/refund'
 import type { FlexInputTx } from './types'
 
 /** Lançamento como lido do ledger: valor ASSINADO (saída < 0). */
@@ -37,53 +41,41 @@ export interface BudgetLedgerRow {
   accountType?: AccountType
 }
 
+/** Marcador do gasto ligado: esta leitura não precisa do id dele. */
+const DIRECT = 'direto'
+
 /**
- * Estorno importado: `ADJUSTMENT` com a tag de estorno. Sem a tag é ajuste de conferência de
- * saldo; crédito no cartão que é pagamento de fatura também não abate (mesmo critério dos
- * relatórios).
+ * Converte para o contrato da engine (positivo = gasto). Devolução (regra única,
+ * `isDeclaredRefund`) vira `EXPENSE` negativa: ligada, herda a categoria e a exclusão do gasto;
+ * ligada a tarifa ou juros, que o flex não conta, não abate. `INCOME` no cartão sem vínculo e sem
+ * tags, demais entradas e ajustes mantêm o tipo e a engine os ignora. `linkedLine`: o lançamento
+ * tem vínculo, mesmo que esta linha seja a sobra.
  */
-function isImportedRefund(row: BudgetLedgerRow): boolean {
-  if (row.kind !== 'ADJUSTMENT' || !row.tags?.includes(REFUND_TAG)) return false
-  return !(
-    row.accountType &&
-    isCardPaymentCredit({
+export function toFlexTx(row: BudgetLedgerRow, linkedLine = Boolean(row.refundOf)): FlexInputTx {
+  const refund =
+    isDeclaredRefund({
       kind: row.kind,
       amount: row.amount,
       description: row.description ?? '',
-      account: { type: row.accountType },
-    })
-  )
-}
-
-/**
- * Converte para o contrato da engine (positivo = gasto). O estorno é gravado como `INCOME` com
- * `refundOfId`; quando o original é uma despesa, vira `EXPENSE` negativa (reduz o gasto) e herda
- * a exclusão do original. O estorno importado (ver `isImportedRefund`) também vira `EXPENSE`
- * negativa. Vinculado, herda a categoria e a exclusão do gasto (FC2-EX-20 e 22); vinculado a
- * tarifa ou juros, que o flex não conta, não abate. Demais entradas e ajustes mantêm o tipo e a
- * engine os ignora.
- */
-export function toFlexTx(row: BudgetLedgerRow): FlexInputTx {
-  const isExpenseRefund = row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE'
-  const imported = isImportedRefund(row) && (row.refundOf?.kind ?? 'EXPENSE') === 'EXPENSE'
-  const refund = isExpenseRefund || imported
-  const linked = refund ? (row.refundOf?.categoryId ?? null) : null
-  // Fora do cartão a entrada vinculada pode ter categoria de receita: vale a do gasto.
-  const preferExpense = isExpenseRefund && row.accountType !== 'CREDIT_CARD'
+      tags: row.tags,
+      refundOfId: linkedLine ? DIRECT : null,
+      account: { type: row.accountType ?? 'CHECKING' },
+    }) && (row.refundOf?.kind ?? 'EXPENSE') === 'EXPENSE'
   return {
     id: row.id,
     date: row.date,
     amountCents: -row.amount,
-    categoryId: preferExpense ? (linked ?? row.categoryId) : (row.categoryId ?? linked),
+    categoryId: abatementCategory(
+      refund && row.refundOf !== null,
+      row.refundOf?.categoryId,
+      row.categoryId,
+    ),
     kind: refund ? 'EXPENSE' : row.kind,
     status: row.status,
     excludeFromBudget:
       row.excludeFromBudget || (refund && row.refundOf?.excludeFromBudget === true),
   }
 }
-
-/** Marcador do gasto ligado por `refundOfId`: esta leitura não precisa do id dele. */
-const DIRECT = 'direto'
 
 /**
  * As linhas do flex de um lançamento: uma só ou, no reembolso dividido, uma por parte (na
@@ -96,12 +88,15 @@ export function toFlexTxs({ allocations, ...row }: BudgetLedgerRow): FlexInputTx
   )
   return splitRefund(row.amount, parts).map((piece) => {
     const part = allocations?.find((item) => item.expenseId === piece.expenseId)
-    const tx = toFlexTx({
-      ...row,
-      id: part ? `${row.id}:${part.expenseId}` : row.id,
-      amount: piece.amountCents,
-      refundOf: piece.expenseId === DIRECT ? row.refundOf : (part?.expense ?? null),
-    })
+    const tx = toFlexTx(
+      {
+        ...row,
+        id: part ? `${row.id}:${part.expenseId}` : row.id,
+        amount: piece.amountCents,
+        refundOf: piece.expenseId === DIRECT ? row.refundOf : (part?.expense ?? null),
+      },
+      parts.length > 0,
+    )
     return part?.expense.seriesId ? { ...tx, excludeFromBudget: true } : tx
   })
 }

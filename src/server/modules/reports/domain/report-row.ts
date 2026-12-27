@@ -1,6 +1,7 @@
 /** Linha do ledger (com a categoria e os vínculos de estorno) para o `ReportTxn`. Domínio puro. */
 import {
   REFUNDABLE_EXPENSE_KINDS,
+  abatementCategory,
   isRefund,
   missingCents,
   refundParts,
@@ -15,6 +16,7 @@ type CategoryRow = ReportCategoryRef & { parent: ReportCategoryRef | null }
 type ExpenseRow = Partial<LinkedExpense> & {
   excludeFromBudget: boolean
   category: CategoryRow | null
+  kind?: string
   account?: { name: string }
 }
 
@@ -101,10 +103,9 @@ function linkedRefunds(
 }
 
 /**
- * O estorno vinculado acompanha a categoria e a exclusão do gasto (FC2-EX-20 e 22). No cartão e
- * no ajuste vale a categoria própria, se houver; a entrada vinculada fora do cartão pode ter
- * categoria de receita, então usa a do gasto. A exclusão do gasto vale nos totais (`shares`), não
- * na linha: o estorno continua na lista.
+ * A parte vinculada abate na categoria do gasto e segue a exclusão dele (FC2-EX-22). As duas
+ * coisas valem nos totais (`shares`), não na linha: o estorno continua na lista, com a categoria
+ * própria (sem ela, a do gasto, quando é uma só).
  */
 export function toReportTxn({
   refundOf,
@@ -124,22 +125,29 @@ export function toReportTxn({
   for (const item of refundAllocations ?? []) expenses.set(item.expenseId, item.expense)
 
   const parts = refundParts(base, refundOf?.amount)
-  const preferExpense = row.kind === 'INCOME' && row.account.type !== 'CREDIT_CARD'
   const pieces = (isRefund(base) ? splitRefund(row.amount, parts) : []).map((piece) => {
     const expense = piece.expenseId ? expenses.get(piece.expenseId) : undefined
-    const chosen = preferExpense ? (expense?.category ?? own) : (own ?? expense?.category)
+    const linked = piece.expenseId !== null && expense !== undefined
     return {
-      linked: piece.expenseId !== null,
+      linked,
       amount: piece.amountCents,
-      chosen: chosen ?? null,
+      category: abatementCategory(linked, expense?.category, own),
+      expenseKind: expense?.kind as ReportTxn['kind'] | undefined,
       excluded: row.excludeFromBudget || expense?.excludeFromBudget === true,
     }
   })
-  // A linha mostra a categoria dos gastos ligados quando é uma só.
+  // A linha mostra a categoria própria; sem ela, a dos gastos ligados quando é uma só.
   const linkedPieces = pieces.filter((piece) => piece.linked)
-  const sameCategory = new Set(linkedPieces.map((piece) => piece.chosen?.id)).size === 1
-  const shown = (sameCategory ? linkedPieces[0]!.chosen : own) ?? null
-  const split = pieces.length > 1 || (pieces[0]?.excluded === true && !row.excludeFromBudget)
+  const sameCategory = new Set(linkedPieces.map((piece) => piece.category?.id)).size === 1
+  const shown = own ?? (sameCategory ? linkedPieces[0]!.category : null)
+  const split =
+    pieces.length > 1 ||
+    pieces.some(
+      (piece) =>
+        piece.category?.id !== shown?.id ||
+        (piece.expenseKind !== undefined && piece.expenseKind !== 'EXPENSE') ||
+        (piece.excluded && !row.excludeFromBudget),
+    )
 
   const linkedParts = parts
     .flatMap((part) => {
@@ -178,8 +186,9 @@ export function toReportTxn({
       ? {
           shares: pieces.map((piece) => ({
             amount: piece.amount,
-            ...categoryRefs(piece.chosen),
+            ...categoryRefs(piece.category),
             excludeFromBudget: piece.excluded,
+            ...(piece.expenseKind ? { expenseKind: piece.expenseKind } : {}),
           })),
         }
       : {}),

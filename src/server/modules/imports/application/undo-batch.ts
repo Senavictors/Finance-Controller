@@ -59,7 +59,7 @@ const KEEP_MESSAGES: Record<KeptItem['reason'], string> = {
   EDITED: 'Foi alterado à mão.',
   PAIRED: 'Virou transferência ou pagamento de fatura.',
   SERIES: 'Pertence a uma ocorrência de recorrência.',
-  HAS_DEPENDENTS: 'Tem estorno, parcela ou aporte vinculado.',
+  HAS_DEPENDENTS: 'Tem estorno, reembolso, parcela ou aporte vinculado.',
   DELETE_FAILED: 'Não foi possível apagar. Tente de novo.',
 }
 

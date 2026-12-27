@@ -42,7 +42,9 @@ export interface InterestReport {
 
 function originOf(txn: ReportTxn): InterestOrigin | null {
   const key = txn.category?.key
-  const isCharge = txn.kind === 'INTEREST' || txn.kind === 'FEE'
+  // A devolução ligada conta como o gasto que ela desfaz.
+  const kind = txn.expenseKind ?? txn.kind
+  const isCharge = kind === 'INTEREST' || kind === 'FEE'
   const byCategory = key ? ORIGIN_BY_CATEGORY[key] : undefined
   const inScope = isCharge || byCategory !== undefined || key === INTEREST_CATEGORY
   if (!(isCharge || txn.kind === 'EXPENSE' || isRefund(txn))) return null
@@ -51,7 +53,7 @@ function originOf(txn: ReportTxn): InterestOrigin | null {
   if (!inScope && !described) return null
   if (byCategory) return byCategory
   if (described && described !== 'interest') return described
-  if (txn.kind === 'FEE') return 'fees'
+  if (kind === 'FEE') return 'fees'
   return txn.account.type === 'CREDIT_CARD' ? 'card' : 'account'
 }
 

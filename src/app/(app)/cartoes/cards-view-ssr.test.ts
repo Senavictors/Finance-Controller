@@ -87,10 +87,14 @@ describe('tela Cartões (SSR)', () => {
         }),
       )
     const part = view('estornado-em-parte')
-    for (const text of ['Estornado em parte', 'line-through', 'voltou', 'ficou', '60,00']) {
+    for (const text of ['Estornado em parte', 'voltou', 'ficou', '60,00', 'Valor do gasto:']) {
       expect(part).toContain(text)
     }
+    expect(part).not.toContain('line-through')
+    expect(part).not.toContain('Valor estornado')
     const full = view('estornado')
+    expect(full).toContain('line-through')
+    expect(full).toContain('Valor estornado:')
     expect(full).toContain('>Estornado<')
     expect(full).not.toContain('voltou')
   })

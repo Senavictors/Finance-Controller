@@ -497,12 +497,22 @@ function Entries({
                   }
                   trailing={
                     <>
-                      {returned ? <span className="sr-only">Valor estornado: </span> : null}
+                      {returned ? (
+                        <span className="sr-only">
+                          {returned.situation === 'estornado'
+                            ? 'Valor estornado: '
+                            : 'Valor do gasto: '}
+                        </span>
+                      ) : null}
                       <AmountText
                         cents={entry.cents}
                         tone={entry.tone}
                         showSign={entry.showSign}
-                        className={returned ? 'fc-text-label line-through' : 'fc-text-label'}
+                        className={
+                          returned?.situation === 'estornado'
+                            ? 'fc-text-label line-through'
+                            : 'fc-text-label'
+                        }
                       />
                     </>
                   }

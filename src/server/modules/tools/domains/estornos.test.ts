@@ -104,7 +104,8 @@ describe('tools de estorno (FC2-EX-22)', () => {
     const rows = byId(listed)
     expect(rows.get(back.id)).toMatchObject({
       papel: 'estorno',
-      estornoDe: { id: expense.id, data: '2026-09-10', valor: -50 },
+      estornoDeId: expense.id,
+      gastoOriginal: { id: expense.id, data: '2026-09-10', valor: -50 },
     })
     expect(rows.get(expense.id)).toMatchObject({
       situacaoDeEstorno: 'estornado',

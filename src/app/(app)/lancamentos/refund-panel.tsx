@@ -184,7 +184,9 @@ function Parts(props: RefundPanelViewProps) {
 /** Vínculos do lançamento aberto. Sem estorno nem vínculo, não aparece nada. */
 export function RefundPanelView(props: RefundPanelViewProps) {
   const { links, picking, busy, error, onPick, onLink, onUnlink, onOpenTxn } = props
-  if (!links.role && !links.refundOf && links.refunds.length === 0) return null
+  // Havendo vínculo, o desvincular aparece mesmo que o papel não seja reconhecido.
+  const linked = links.refundOf !== null || links.parts.length > 0
+  if (!links.role && !linked && links.refunds.length === 0) return null
   return (
     <section className="flex flex-col gap-3" aria-label="Estorno">
       {error ? (
@@ -208,9 +210,9 @@ export function RefundPanelView(props: RefundPanelViewProps) {
         </div>
       ) : null}
 
-      {links.role ? (
+      {links.role || linked ? (
         <div className="flex flex-col items-start gap-2">
-          <RefundTag label={ROLE_LABEL[links.role]} />
+          <RefundTag label={ROLE_LABEL[links.role ?? 'estorno']} />
           {links.divisible ? (
             <Parts {...props} />
           ) : links.refundOf ? (

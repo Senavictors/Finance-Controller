@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { toFlexTxs } from '@/server/modules/budget/domain/ledger-rows'
+import type { UndoImportDeps } from '@/server/modules/imports/application/ports'
+import { undoImportBatch } from '@/server/modules/imports/application/undo-batch'
 import {
   comparableBalance,
   createReconciliationService,
@@ -255,7 +257,7 @@ describe('tetos, edição e exclusão (QA FC2-EX-22)', () => {
     expectCacheMatchesLedger(env.repo)
   })
 
-  it('excluir o reembolso ou o gasto apaga as partes e os totais voltam ao esperado', async () => {
+  it('excluir o gasto ligado é recusado; excluir o reembolso apaga as partes', async () => {
     const env = setup()
     const a = await env.add({ amount: 10_000, categoryId: 'cat-casa' })
     const b = await env.add({ amount: 8_000, categoryId: 'cat-lazer' })
@@ -266,6 +268,12 @@ describe('tetos, edição e exclusão (QA FC2-EX-22)', () => {
     ]
     await env.svc.setRefundParts(env.ctx, shared.id, parts)
 
+    await expect(env.svc.deleteTransaction(env.ctx, a.id)).rejects.toMatchObject({
+      ...INVALID,
+      message: expect.stringContaining('sintetico-amigo'),
+    })
+    expect(env.repo.allocations.size).toBe(2)
+    await env.svc.unlinkRefund(env.ctx, shared.id, a.id)
     await env.svc.deleteTransaction(env.ctx, a.id)
     expect([...env.repo.allocations.values()].map((item) => item.expenseId)).toEqual([b.id])
     expect(env.totals()).toMatchObject({ income: 0, expense: 8_000 - 15_000, flex: -7_000 })
@@ -274,6 +282,257 @@ describe('tetos, edição e exclusão (QA FC2-EX-22)', () => {
     await env.svc.deleteTransaction(env.ctx, shared.id)
     expect(env.repo.allocations.size).toBe(0)
     expect(env.totals()).toMatchObject({ income: 0, expense: 8_000, flex: 8_000 })
+  })
+})
+
+describe('achados da revisão (FC2-EX-22)', () => {
+  const INVALID = { code: 'LEDGER_INVALID_LINK' }
+  type Env = ReturnType<typeof setup>
+
+  /** Os três leitores por categoria (só as com valor) e os totais do mês. */
+  const views = (env: Env) => {
+    const flex: Record<string, number> = {}
+    const rows = [...env.repo.txns.values()]
+    const byId = new Map(rows.map((txn) => [txn.id, txn]))
+    for (const txn of rows) {
+      const lines = toFlexTxs({
+        ...txn,
+        accountType: env.repo.accounts.get(txn.accountId)!.type,
+        date: txn.date.toISOString().slice(0, 10),
+        status: 'CLEARED',
+        refundOf: txn.refundOfId ? byId.get(txn.refundOfId)! : null,
+        allocations: [...env.repo.allocations.values()]
+          .filter((item) => item.refundId === txn.id)
+          .map((item) => ({ ...item, expense: byId.get(item.expenseId)! })),
+      })
+      for (const line of lines) {
+        if (line.kind !== 'EXPENSE' || line.excludeFromBudget) continue
+        const key = line.categoryId ?? 'sem-categoria'
+        flex[key] = (flex[key] ?? 0) + line.amountCents
+      }
+    }
+    const nonZero = (entries: Array<[string, number]>) =>
+      Object.fromEntries(entries.filter(([, value]) => value !== 0))
+    const analysis = analyze(env.report(), september)
+    return {
+      flex: nonZero(Object.entries(flex)),
+      report: nonZero(
+        buildCategoryBreakdown(env.report(), september, august).lines.map((line) => [
+          line.key,
+          line.total,
+        ]),
+      ),
+      analysis: nonZero(analysis.byCategory.map((slice) => [slice.key, slice.total])),
+      total: analysis.totals.expense,
+    }
+  }
+  const all = (env: Env, expected: Record<string, number>) => {
+    const found = views(env)
+    expect(found.flex).toEqual(expected)
+    expect(found.report).toEqual(expected)
+    expect(found.analysis).toEqual(expected)
+  }
+  const lineOf = (env: Env, id: string) => env.report().find((txn) => txn.id === id)!
+
+  async function divided(amount: number) {
+    const env = setup()
+    const home = await env.add({ amount: 31_150, categoryId: 'cat-casa' })
+    const fun = await env.add({ amount: 23_850, categoryId: 'cat-lazer' })
+    const shared = await env.pix(amount)
+    await env.svc.updateTransaction(env.ctx, shared.id, { categoryId: 'cat-transporte' })
+    await env.svc.setRefundParts(env.ctx, shared.id, [
+      { expenseId: home.id, amountCents: 31_150 },
+      { expenseId: fun.id, amountCents: 23_850 },
+    ])
+    return { env, shared }
+  }
+
+  it('A1: a parte ligada abate na categoria do gasto, não na do reembolso', async () => {
+    const { env, shared } = await divided(55_000)
+    all(env, {})
+    expect(views(env).total).toBe(0)
+    // O lançamento continua mostrando a própria categoria, e o dado não muda.
+    expect(lineOf(env, shared.id).category?.key).toBe('cat-transporte')
+    expect(env.repo.txns.get(shared.id)!.categoryId).toBe('cat-transporte')
+  })
+
+  it('A1: a sobra fica na categoria do reembolso', async () => {
+    const { env } = await divided(68_850)
+    all(env, { 'cat-transporte': -13_850 })
+  })
+
+  it('A1: estorno comum com categoria própria abate na do gasto', async () => {
+    const env = setup()
+    const expense = await env.add({ amount: 8_000, categoryId: 'cat-casa' })
+    const common = await env.back(8_000, { categoryId: 'cat-transporte' })
+    await env.svc.linkRefund(env.ctx, common.id, expense.id)
+    all(env, {})
+    expect(lineOf(env, common.id).category?.key).toBe('cat-transporte')
+  })
+
+  it('A2: estorno ligado não cresce além do gasto', async () => {
+    const env = setup()
+    const expense = await env.add({ amount: 5_000 })
+    const common = await env.back(5_000)
+    await env.svc.linkRefund(env.ctx, common.id, expense.id)
+    const edit = (amount: number) => env.svc.updateTransaction(env.ctx, common.id, { amount })
+    await expect(edit(50_000)).rejects.toMatchObject({
+      ...INVALID,
+      message: expect.stringContaining('50,00'),
+    })
+    await edit(4_000)
+    await edit(5_000)
+    expectCacheMatchesLedger(env.repo)
+  })
+
+  it('A3: sem as tags o vínculo segue valendo; mudar o tipo pede para desvincular', async () => {
+    const env = setup()
+    const expense = await env.add({ amount: 8_000, categoryId: 'cat-casa' })
+    const shared = await env.pix(8_000)
+    await env.svc.linkRefund(env.ctx, shared.id, expense.id)
+    await env.svc.updateTransaction(env.ctx, shared.id, { tags: [] })
+    all(env, {})
+    expect((await env.svc.getRefundLinks(env.ctx, shared.id)).role).toBe('estorno')
+    expect((await env.svc.getRefundLinks(env.ctx, expense.id)).situation).toBe('estornado')
+    await expect(
+      env.svc.updateTransaction(env.ctx, shared.id, { kind: 'EXPENSE' }),
+    ).rejects.toMatchObject(INVALID)
+    await env.svc.unlinkRefund(env.ctx, shared.id)
+    await env.svc.updateTransaction(env.ctx, shared.id, { kind: 'EXPENSE' })
+  })
+
+  it('A4: estorno de tarifa zera a tarifa nos três e não mexe no resto', async () => {
+    const env = setup()
+    await env.add({ amount: 10_000, categoryId: 'cat-casa' })
+    const fee = await env.add({ kind: 'FEE', amount: 3_000, categoryId: 'cat-tarifas' })
+    const common = await env.back(3_000)
+    await env.svc.linkRefund(env.ctx, common.id, fee.id)
+    all(env, { 'cat-casa': 10_000 })
+    expect(buildNatureSplit(env.report(), september).total).toBe(10_000)
+  })
+
+  it('A5: a sobra de entrada INCOME dividida abate igual em relatórios e Flex', async () => {
+    const env = setup()
+    const expense = await env.add({ amount: 8_000, categoryId: 'cat-casa' })
+    const shared = await env.add({
+      accountId: 'acc-sav',
+      kind: 'INCOME',
+      amount: 10_000,
+      tags: ['estorno', 'pix'],
+    })
+    await env.svc.linkRefund(env.ctx, shared.id, expense.id)
+    all(env, { 'sem-categoria': -2_000 })
+    await env.svc.updateTransaction(env.ctx, shared.id, { tags: [] })
+    all(env, { 'sem-categoria': -2_000 })
+  })
+
+  it('A6: INCOME com estorno e pix é reembolso sem vínculo; sem tags é renda', async () => {
+    const env = setup()
+    const tagged = await env.add({ kind: 'INCOME', amount: 4_000, tags: ['estorno', 'pix'] })
+    const plain = await env.add({ kind: 'INCOME', amount: 7_000 })
+    const lines = env.report().map(toTxnLine)
+    expect(lines.find((line) => line.id === tagged.id)).toMatchObject({
+      role: 'reembolso',
+      income: false,
+    })
+    expect(lines.find((line) => line.id === plain.id)).toMatchObject({ role: null, income: true })
+    expect(analyze(env.report(), september).totals.income).toBe(7_000)
+    all(env, { 'sem-categoria': -4_000 })
+  })
+
+  it('A7: a simulação recusa o gasto previsto, como a gravação', async () => {
+    const env = setup()
+    const planned = await env.add({ status: 'PLANNED' })
+    const common = await env.back(5_000)
+    const pairs = [{ refundId: common.id, expenseId: planned.id }]
+    const simulated = await env.svc.applyRefundLinks(env.ctx, { dryRun: true, pairs })
+    const saved = await env.svc.applyRefundLinks(env.ctx, { dryRun: false, pairs })
+    expect(simulated.linked).toEqual([])
+    expect(simulated.refused).toEqual(saved.refused)
+    expect((await env.svc.suggestRefundLinks(env.ctx)).pairs).toEqual([])
+  })
+
+  /** Histórico em cima do ledger em memória, como o leitor Prisma monta. */
+  const history = (env: Env, ids: readonly string[]) =>
+    ({
+      ledger: env.svc,
+      history: {
+        findBatch: async () => ({
+          id: 'sintetico-lote',
+          status: 'PROCESSED',
+          createdAt: new Date(0),
+          mergeLog: [],
+        }),
+        listTransactions: async () =>
+          ids
+            .map((id) => env.repo.txns.get(id)!)
+            .map((txn) => ({
+              ...txn,
+              hasDependents: false,
+              refundIds: [...env.repo.allocations.values()]
+                .filter((item) => item.expenseId === txn.id)
+                .map((item) => item.refundId),
+            })),
+        markUndone: async () => {},
+      },
+    }) as unknown as UndoImportDeps
+
+  async function imported() {
+    const env = setup()
+    const expense = await env.add({ amount: 8_000, categoryId: 'cat-casa', source: 'IMPORT' })
+    const shared = await env.add({
+      accountId: 'acc-sav',
+      kind: 'ADJUSTMENT',
+      amount: 8_000,
+      tags: ['estorno', 'pix'],
+      source: 'IMPORT',
+    })
+    await env.svc.linkRefund(env.ctx, shared.id, expense.id)
+    return { env, expense, shared }
+  }
+  const undo = (env: Env, ids: readonly string[]) =>
+    undoImportBatch(history(env, ids), env.ctx.userId, { batchId: 'sintetico-lote' })
+
+  it('A8: desfazer o lote do reembolso remove as partes e os totais voltam', async () => {
+    const { env, shared } = await imported()
+    const result = await undo(env, [shared.id])
+    expect(result).toMatchObject({ kept: [], removed: [{ transactionId: shared.id }] })
+    expect(env.repo.allocations.size).toBe(0)
+    all(env, { 'cat-casa': 8_000 })
+  })
+
+  it('A8: desfazer o lote do gasto mantém o item ligado a reembolso de fora', async () => {
+    const { env, expense } = await imported()
+    const result = await undo(env, [expense.id])
+    expect(result).toMatchObject({
+      removed: [],
+      kept: [{ transactionId: expense.id, reason: 'HAS_DEPENDENTS' }],
+    })
+    expect(result.kept[0]!.message).toContain('reembolso')
+    expect(env.repo.allocations.size).toBe(1)
+  })
+
+  it('A8: lote com o gasto e o reembolso sai inteiro', async () => {
+    const { env, expense, shared } = await imported()
+    const result = await undo(env, [expense.id, shared.id])
+    expect(result.kept).toEqual([])
+    expect(env.repo.txns.size).toBe(0)
+  })
+
+  it('extra: reembolso de empresa ligado em parte segue em aberto com o que falta', async () => {
+    const env = setup()
+    const expense = await env.add({ amount: 3_000 })
+    const company = await env.add({
+      accountId: 'acc-sav',
+      kind: 'ADJUSTMENT',
+      amount: 5_000,
+      tags: ['estorno', 'pix'],
+      description: 'Reembolso recebido pelo Pix - sintetico-empresa',
+    })
+    await env.svc.linkRefund(env.ctx, company.id, expense.id)
+    expect((await env.svc.suggestRefundLinks(env.ctx)).openReimbursements).toMatchObject([
+      { origin: 'empresa', refund: { id: company.id }, missingCents: 2_000 },
+    ])
   })
 })
 

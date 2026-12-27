@@ -576,6 +576,8 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
         fatura: txn.statementKey,
         serieId: txn.seriesId,
         // No reembolso dividido, o gasto mais antigo; as demais partes vão em `partes`.
+        estornoDeId: links.refundOf?.id ?? txn.refundOfId,
+        // Nome antigo de `estornoDeId`, já publicado: não remover.
         estornoDe: links.refundOf?.id ?? txn.refundOfId,
         camposEditadosAMao: Object.keys(txn.userLocked ?? {}),
         criadoEm: txn.createdAt?.toISOString() ?? null,

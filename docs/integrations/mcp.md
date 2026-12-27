@@ -87,11 +87,13 @@ Campos acrescentados (nenhum foi removido):
 
 | Tool | Campos |
 | --- | --- |
-| `listar_lancamentos` | por linha: `papel` (`estorno` ou `reembolso`), `estornoDe` (`id`, `data`, `descricao`, `valor` do gasto; no dividido, o gasto mais antigo, ou ausente sem parte), no reembolso `partes` (`gastoId`, `data`, `descricao`, `conta`, `valor` da parte), `valorLigado` e `faltaLigar`, no gasto `estornos` (`id`, `data`, `valor` da parte, `papel`), `situacaoDeEstorno` (`estornado` ou `estornado-em-parte`), `valorDevolvido`, `valorQueFicou`; na resposta: `totalRenda`, `totalEstornosEReembolsos`; argumento `tipoDeEntrada` (`renda` ou `estornos-e-reembolsos`) |
-| `detalhar_lancamento` | `papel`, `gastoOriginal`, no reembolso `partes`, `valorLigado`, `faltaLigar`, `estornos`, `situacaoDeEstorno`, `valorDevolvido`, `valorQueFicou`; `estornoDe` continua sendo o id (texto; no dividido, o gasto mais antigo, ou nulo) |
+| `listar_lancamentos` | por linha: `papel` (`estorno` ou `reembolso`), `gastoOriginal` (`id`, `data`, `descricao`, `valor` do gasto) e `estornoDeId` (id); no dividido, o gasto mais antigo, e os dois ausentes sem parte, no reembolso `partes` (`gastoId`, `data`, `descricao`, `conta`, `valor` da parte), `valorLigado` e `faltaLigar`, no gasto `estornos` (`id`, `data`, `valor` da parte, `papel`), `situacaoDeEstorno` (`estornado` ou `estornado-em-parte`), `valorDevolvido`, `valorQueFicou`; na resposta: `totalRenda`, `totalEstornosEReembolsos`; argumento `tipoDeEntrada` (`renda` ou `estornos-e-reembolsos`) |
+| `detalhar_lancamento` | `papel`, `gastoOriginal`, no reembolso `partes`, `valorLigado`, `faltaLigar`, `estornos`, `situacaoDeEstorno`, `valorDevolvido`, `valorQueFicou`; `estornoDeId` (id; no dividido, o gasto mais antigo, ou nulo); `estornoDe` é o nome já publicado do mesmo id e continua igual |
 | `resumo_financeiro` | `estornosEReembolsos` nos totais |
 | `relatorio_fluxo_de_caixa` | `renda` e `estornosEReembolsos` (totais e meses); `entrou` não mudou |
 | `listar_para_revisao` | `papel` |
+
+Em `listar_lancamentos`, `soma` pode diferir da soma das linhas quando há reembolso dividido ou devolução de gasto fora do orçamento.
 
 ### Período conferido (FC2-EX-19)
 

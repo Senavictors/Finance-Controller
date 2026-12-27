@@ -31,6 +31,17 @@ const render = (over: Partial<TxnLine>, hidden = false) =>
   )
 
 describe('TxnRow: selos de estorno (FC2-EX-22)', () => {
+  it('estornado em parte não risca o valor nem o chama de estornado', () => {
+    const html = render({
+      refundStatus: { situation: 'estornado-em-parte', returnedCents: 2000, remainingCents: 3000 },
+    })
+    expect(html).not.toContain('line-through')
+    expect(html).not.toContain('Valor estornado')
+    expect(html).toContain('Valor do gasto:')
+    expect(html).toContain('voltou')
+    expect(html).toContain('ficou')
+  })
+
   it('estorno e reembolso têm texto, ícone e cor própria, nunca a da renda', () => {
     for (const [role, label] of [
       ['estorno', 'Estorno'],

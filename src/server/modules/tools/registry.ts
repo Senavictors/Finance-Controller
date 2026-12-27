@@ -339,7 +339,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'listar_lancamentos',
     title: 'Listar lançamentos',
     description:
-      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria, texto e situação. Valor em reais, assinado (negativo = saída). Sem incluirForaDoOrcamento, transferências e ajustes não aparecem. papel marca estorno e reembolso (nunca são renda); no reembolso, partes, valorLigado e faltaLigar; no gasto, situacaoDeEstorno, valorDevolvido e valorQueFicou. Detalhes em detalhar_lancamento.',
+      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria, texto e situação. Valor em reais, assinado (negativo = saída). Sem incluirForaDoOrcamento, transferências e ajustes não aparecem. papel marca estorno e reembolso (nunca são renda); no reembolso, partes, valorLigado e faltaLigar; no gasto, situacaoDeEstorno, valorDevolvido e valorQueFicou. soma pode diferir da soma das linhas quando há reembolso dividido ou devolução de gasto fora do orçamento. Detalhes em detalhar_lancamento.',
     write: false,
     schema: listSchema,
     async run(deps, ctx, args) {

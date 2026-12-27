@@ -9,7 +9,7 @@ import {
   type YearEndProjection,
 } from './mei-ceiling'
 
-import { hasRefundLink } from '@/server/modules/reports/domain/refund'
+import { isDeclaredRefund } from '@/server/modules/reports/domain/refund'
 
 /**
  * Faturamento do MEI no ano a partir do ledger (RN-08, regime de caixa): soma, por mês do
@@ -26,6 +26,7 @@ export interface MeiLedgerRow {
   /** Meio-dia UTC. */
   date: Date
   refundOfId: string | null
+  tags?: readonly string[]
   /** Partes, quando é um reembolso dividido. */
   allocations?: ReadonlyArray<{ expenseId: string; amountCents: number }>
 }
@@ -35,7 +36,11 @@ export function isMeiRevenue(row: MeiLedgerRow, year: number, accountIds: Readon
     row.kind === 'INCOME' &&
     (row.status === 'CLEARED' || row.status === 'RECONCILED') &&
     row.amount > 0 &&
-    !hasRefundLink(row) &&
+    !isDeclaredRefund({
+      ...row,
+      description: '',
+      account: { type: 'CHECKING' },
+    }) &&
     row.date.getUTCFullYear() === year &&
     accountIds.has(row.accountId)
   )

@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@/generated/prisma/client'
+import { PIX_TAG } from '@/server/modules/reports/domain/refund'
 import { REFUND_TAG } from '@/server/modules/reports/domain/shared'
 import type {
   BudgetCycleRecord,
@@ -189,16 +190,29 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
             {
               OR: [
                 { kind: 'EXPENSE', seriesId: null },
-                { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
-                // Entrada dividida em partes (FC2-EX-22): a exclusão é decidida por parte.
-                { kind: 'INCOME', seriesId: null, refundAllocations: { some: {} } },
-                // Estorno importado, reconhecido pela tag; vinculado a uma ocorrência de série,
-                // sai junto com ela.
+                // Devoluções ligadas (FC2-EX-22), por `refundOfId` ou por partes; a exclusão da
+                // dividida é decidida por parte.
+                {
+                  kind: 'INCOME',
+                  refundOf: { is: { kind: 'EXPENSE', seriesId: null } },
+                },
                 {
                   kind: 'ADJUSTMENT',
-                  tags: { has: REFUND_TAG },
                   seriesId: null,
-                  OR: [{ refundOfId: null }, { refundOf: { is: { seriesId: null } } }],
+                  refundOf: { is: { kind: 'EXPENSE', seriesId: null } },
+                },
+                {
+                  kind: { in: ['INCOME', 'ADJUSTMENT'] },
+                  seriesId: null,
+                  refundAllocations: { some: {} },
+                },
+                // Sem vínculo, pelas tags: ajuste com `estorno`; entrada com `estorno` e `pix`.
+                { kind: 'ADJUSTMENT', tags: { has: REFUND_TAG }, seriesId: null, refundOfId: null },
+                {
+                  kind: 'INCOME',
+                  tags: { hasEvery: [REFUND_TAG, PIX_TAG] },
+                  seriesId: null,
+                  refundOfId: null,
                 },
               ],
             },

@@ -19,7 +19,7 @@ import {
 } from '../domain/types'
 import { guardedTransaction, recordPeriodChange } from './period-guard'
 import type { LedgerContext, LedgerDeps, LedgerTx, TxnPatch } from './ports'
-import { linkedCentsOf } from './refund-linked'
+import { linkedCentsOf, linkedToExpenses, occupiedCents } from './refund-linked'
 import {
   applyDeltas,
   assertAccountWritable,
@@ -118,6 +118,50 @@ async function assertLinkedFits(
   const parts = await tx.listRefundAllocations(userId, { refundIds: [txn.id] })
   const linked = parts.reduce((sum, part) => sum + part.amountCents, 0)
   if (linked > limit) throw belowLinked('Este reembolso', linked)
+}
+
+/** Estorno ligado inteiro por `refundOfId` não cresce além do que cabe no gasto. */
+async function assertRefundStillFits(
+  tx: LedgerTx,
+  userId: string,
+  txn: LedgerTxn,
+  newAmount: number,
+): Promise<void> {
+  if (!txn.refundOfId || newAmount <= txn.amount) return
+  await tx.lockTxns(userId, [txn.refundOfId])
+  const expense = await tx.findTxn(userId, txn.refundOfId)
+  if (!expense) return
+  const linked = (await linkedToExpenses(tx, userId, [expense])).get(expense.id) ?? []
+  const others = occupiedCents(linked.filter((item) => item.txn.id !== txn.id))
+  const room = Math.max(0, Math.abs(expense.amount) - others)
+  if (newAmount > room) {
+    throw new LedgerError(
+      'LEDGER_INVALID_LINK',
+      `Passa do valor do gasto ligado: cabem ${money.format(room / 100)} e o novo valor é ${money.format(newAmount / 100)}. Desvincule antes para aumentar.`,
+      { field: 'amount' },
+    )
+  }
+}
+
+/** Com vínculo, o lançamento não pode deixar de ser uma entrada: as partes ficariam soltas. */
+async function assertStaysRefund(
+  tx: LedgerTx,
+  userId: string,
+  txn: LedgerTxn,
+  next: { kind: TxnKind; amount: number },
+): Promise<void> {
+  if (next.amount > 0 && (next.kind === 'INCOME' || next.kind === 'ADJUSTMENT')) return
+  if (txn.amount <= 0) return
+  const linked =
+    Boolean(txn.refundOfId) ||
+    (await tx.listRefundAllocations(userId, { refundIds: [txn.id] })).length > 0
+  if (linked) {
+    throw new LedgerError(
+      'LEDGER_INVALID_LINK',
+      'Este lançamento está ligado a um gasto como estorno ou reembolso: desvincule antes de mudar o tipo ou o sentido.',
+      { field: 'kind' },
+    )
+  }
 }
 
 /**
@@ -240,6 +284,10 @@ export async function updateTransaction(
       newAmount = signedAmountFor(newKind, Math.abs(txn.amount))
     }
 
+    if (!isPair && (newAmount !== txn.amount || newKind !== txn.kind)) {
+      await assertStaysRefund(tx, ctx.userId, txn, { kind: newKind, amount: newAmount })
+      await assertRefundStillFits(tx, ctx.userId, txn, newAmount)
+    }
     if (!isPair && newAmount !== txn.amount) {
       await assertLinkedFits(tx, ctx.userId, txn, newAmount)
     }

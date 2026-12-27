@@ -22,6 +22,7 @@ const EXPENSE_SELECT = {
   amount: true,
   description: true,
   excludeFromBudget: true,
+  kind: true,
   category: CATEGORY_WITH_PARENT,
   account: { select: { name: true } },
 } as const

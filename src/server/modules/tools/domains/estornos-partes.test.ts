@@ -184,7 +184,8 @@ describe('reembolso dividido entre gastos (FC2-EX-22)', () => {
     expect(item).toMatchObject({
       papel: 'reembolso',
       valor: 550,
-      estornoDe: { id: env.first.id },
+      estornoDeId: env.first.id,
+      gastoOriginal: { id: env.first.id },
       partes: [
         { gastoId: env.first.id, conta: 'sintetico-conta-a', valor: 311.5 },
         { gastoId: env.second.id, conta: 'sintetico-conta-b', valor: 238.5 },
@@ -386,6 +387,11 @@ describe('reembolso dividido entre gastos (FC2-EX-22)', () => {
     expect(removed).toMatchObject({ gastosDesligados: [env.first.id] })
     expect(env.parts()).toEqual([[env.back.id, env.second.id, 23_850]])
 
+    // O gasto com parte não some em silêncio: desvincular antes.
+    await expect(env.svc.deleteTransaction(env.ctx, env.second.id)).rejects.toMatchObject({
+      code: 'LEDGER_INVALID_LINK',
+    })
+    await env.svc.unlinkRefund(env.ctx, env.back.id, env.second.id)
     await env.svc.deleteTransaction(env.ctx, env.second.id)
     expect(env.parts()).toEqual([])
     expect((await env.listed(env.back.id)).item).toMatchObject({ faltaLigar: 550 })
@@ -404,7 +410,8 @@ describe('reembolso dividido entre gastos (FC2-EX-22)', () => {
     const env = await split()
     const old = await env.pix(20_000, { refundOfId: env.first.id })
     expect((await env.listed(old.id)).item).toMatchObject({
-      estornoDe: { id: env.first.id },
+      estornoDeId: env.first.id,
+      gastoOriginal: { id: env.first.id },
       partes: [{ gastoId: env.first.id, valor: 200 }],
       faltaLigar: 0,
     })

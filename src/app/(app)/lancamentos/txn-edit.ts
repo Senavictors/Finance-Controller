@@ -4,6 +4,7 @@
  * e o saldo são do ledger, que também é quem barra de verdade o que não pode.
  */
 import type { TransactionDto } from '@/server/modules/ledger/http/dto'
+import { isDeclaredRefund } from '@/server/modules/reports/domain/refund'
 
 export type TxnDetail = Pick<
   TransactionDto,
@@ -168,7 +169,8 @@ export interface CategoryOption {
  * da lista (arquivada ou de outro tipo), para o campo não trocar de valor sozinho.
  */
 export function categoryOptions(tree: readonly CategoryChoice[], txn: TxnDetail): CategoryOption[] {
-  const isRefund = txn.refundOfId !== null || txn.tags.includes('estorno')
+  // Regra única de devolução; a conta não muda o sentido aqui.
+  const isRefund = isDeclaredRefund({ ...txn, account: { type: 'CHECKING' } })
   const type = isRefund || txn.amount < 0 ? 'EXPENSE' : 'INCOME'
   const all = tree.flatMap((root) => [
     { id: root.id, label: root.name, type: root.type },

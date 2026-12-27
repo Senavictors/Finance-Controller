@@ -227,6 +227,7 @@ describe('campos das telas e rotas (contas e lançamentos)', () => {
         transferId: 'sintetico-par',
         statementKey: '2027-01',
         seriesId: 'sintetico-serie',
+        refundOfId: 'sintetico-gasto',
       }),
     )
     expect(await call(deps, 'detalhar_lancamento', { id: 'x' })).toMatchObject({
@@ -240,6 +241,8 @@ describe('campos das telas e rotas (contas e lançamentos)', () => {
       transferenciaId: 'sintetico-par',
       fatura: '2027-01',
       serieId: 'sintetico-serie',
+      estornoDe: 'sintetico-gasto',
+      estornoDeId: 'sintetico-gasto',
     })
   })
 

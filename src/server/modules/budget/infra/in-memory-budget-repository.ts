@@ -1,3 +1,4 @@
+import { PIX_TAG } from '@/server/modules/reports/domain/refund'
 import { REFUND_TAG } from '@/server/modules/reports/domain/shared'
 import type {
   BudgetCategory,
@@ -142,8 +143,11 @@ export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore
             !row.seriesId &&
             !row.refundOfSeriesId &&
             (row.kind === 'EXPENSE' ||
-              (row.kind === 'INCOME' &&
+              ((row.kind === 'INCOME' || row.kind === 'ADJUSTMENT') &&
                 (row.refundOf?.kind === 'EXPENSE' || Boolean(row.allocations?.length))) ||
+              (row.kind === 'INCOME' &&
+                row.tags?.includes(REFUND_TAG) === true &&
+                row.tags.includes(PIX_TAG)) ||
               (row.kind === 'ADJUSTMENT' && row.tags?.includes(REFUND_TAG) === true)),
         )
         .map((row) => {

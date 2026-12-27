@@ -249,7 +249,7 @@ describe('getFlex', () => {
     row(USER, {
       amount: 3_000,
       kind: 'INCOME',
-      refundOf: { kind: 'EXPENSE', excludeFromBudget: false },
+      refundOf: { kind: 'EXPENSE', excludeFromBudget: false, categoryId: 'mercado' },
     }),
     row(USER, { amount: -77_000, status: 'PLANNED' }),
     row(USER, { amount: -77_000, date: '2026-10-04' }),
@@ -338,7 +338,7 @@ describe('getFlex', () => {
       const linked = row(USER, {
         amount: 2_000,
         kind: 'INCOME',
-        refundOf: { kind: 'EXPENSE', excludeFromBudget: false },
+        refundOf: { kind: 'EXPENSE', excludeFromBudget: false, categoryId: 'mercado' },
       })
       expect(await spent([buy(), linked])).toEqual({ total: 3_000, line: 3_000, category: 3_000 })
     })

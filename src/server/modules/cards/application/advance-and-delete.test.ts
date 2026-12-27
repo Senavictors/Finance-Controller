@@ -260,6 +260,29 @@ describe('deleteCardPurchase', () => {
     env.expectConsistent()
   })
 
+  it('parte de reembolso ligada a uma parcela bloqueia e diz qual é', async () => {
+    const env = makeCardsEnv()
+    const bought = await threeInstallments(env)
+    const { transaction } = await env.ledger.createTransaction(env.ctx, {
+      accountId: 'card',
+      kind: 'ADJUSTMENT',
+      amount: 1_000,
+      date: day('2026-10-05'),
+      description: 'sintetico-reembolso',
+      tags: ['estorno', 'pix'],
+    })
+    await env.ledger.linkRefund(env.ctx, transaction.id, bought.transactions[0]!.id)
+    await expect(env.svc.deleteCardPurchase(env.ctx, bought.purchase.id)).rejects.toMatchObject({
+      code: 'PURCHASE_HAS_REFUNDS',
+      message: expect.stringContaining('sintetico-reembolso'),
+    })
+    expect(env.ledgerRepo.allocations.size).toBe(1)
+    expect(env.cardsRepo.purchases.size).toBe(1)
+    await env.ledger.unlinkRefund(env.ctx, transaction.id)
+    await env.svc.deleteCardPurchase(env.ctx, bought.purchase.id)
+    expect(env.cardsRepo.purchases.size).toBe(0)
+  })
+
   it('estorno registrado pelo usuário bloqueia (PURCHASE_HAS_REFUNDS)', async () => {
     const env = makeCardsEnv()
     const bought = await threeInstallments(env)

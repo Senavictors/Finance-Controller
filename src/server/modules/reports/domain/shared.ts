@@ -41,6 +41,8 @@ export function shareOf(value: number, values: readonly number[]): number {
  */
 export function consumptionOf(txn: ReportTxn): number {
   if (txn.excludeFromBudget || txn.status === 'PLANNED') return 0
+  // Devolução de tarifa ou juros fica fora, como o gasto que ela desfaz.
+  if (txn.expenseKind === 'FEE' || txn.expenseKind === 'INTEREST') return 0
   if (txn.kind === 'EXPENSE' || isRefund(txn)) return -txn.amount
   return 0
 }

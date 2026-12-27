@@ -48,12 +48,16 @@ export interface ReportTxn {
    * gasto dela, mais a sobra. Some por `abatementEntries`, nunca as duas coisas.
    */
   shares?: RefundShare[]
+  /** Preenchido pelas partes (`shares`): tipo do gasto que esta linha abate. */
+  expenseKind?: ReportTxn['kind']
   /** Estornos e reembolsos ligados a este gasto, de qualquer período; `amount` é o da parte. */
   refunds?: LinkedRefundLine[]
 }
 
 export interface RefundShare {
   amount: number
+  /** Tipo do gasto ligado; ausente na sobra. */
+  expenseKind?: ReportTxn['kind']
   category: ReportCategoryRef | null
   rootCategory: ReportCategoryRef | null
   excludeFromBudget: boolean

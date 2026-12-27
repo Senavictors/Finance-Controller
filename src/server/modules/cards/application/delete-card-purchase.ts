@@ -23,8 +23,8 @@ export interface DeleteCardPurchaseResult {
  * Apaga a compra, as parcelas e os lançamentos (pelo ledger, que reverte o saldo), desde que
  * nenhuma parcela esteja em fatura `PAID` (`PURCHASE_HAS_PAID_INSTALLMENTS`, sem alterar nada).
  * Também apaga os créditos de desconto de antecipações da própria compra. Estornos registrados
- * pelo usuário sobre as parcelas bloqueiam a exclusão (`PURCHASE_HAS_REFUNDS`): apague o estorno
- * antes, para não deixar crédito órfão.
+ * ou reembolsos ligados às parcelas bloqueiam a exclusão (`PURCHASE_HAS_REFUNDS`): desvincule
+ * antes, para o vínculo não se perder em silêncio.
  */
 export async function deleteCardPurchase(
   deps: CardsDeps,
@@ -79,15 +79,22 @@ export async function deleteCardPurchase(
       }
     }
 
-    // estornos do usuário sobre as parcelas bloqueiam
+    // estornos e reembolsos ligados às parcelas bloqueiam
     const discountIds = new Set(discounts.map((txn) => txn.id))
     for (const txn of installmentTxns) {
-      const refunds = await listAllTransactions(uow, { refundOfId: txn.id, kind: 'INCOME' })
-      if (refunds.some((refund) => !discountIds.has(refund.id))) {
+      const direct = await listAllTransactions(uow, { refundOfId: txn.id })
+      let linked: LedgerTxn | null | undefined = direct.find(
+        (refund) => !discountIds.has(refund.id),
+      )
+      if (!linked) {
+        const [part] = await uow.listRefundAllocations({ expenseIds: [txn.id] })
+        linked = part ? await uow.findTransaction(part.refundId) : null
+      }
+      if (linked) {
         throw new CardsError(
           'PURCHASE_HAS_REFUNDS',
-          'A compra tem estorno registrado: apague o estorno antes de apagar a compra.',
-          { transactionId: txn.id },
+          `A compra tem estorno ou reembolso ligado (“${linked.description}”): desvincule antes de apagar a compra.`,
+          { transactionId: txn.id, refundId: linked.id },
         )
       }
     }

@@ -106,3 +106,21 @@ Pedido do dono, três garantias antes de publicar.
 - `npm run lint`: sem erros nem avisos.
 - `npm run guard:data`: 4 arquivos, 195 testes passaram.
 - `next build` não foi rodado.
+
+## Parecer do QA
+
+Veredito: APROVADO COM RESSALVAS. A1 bloqueava a publicação. Correções:
+
+- A1: critério único `abatementCategory`; a parte ligada abate na categoria do gasto, a sobra na própria. A linha mantém a categoria própria.
+- A2: aumentar estorno ligado além do que cabe no gasto é recusado.
+- A3: o vínculo basta para o lançamento seguir como devolução; mudar tipo ou sentido com vínculo é recusado; a tela sempre oferece desvincular.
+- A4: devolução de tarifa ou juros não entra nos relatórios por categoria e natureza nem no Flex.
+- A5/A6: `estorno`+`pix` é reembolso em qualquer conta; Flex e relatórios concordam sobre a sobra.
+- A7: simulação e gravação usam a mesma validação do gasto.
+- A8: excluir gasto ou compra com reembolso ligado é recusado; desfazer importação mantém o gasto ligado a devolução de outro lote.
+- A9: só o estornado por inteiro é riscado.
+- A10: `gastoOriginal` e `estornoDeId` nas duas tools; `detalhar_lancamento.estornoDe` mantido.
+- A11: Flex, renda MEI e edição usam `isDeclaredRefund`.
+- Extra: descrição de `soma`; reembolso de empresa ligado em parte segue em `reembolsosALigar`.
+
+Não verificado: navegador, celular, Postgres real (a consulta do Flex mudou e só tem teste de formato).

@@ -36,6 +36,19 @@ export async function deleteTransaction(
       )
     }
 
+    // Partes de reembolso não somem em silêncio junto com o gasto (FC2-EX-22).
+    const parts = await tx.listRefundAllocations(ctx.userId, {
+      expenseIds: legs.map((leg) => leg.id),
+    })
+    if (parts.length > 0) {
+      const refund = await tx.findTxn(ctx.userId, parts[0]!.refundId)
+      throw new LedgerError(
+        'LEDGER_INVALID_LINK',
+        `Este gasto tem reembolso ligado${refund ? ` (“${refund.description}”)` : ''}: desvincule antes de apagar.`,
+        { refundIds: parts.map((part) => part.refundId) },
+      )
+    }
+
     const deleted = await tx.deleteTxns(
       ctx.userId,
       legs.map((leg) => leg.id),

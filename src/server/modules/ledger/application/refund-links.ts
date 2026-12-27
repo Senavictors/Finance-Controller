@@ -190,8 +190,11 @@ const lineOf = async (accounts: Accounts, txn: LedgerTxn): Promise<RefundLine> =
 const isExpense = (txn: LedgerTxn) =>
   REFUNDABLE_EXPENSE_KINDS.includes(txn.kind) && txn.amount < 0 && txn.transferId === null
 
+/** Gasto que o vínculo aceita: a mesma conferência para gravar, sugerir e simular. */
+const acceptsRefund = (txn: LedgerTxn) => isExpense(txn) && txn.status !== 'PLANNED'
+
 function assertTarget(expense: LedgerTxn): void {
-  if (!isExpense(expense) || expense.status === 'PLANNED') {
+  if (!acceptsRefund(expense)) {
     throw invalid('Escolha um gasto já feito: compra, tarifa ou juros.', 'expenseId')
   }
 }
@@ -510,8 +513,8 @@ export function setRefundParts(
 }
 
 /**
- * Tira o vínculo: de um gasto só (`expenseId`) ou de todos. O lançamento continua estorno pela
- * própria regra.
+ * Tira o vínculo: de um gasto só (`expenseId`) ou de todos. Sem vínculo, o lançamento só segue
+ * como devolução se as tags ou a conta disserem (regra única); senão, volta a ser entrada comum.
  */
 export function unlinkRefund(
   deps: LedgerDeps,
@@ -570,8 +573,7 @@ export async function listRefundTargets(
   })
   const taken = new Set(divisible ? parts.map((part) => part.expenseId) : [])
   const expenses = rows.filter(
-    (txn) =>
-      isExpense(txn) && txn.status !== 'PLANNED' && txn.id !== refundId && !taken.has(txn.id),
+    (txn) => acceptsRefund(txn) && txn.id !== refundId && !taken.has(txn.id),
   )
   const linked = await linkedToExpenses(deps.repo, ctx.userId, expenses)
   const found: RefundTargetLine[] = []
@@ -654,8 +656,7 @@ export async function suggestRefundLinks(
 
   const wanted = new Set(refunds.map((txn) => `${txn.accountId}|${txn.amount}`))
   const candidates = rows.filter(
-    (txn) =>
-      isExpense(txn) && txn.status !== 'PLANNED' && wanted.has(`${txn.accountId}|${-txn.amount}`),
+    (txn) => acceptsRefund(txn) && wanted.has(`${txn.accountId}|${-txn.amount}`),
   )
   const expenses = await matchExpenses(deps, ctx, candidates)
   const matches = suggestRefundPairs(refunds.map(matchSide), expenses)
@@ -674,11 +675,7 @@ export async function suggestRefundLinks(
       deps,
       ctx,
       everywhere.filter(
-        (txn) =>
-          isExpense(txn) &&
-          txn.status !== 'PLANNED' &&
-          values.has(-txn.amount) &&
-          !taken.has(txn.id),
+        (txn) => acceptsRefund(txn) && values.has(-txn.amount) && !taken.has(txn.id),
       ),
     ),
   )
@@ -774,6 +771,8 @@ export async function applyRefundLinks(
       }
       if (input.dryRun) {
         // A simulação confere o que o vínculo conferiria, somando os pares já aceitos.
+        assertRefund(refund, role)
+        assertTarget(expense)
         const before = planned.get(expenseId) ?? 0
         const room =
           Math.abs(expense.amount) - (await linkedCentsOf(deps.repo, ctx.userId, expense)) - before
@@ -781,8 +780,6 @@ export async function applyRefundLinks(
           seen.has(refundId) ||
           refund.refundOfId ||
           allocations.length > 0 ||
-          role === null ||
-          !isExpense(expense) ||
           (!company && refund.accountId !== expense.accountId) ||
           refund.amount > room
         ) {

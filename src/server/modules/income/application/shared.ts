@@ -269,6 +269,7 @@ export async function loadMeiRows(
         amount: t.amount,
         date: t.date,
         refundOfId: t.refundOfId,
+        tags: t.tags,
       })
     }
   }

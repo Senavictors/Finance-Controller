@@ -55,7 +55,9 @@ export function refundFields(txn: ReportTxn) {
   const role = refundRole(txn)
   return {
     ...(role ? { papel: role } : {}),
-    ...(txn.refundOf ? { estornoDe: expenseRef(txn.refundOf) } : {}),
+    ...(txn.refundOf
+      ? { gastoOriginal: expenseRef(txn.refundOf), estornoDeId: txn.refundOf.id }
+      : {}),
     ...(txn.missingCents !== undefined ? partFields(txn.parts ?? [], txn.missingCents) : {}),
     ...refundedFields(txn.amount, txn.refunds ?? []),
   }

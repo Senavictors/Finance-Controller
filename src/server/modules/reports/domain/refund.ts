@@ -106,15 +106,38 @@ export function splitRefund(
 }
 
 /**
- * Estorno: ajuste com a tag, ou entrada `INCOME` positiva no cartão ou vinculada a um gasto
- * (`refundOfId` ou partes). Pagamento de fatura e transferência não entram.
+ * Devolução pelo que o próprio lançamento diz, em qualquer conta: entrada com vínculo (enquanto
+ * ele existir, mesmo sem tags), ajuste com a tag `estorno` ou entrada com `estorno` e `pix`.
+ */
+export function isDeclaredRefund(txn: RefundRuleTxn): boolean {
+  const entry = txn.kind === 'INCOME' || txn.kind === 'ADJUSTMENT'
+  if (entry && txn.amount > 0 && hasRefundLink(txn)) return true
+  if (isCardPaymentCredit(txn)) return false
+  const tags = txn.tags ?? []
+  if (!tags.includes(REFUND_TAG)) return false
+  return txn.kind === 'ADJUSTMENT' || (entry && txn.amount > 0 && tags.includes(PIX_TAG))
+}
+
+/**
+ * Estorno ou reembolso: o declarado (acima) ou a entrada `INCOME` no cartão. Pagamento de fatura
+ * sem vínculo e transferência não entram.
  */
 export const isRefund = (txn: RefundRuleTxn) =>
-  !isCardPaymentCredit(txn) &&
-  ((txn.kind === 'ADJUSTMENT' && (txn.tags?.includes(REFUND_TAG) ?? false)) ||
-    (txn.kind === 'INCOME' &&
-      txn.amount > 0 &&
-      (txn.account.type === 'CREDIT_CARD' || hasRefundLink(txn))))
+  isDeclaredRefund(txn) ||
+  (txn.kind === 'INCOME' &&
+    txn.amount > 0 &&
+    txn.account.type === 'CREDIT_CARD' &&
+    !isCardPaymentCredit(txn))
+
+/**
+ * O ÚNICO critério de categoria do abatimento: a parte ligada abate na categoria (e natureza) do
+ * gasto dela; a sobra e a devolução sem vínculo, na categoria própria do lançamento.
+ */
+export const abatementCategory = <T>(
+  linked: boolean,
+  expenseCategory: T | null | undefined,
+  ownCategory: T | null | undefined,
+): T | null => (linked ? (expenseCategory ?? null) : (ownCategory ?? null))
 
 /**
  * O que a tela e as tools chamam o lançamento. Reembolso é o estorno que entrou com as tags
