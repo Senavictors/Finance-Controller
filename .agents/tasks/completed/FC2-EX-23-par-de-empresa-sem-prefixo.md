@@ -51,3 +51,26 @@ A origem do reembolso por Pix era lida pelo começo da descrição, que só um b
 - `prettier --check` nos arquivos alterados: sem diferenças.
 - `npm run guard:data`: passou.
 - `next build` não foi rodado.
+
+## Parecer do QA
+
+**APROVADO COM RESSALVAS** (revisão de `f27bed3`).
+
+| Critério | Situação | Evidência |
+| --- | --- | --- |
+| `indefinido` com um único gasto vira `mesma-contraparte-mesmo-dia` | atendido | `refund-match.ts:300`; `refund-paths.test.ts` |
+| Zero ou vários gastos, outra conta, dia ou contraparte: só listado | atendido | `refund-paths.test.ts`, `refund-same-day-qa.test.ts` |
+| `pessoa` sem sugestão; `empresa` com prefixo inalterada | atendido | `refund-links.ts:627`; `suggestCompanyPairs` não mudou |
+| Um gasto não se repete; devolvido por inteiro não entra | atendido, com a ressalva 1 | `refund-links.ts:702` |
+| Nada grava sem `pairs`; `dryRun` padrão `true` | atendido | `refund-links.ts:765`, `estornos.test.ts` |
+
+Achados (nenhum bloqueante):
+
+1. Importante. `refund-links.ts:693`: gasto disputado por dois reembolsos com prefixo (`gasto-disputado`) não entra em `taken`; um terceiro, sem prefixo, recebe o mesmo gasto como par. Reprodução: um gasto "Pix enviado - SINTETICO APP", dois "Reembolso recebido pelo Pix - SINTETICO APP" e um "SINTETICO APP", todos da mesma conta, valor e dia. Os dois primeiros saem em `duvidosos` e o terceiro em `reembolsosDeEmpresa`.
+2. Menor. `refund-match.ts:287-300`: nome de uma palavra (inclusive o que sobra ao tirar "ME" ou "SA") casa com nome maior que começa igual: "SINTETICO LTDA" e "SINTETICO MERCADO". Segue a regra escrita, mas contraria a intenção registrada sobre primeiro termo.
+3. Menor. `refund-match.ts:257-259`: começos fora da lista viram o nome. "Compra no débito via NuPay - A" casa com "Compra no débito via NuPay - B"; "Reembolso recebido" vira "recebido" e casa com "Pagamento recebido". Exige reembolso escrito assim.
+4. Menor. O nome vai até o primeiro " - ": "SINTETICO - Loja A" casa com "SINTETICO - Loja B".
+
+Todos ficam contidos porque a sugestão só grava com o par aprovado. Não verificado em Postgres real; `next build` não foi rodado.
+
+Validação do QA: `npm run lint` e `npm run typecheck` sem erros; `npm test -- --maxWorkers=4` com 280 arquivos e 3822 testes passando (11 arquivos e 104 testes pulados); `npm run guard:data` passou; Prettier sem diferenças nos arquivos da task (`format:check` geral acusa 20 arquivos que esta task não alterou).
