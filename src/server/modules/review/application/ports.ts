@@ -12,7 +12,7 @@ export interface ReviewCategory {
 export interface ReviewDeps {
   ledger: LedgerService
   categories: { listByUser(userId: string): Promise<ReviewCategory[]> }
-  accounts: { list(userId: string): Promise<Array<{ id: string; name: string }>> }
+  accounts: { list(userId: string): Promise<Array<{ id: string; name: string; type?: string }>> }
   rules: Pick<RulesService, 'classify' | 'listRules' | 'createRule' | 'updateRule'>
   merchants: {
     memory(userId: string, today: string): Promise<MerchantMemoryList>

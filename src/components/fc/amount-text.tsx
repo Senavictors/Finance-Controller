@@ -8,7 +8,8 @@ import { usePrivacy } from '@/components/fc/privacy/privacy-provider'
 import { describeAmount, formatAmountText, toneForCents } from '@/components/fc/lib/amount'
 import { prefersReducedMotion } from '@/components/fc/motion/use-reduced-motion'
 
-export type AmountTone = 'auto' | 'in' | 'out' | 'pend' | 'debt' | 'neutral'
+/** `info`: estorno e reembolso, que não são renda nem gasto. */
+export type AmountTone = 'auto' | 'in' | 'out' | 'pend' | 'debt' | 'info' | 'neutral'
 export type AmountSize = 'amount' | 'hero'
 
 export type AmountTextProps = {
@@ -31,6 +32,7 @@ const TONE_CLASS = {
   out: 'text-fc-out',
   pend: 'text-fc-pend',
   debt: 'text-fc-debt',
+  info: 'text-fc-info',
   neutral: 'text-fc-text',
   zero: 'text-fc-text-2',
 } as const

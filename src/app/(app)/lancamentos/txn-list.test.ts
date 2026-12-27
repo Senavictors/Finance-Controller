@@ -19,14 +19,14 @@ const line = (over: Partial<TxnLine>): TxnLine => ({
 
 const lines = [
   line({ id: 'a' }),
-  line({ id: 'b', amount: 500000, description: 'Salário', category: 'Salário' }),
+  line({ id: 'b', amount: 500000, income: true, description: 'Salário', category: 'Salário' }),
   line({ id: 'c', date: '2030-01-09', status: 'PLANNED', description: 'Assinatura' }),
 ]
 
 describe('filterLines', () => {
   it('filtra por sentido e por situação', () => {
     expect(filterLines(lines, 'out', '').map((item) => item.id)).toEqual(['a', 'c'])
-    expect(filterLines(lines, 'in', '').map((item) => item.id)).toEqual(['b'])
+    expect(filterLines(lines, 'income', '').map((item) => item.id)).toEqual(['b'])
     expect(filterLines(lines, 'open', '').map((item) => item.id)).toEqual(['c'])
   })
 

@@ -5,6 +5,8 @@
  */
 import { createHash } from 'node:crypto'
 
+import { REFUND_TAG } from '@/server/modules/reports/domain/refund'
+
 export const ENTRY_KINDS = ['expense', 'income', 'refund'] as const
 /**
  * `expense`: saída. `income`: entrada. `refund`: estorno ou crédito que abate uma despesa
@@ -16,7 +18,7 @@ export const ENTRY_STATUSES = ['CLEARED', 'PENDING', 'PLANNED'] as const
 export type EntryStatus = (typeof ENTRY_STATUSES)[number]
 
 /** Marca os estornos: relatórios abatem da despesa da categoria os ajustes com esta tag. */
-export const REFUND_TAG = 'estorno'
+export { REFUND_TAG }
 
 export const MAX_ENTRIES_PER_BATCH = 2000
 export const MAX_ENTRY_CENTS = 2_000_000_000

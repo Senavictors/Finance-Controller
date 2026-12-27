@@ -71,6 +71,17 @@ export function Section({
 
 // ---------- Número em destaque ----------
 
+/** Total de estornos e reembolsos do período: fica fora da renda (FC2-EX-22). */
+export function RefundsNote({ cents }: { cents: number }) {
+  if (cents <= 0) return null
+  return (
+    <p className="fc-text-sub text-fc-text-2">
+      <span className="text-fc-info">Estornos e reembolsos</span>: <Money cents={cents} />, já
+      abatidos dos gastos. Não contam como renda.
+    </p>
+  )
+}
+
 export function Stat({
   label,
   cents,

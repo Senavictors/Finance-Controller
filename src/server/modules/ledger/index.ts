@@ -24,6 +24,19 @@ export type {
   TxnPage,
 } from './application/ports'
 
+// ---- vínculo de estorno e reembolso (FC2-EX-22) ----------------------------------------
+export type {
+  ApplyRefundsInput,
+  ApplyRefundsResult,
+  LinkRefundResult,
+  LinkedRefundEntry,
+  RefundLine,
+  RefundLinks,
+  RefundSuggestions,
+  SuggestRefundsInput,
+} from './application/refund-links'
+export { REFUND_MATCH_WINDOW_DAYS } from '@/server/modules/reports/domain/refund-match'
+
 // ---- trava por período conferido (FC2-EX-19) -------------------------------------------
 export {
   asPeriodRoutine,

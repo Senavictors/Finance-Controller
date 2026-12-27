@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/server/modules/ledger/ (tasks FC2-F1-01 e FC2-F1-09); decisões em ADR-019, ADR-004, ADR-002, ADR-025
-ultima-revisao: 2026-12-26
+fonte: src/server/modules/ledger/ (tasks FC2-F1-01, FC2-F1-09 e FC2-EX-22); decisões em ADR-019, ADR-004, ADR-002, ADR-025
+ultima-revisao: 2026-12-27
 ---
 
 # Ledger, saldos e transferências
@@ -283,6 +283,21 @@ await ledger.runInTransaction(ctx, async (uow) => {
   await debtsRepo.markInstallmentPaid({ loanId, number, transactionId: parcel.transaction.id }, uow.tx)
 })
 ```
+
+## Estorno, reembolso e gasto estornado (FC2-EX-22)
+
+Regra única em `src/server/modules/reports/domain/refund.ts`.
+
+- **Estorno**: entrada que `isRefund` reconhece (ajuste com a tag `estorno`, crédito `INCOME` em cartão ou qualquer `INCOME` com `refundOfId`). Crédito de pagamento de fatura não é.
+- **Reembolso**: estorno com as tags `estorno` e `pix`. A decisão é só pelas tags; Pix gravado como renda comum não é reconhecido.
+- **Nunca é renda**: abate o gasto uma única vez.
+- Desconto de antecipação de parcela (`occurrenceKey` `advance:`) não tem papel, selo nem vínculo manual.
+
+**Vínculo** (`Transaction.refundOfId`, o mesmo da importação): grava só o vínculo, inclusive em lançamento ou período conferido. Exige mesmo dono; alvo `EXPENSE`, `FEE` ou `INTEREST`, negativo, fora de transferência e não previsto; um gasto por estorno; soma dos estornos até o valor do gasto; estorno na mesma conta (reembolso pode vir de outra). Não muda fatura nem limite do cartão. Estorno ligado a tarifa ou juros não abate o Flex, que não conta o gasto original.
+
+**Rotina de pares** (`refund-match.ts`): mesma conta, mesmo valor, estorno no dia ou até 10 dias depois, gasto com espaço. Descrição: 2 quando o nome normalizado é o mesmo, 1 quando um contém o outro (5 letras ou mais), 0 caso contrário. Só a melhor nota liga. É dúvida quando há mais cobranças que estornos sem nada que as distinga (`varias-cobrancas`) ou quando as candidatas têm nota 0 (`descricao-diferente`). Reembolso fica fora. A simulação vem primeiro.
+
+Limite conhecido: reduzir depois o valor de um gasto para menos que a soma dos estornos ligados não é bloqueado.
 
 ## Códigos de erro (contrato público)
 

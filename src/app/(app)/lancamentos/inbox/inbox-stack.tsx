@@ -12,6 +12,7 @@ import {
   Chip,
   EmptyState,
   GlassCard,
+  RefundTag,
   Sheet,
   dismissToast,
   toast,
@@ -191,7 +192,7 @@ export function InboxStack({
                 {capitalize(dayLabel(item.date))} · {item.accountName}
               </p>
             </div>
-            <AmountText cents={item.amount} tone="auto" showSign />
+            <AmountText cents={item.amount} tone={item.role ? 'info' : 'auto'} showSign />
           </div>
           {item.rawDescription && item.rawDescription !== item.description ? (
             <p className="fc-text-sub text-fc-text-3 line-clamp-2">
@@ -199,7 +200,10 @@ export function InboxStack({
             </p>
           ) : null}
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {item.role ? (
+              <RefundTag label={item.role === 'reembolso' ? 'Reembolso' : 'Estorno'} />
+            ) : null}
             {item.reasons.map((reason) => (
               <Chip key={reason} tone="pend">
                 {REASON_LABEL[reason]}

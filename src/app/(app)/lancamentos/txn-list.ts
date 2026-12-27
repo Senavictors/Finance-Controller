@@ -1,6 +1,6 @@
 import type { TxnLine } from '@/server/modules/reports'
 
-export type TxnFilter = 'all' | 'out' | 'in' | 'open'
+export type TxnFilter = 'all' | 'out' | 'income' | 'refunds' | 'open'
 
 const fold = (text: string) =>
   text
@@ -17,7 +17,8 @@ export function filterLines(
   const needle = fold(query.trim())
   return lines.filter((line) => {
     if (filter === 'out' && line.amount >= 0) return false
-    if (filter === 'in' && line.amount <= 0) return false
+    if (filter === 'income' && !(line.income && line.amount > 0)) return false
+    if (filter === 'refunds' && !(line.refund && line.amount > 0)) return false
     if (filter === 'open' && line.status !== 'PENDING' && line.status !== 'PLANNED') return false
     if (!needle) return true
     return fold(`${line.description} ${line.category ?? ''} ${line.account}`).includes(needle)

@@ -73,6 +73,7 @@ const summaryOf = (item: ReviewItem) => ({
   descricao: item.description,
   descricaoOriginal: item.rawDescription,
   tipo: item.kind,
+  ...(item.role ? { papel: item.role } : {}),
   conta: item.accountName,
   categoria: item.categoryName,
   motivos: item.reasons,

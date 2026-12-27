@@ -4,6 +4,7 @@
  */
 import { periodFetch, type PeriodContext } from '@/lib/period-fetch'
 import type { TransactionDto } from '@/server/modules/ledger/http/dto'
+import type { RefundLinkDto } from '@/server/modules/ledger/http/refund-route'
 
 import type { TxnPatchBody } from './txn-edit'
 
@@ -53,6 +54,37 @@ export async function fetchTxn(
   if (!response) return { ok: false, error: OFFLINE }
   if (!response.ok) return { ok: false, error: apiErrorMessage(response.status, response.body) }
   return { ok: true, data: (response.body as { transaction: TransactionDto }).transaction }
+}
+
+const linkUrl = (id: string) => `${url(id)}/refund-link`
+
+export async function fetchRefundLink(
+  id: string,
+  search: string | null,
+  signal?: AbortSignal,
+): Promise<TxnApiResult<RefundLinkDto>> {
+  const query = search === null ? '' : `?candidatos=1&q=${encodeURIComponent(search)}`
+  const response = await call(`${linkUrl(id)}${query}`, { signal, cache: 'no-store' })
+  if (!response) return { ok: false, error: OFFLINE }
+  if (!response.ok) return { ok: false, error: apiErrorMessage(response.status, response.body) }
+  return { ok: true, data: response.body as RefundLinkDto }
+}
+
+/** `expenseId` nulo desvincula. */
+export async function saveRefundLink(id: string, expenseId: string | null): Promise<TxnApiResult> {
+  const response = await call(
+    linkUrl(id),
+    expenseId === null
+      ? { method: 'DELETE' }
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expenseId }),
+        },
+  )
+  if (!response) return { ok: false, error: OFFLINE }
+  if (!response.ok) return { ok: false, error: apiErrorMessage(response.status, response.body) }
+  return { ok: true, data: null }
 }
 
 export async function patchTxn(id: string, body: TxnPatchBody): Promise<TxnApiResult> {

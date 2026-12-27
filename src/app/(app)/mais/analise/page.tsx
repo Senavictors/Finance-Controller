@@ -11,6 +11,7 @@ import {
   Donut,
   InsightCard,
   MonthBars,
+  RefundsNote,
   Section,
   StackedBar,
   Stat,
@@ -148,7 +149,7 @@ export default async function AnalisePage({
             </p>
           </div>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Stat label="Entradas" cents={totals.income} tone="in" />
+            <Stat label="Renda" cents={totals.income} tone="in" />
             <Stat label="Gastos" cents={totals.expense} />
             <Stat
               label="Gasto médio por mês"
@@ -162,6 +163,7 @@ export default async function AnalisePage({
               hint={`${totals.count} lançamentos`}
             />
           </div>
+          <RefundsNote cents={totals.refunds} />
         </GlassCard>
 
         <div className="grid gap-6 lg:grid-cols-2 lg:items-start">

@@ -14,6 +14,7 @@ import { getImportacaoDeps } from './domains/importacao-deps'
 import { getRevisaoDeps } from './domains/revisao-deps'
 import { getRitualDeps } from './domains/ritual-deps'
 import { getVisoesDeps } from './domains/visoes-deps'
+import { getEstornosDeps } from './domains/estornos-deps'
 import { getContasDeps } from './domains/contas-deps'
 import { getDividasRendaDeps } from './domains/dividas-renda-deps'
 import { getPlanejamentoDeps } from './domains/planejamento-deps'
@@ -63,6 +64,9 @@ function lazyDomains(): DomainDeps {
     },
     get visoes() {
       return (cache.visoes ??= getVisoesDeps())
+    },
+    get estornos() {
+      return (cache.estornos ??= getEstornosDeps())
     },
   }
 }

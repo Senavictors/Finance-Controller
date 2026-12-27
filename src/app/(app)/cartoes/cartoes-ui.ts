@@ -1,4 +1,5 @@
 /** View-model puro da tela Cartões (FC2-F3-06): seleção, rótulos e percentuais. Sem I/O. */
+import { refundRole } from '@/server/modules/reports/domain/refund'
 import type { ProgressTone } from '@/components/fc'
 import type { LedgerTxn } from '@/server/modules/ledger'
 import { formatDate } from '@/lib/format'
@@ -116,32 +117,44 @@ export interface EntryView {
   subtitle: string
   /** Valor exibido: cobrança positiva; estorno, crédito e pagamento positivos em tom `in`. */
   cents: number
-  tone: 'neutral' | 'in' | 'out'
+  tone: 'neutral' | 'in' | 'out' | 'info'
   showSign: boolean
 }
 
 export function entryView(
   txn: Pick<
     LedgerTxn,
-    'id' | 'date' | 'description' | 'amount' | 'kind' | 'refundOfId' | 'occurrenceKey' | 'status'
+    | 'id'
+    | 'date'
+    | 'description'
+    | 'amount'
+    | 'kind'
+    | 'refundOfId'
+    | 'occurrenceKey'
+    | 'status'
+    | 'tags'
   >,
   installment: { number: number; count: number } | null,
 ): EntryView {
   const credit = txn.amount > 0
+  // Regra única dos relatórios; `reembolso` quando veio por Pix de outra pessoa.
+  const role = refundRole({ ...txn, account: { type: 'CREDIT_CARD' } })
   const note =
     txn.kind === 'CARD_PAYMENT'
       ? 'Pagamento'
       : txn.occurrenceKey?.startsWith('advance:')
         ? 'Desconto de antecipação'
-        : txn.refundOfId
-          ? 'Estorno'
-          : credit
-            ? 'Crédito'
-            : txn.kind === 'FEE'
-              ? 'Tarifa'
-              : txn.kind === 'INTEREST'
-                ? 'Juros'
-                : null
+        : role === 'reembolso'
+          ? 'Reembolso'
+          : role === 'estorno' || txn.refundOfId
+            ? 'Estorno'
+            : credit
+              ? 'Crédito'
+              : txn.kind === 'FEE'
+                ? 'Tarifa'
+                : txn.kind === 'INTEREST'
+                  ? 'Juros'
+                  : null
   const subtitle = [
     dayMonth(txn.date),
     installment ? `parcela ${installment.number}/${installment.count}` : null,
@@ -155,7 +168,8 @@ export function entryView(
     title: txn.description,
     subtitle,
     cents: credit ? txn.amount : -txn.amount,
-    tone: credit ? 'in' : 'neutral',
+    // Estorno não é renda: cor própria (FC2-EX-22).
+    tone: note === 'Estorno' || note === 'Reembolso' ? 'info' : credit ? 'in' : 'neutral',
     showSign: credit,
   }
 }

@@ -51,7 +51,7 @@ export const RELATORIOS_TOOLS: DomainTool<RelatoriosDeps>[] = [
     name: 'relatorio_fluxo_de_caixa',
     title: 'Fluxo de caixa',
     description:
-      'Entradas, saídas, resultado e acumulado mês a mês, em reais. Visão de caixa: só o efetivado em contas de dinheiro; compra no cartão pesa quando a fatura é paga; transferências entre contas próprias não entram. O acumulado soma os resultados do período, não é o saldo das contas.',
+      'Entradas, saídas, resultado e acumulado mês a mês, em reais. entradas é o dinheiro que entrou; renda é ele sem estornosEReembolsos, que não são renda. Visão de caixa: só o efetivado em contas de dinheiro; compra no cartão pesa quando a fatura é paga; transferências entre contas próprias não entram. O acumulado soma os resultados do período, não é o saldo das contas.',
     write: false,
     schema,
     async run(deps, ctx, args) {
@@ -60,11 +60,15 @@ export const RELATORIOS_TOOLS: DomainTool<RelatoriosDeps>[] = [
       return {
         periodo: args,
         entradas: reais(report.totals.inflow),
+        renda: reais(report.totals.inflow - report.totals.refunds),
+        estornosEReembolsos: reais(report.totals.refunds),
         saidas: reais(report.totals.outflow),
         resultado: reais(report.totals.net),
         meses: report.months.map((month) => ({
           mes: month.month,
           entradas: reais(month.inflow),
+          renda: reais(month.inflow - month.refunds),
+          estornosEReembolsos: reais(month.refunds),
           saidas: reais(month.outflow),
           resultado: reais(month.net),
           acumulado: reais(month.cumulative),

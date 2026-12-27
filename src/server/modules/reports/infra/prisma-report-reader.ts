@@ -42,9 +42,34 @@ export function createPrismaReportReader(db: PrismaClient): ReportReader {
           description: true,
           tags: true,
           excludeFromBudget: true,
+          occurrenceKey: true,
+          refundOfId: true,
           account: { select: { id: true, name: true, type: true } },
           category: CATEGORY_WITH_PARENT,
-          refundOf: { select: { excludeFromBudget: true, category: CATEGORY_WITH_PARENT } },
+          refundOf: {
+            select: {
+              id: true,
+              date: true,
+              amount: true,
+              description: true,
+              excludeFromBudget: true,
+              category: CATEGORY_WITH_PARENT,
+            },
+          },
+          // Sem recorte de período: o estorno pode cair em outro mês.
+          refunds: {
+            select: {
+              id: true,
+              date: true,
+              amount: true,
+              description: true,
+              kind: true,
+              status: true,
+              tags: true,
+              occurrenceKey: true,
+              account: { select: { type: true } },
+            },
+          },
         },
       })
       return rows.map(toReportTxn)

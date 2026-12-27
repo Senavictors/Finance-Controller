@@ -38,7 +38,7 @@ export function getReviewService(): ReviewService {
     accounts: {
       async list(userId) {
         const result = await getAccountsService().listAccounts(userId, { includeArchived: true })
-        return result.accounts.map(({ id, name }) => ({ id, name }))
+        return result.accounts.map(({ id, name, type }) => ({ id, name, type }))
       },
     },
     rules: getRulesService(),

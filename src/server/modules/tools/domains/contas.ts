@@ -24,6 +24,7 @@ import {
   type CreateTransferInput,
   isReservedTag,
   type LedgerTxn,
+  type RefundLinks,
   type ReconcileAccountInput,
   type ReconciliationPreview,
   type ReconciliationRecord,
@@ -44,6 +45,7 @@ import {
   operationKey,
 } from '../kit'
 import type { DomainTool, ToolContext } from '../kit'
+import { expenseRef, refundedFields } from '../refund-fields'
 
 export type CategoryCreate = {
   name: string
@@ -91,6 +93,8 @@ export interface ContasDeps {
     clientRequestId?: string,
   ): Promise<{ outgoingId: string; incomingId: string; duplicate: boolean }>
   getTransaction(userId: string, id: string): Promise<LedgerTxn>
+  /** Vínculos de estorno e reembolso do lançamento (FC2-EX-22). */
+  getRefundLinks(userId: string, id: string): Promise<RefundLinks>
   updateTransaction(userId: string, id: string, patch: UpdateTransactionInput): Promise<void>
   deleteTransaction(userId: string, id: string): Promise<void>
   /** Todos os lançamentos do período (todas as páginas). */
@@ -533,16 +537,20 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'detalhar_lancamento',
     title: 'Detalhar um lançamento',
     description:
-      'Tudo sobre um lançamento (id de listar_lancamentos): valor, datas, tipo, situação, estado de revisão, notas, tags, estabelecimento, fatura, série e vínculo de transferência.',
+      'Tudo sobre um lançamento (id de listar_lancamentos): valor, datas, tipo, situação, estado de revisão, notas, tags, estabelecimento, fatura, série e vínculo de transferência. No estorno ou reembolso, papel e gastoOriginal; no gasto, estornos, situacaoDeEstorno, valorDevolvido e valorQueFicou.',
     write: false,
     schema: z.object({ id }),
     async run(deps, ctx, args) {
       const txn = await deps.getTransaction(ctx.userId, args.id)
-      const [{ accounts }, categories] = await Promise.all([
+      const [{ accounts }, categories, links] = await Promise.all([
         deps.listAccounts(ctx.userId),
         deps.listCategories(ctx.userId),
+        deps.getRefundLinks(ctx.userId, args.id),
       ])
       return {
+        ...(links.role ? { papel: links.role } : {}),
+        ...(links.refundOf ? { gastoOriginal: expenseRef(links.refundOf) } : {}),
+        ...refundedFields(txn.amount, links.refunds),
         id: txn.id,
         data: toDay(txn.date),
         dataDeLancamento: txn.postedDate ? toDay(txn.postedDate) : null,

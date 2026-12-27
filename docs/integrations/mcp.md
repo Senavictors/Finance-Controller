@@ -1,6 +1,6 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20 e 21); decisões em ADR-025 e ADR-033
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20, 21 e 22); decisões em ADR-025 e ADR-033
 ultima-revisao: 2026-12-27
 ---
 
@@ -31,7 +31,7 @@ Erros de regra voltam como resultado da tool com `isError: true` e mensagem em p
 
 ### Tools por domínio (FC2-EX-02)
 
-O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 107 tools (44 de leitura e 63 de escrita): as 6 da tabela acima e 101 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
+O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 111 tools (45 de leitura e 66 de escrita): as 6 da tabela acima e 105 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
 
 | Domínio | Arquivo | Tools |
 | --- | --- | --- |
@@ -46,6 +46,7 @@ O conector é a interface principal do dono: toda função do app tem leitura, c
 | Importações | `domains/importacao.ts` | `situacao_dos_identificadores_do_dono`, `importar_arquivo`, `listar_importacoes`, `desfazer_importacao`, `listar_mapeamentos_de_csv`, `remover_mapeamento_de_csv` |
 | Fila de revisão | `domains/revisao.ts` | `listar_para_revisao`, `resumo_da_revisao`, `revisar_lancamento`, `revisar_em_lote`, `adiar_revisao` |
 | Ritual semanal | `domains/ritual.ts` | `consultar_ritual` |
+| Estornos e reembolsos | `domains/estornos.ts` | `sugerir_vinculos_de_estorno`, `aplicar_vinculos_de_estorno`, `vincular_estorno`, `desvincular_estorno` |
 | Visões (análise e plano) | `domains/visoes.ts` | `analise_detalhada`, `relatorio_por_categoria`, `consultar_plano`, `listar_categorias` |
 
 ### Argumentos acrescentados na FC2-EX-14
@@ -68,6 +69,20 @@ Removido: `atualizar_lancamento` não aceita mais `status: "RECONCILED"`. Confer
 
 - `consultar_disponivel`: `cashSeries` (`data`, `saldo`, `eventos`), `pisoDoSaldo` e `overdraftUse` (`conta`, `usado`, `limite`), em reais.
 - `listar_dividas`: `contaId`, `conta`, `categoriaId`, `categoria`, `notas`, `multaPorAtraso`, `jurosDeMoraMensal` e `contratadoEm`.
+
+### Estornos e reembolsos (FC2-EX-22)
+
+Regra e validações em [`../domain/ledger.md`](../domain/ledger.md). Para ligar antigos: `sugerir_vinculos_de_estorno`, mostrar a lista ao dono e só então `aplicar_vinculos_de_estorno` com `dryRun: false` (o padrão é `true`). `pares` limita a gravação a `[{ estornoId, gastoId }]`; a resposta lista o que foi ligado e o recusado, com o motivo. Reembolso de outra pessoa nunca passa pela rotina: o dono escolhe o gasto e a ligação é `vincular_estorno`.
+
+Campos acrescentados (nenhum foi removido):
+
+| Tool | Campos |
+| --- | --- |
+| `listar_lancamentos` | por linha: `papel` (`estorno` ou `reembolso`), `estornoDe` (`id`, `data`, `descricao`, `valor` do gasto), `estornos` (`id`, `data`, `valor`, `papel`), `situacaoDeEstorno` (`estornado` ou `estornado-em-parte`), `valorDevolvido`, `valorQueFicou`; na resposta: `totalRenda`, `totalEstornosEReembolsos`; argumento `tipoDeEntrada` (`renda` ou `estornos-e-reembolsos`) |
+| `detalhar_lancamento` | `papel`, `gastoOriginal`, `estornos`, `situacaoDeEstorno`, `valorDevolvido`, `valorQueFicou`; `estornoDe` continua sendo o id (texto) |
+| `resumo_financeiro` | `estornosEReembolsos` nos totais |
+| `relatorio_fluxo_de_caixa` | `renda` e `estornosEReembolsos` (totais e meses); `entrou` não mudou |
+| `listar_para_revisao` | `papel` |
 
 ### Período conferido (FC2-EX-19)
 

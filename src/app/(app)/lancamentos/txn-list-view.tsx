@@ -17,7 +17,8 @@ import { useDeferredDelete } from './use-deferred-delete'
 const FILTERS: ReadonlyArray<{ key: TxnFilter; label: string }> = [
   { key: 'all', label: 'Tudo' },
   { key: 'out', label: 'Gastos' },
-  { key: 'in', label: 'Entradas' },
+  { key: 'income', label: 'Renda' },
+  { key: 'refunds', label: 'Estornos e reembolsos' },
   { key: 'open', label: 'A confirmar' },
 ]
 
@@ -126,6 +127,11 @@ export function TxnListView({
         target={editing}
         categories={categories}
         onClose={close}
+        onOpenTxn={open}
+        onLinked={(message) => {
+          toast({ tone: 'success', message })
+          router.refresh()
+        }}
         onSaved={(session) => {
           close(session)
           toast({ tone: 'success', message: 'Lançamento atualizado' })
