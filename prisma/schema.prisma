@@ -288,6 +288,7 @@ model User {
   idempotencyKeys     IdempotencyKey[]
   importMappings      ImportMapping[]
   goalContributions   GoalContribution[]
+  refundAllocations   RefundAllocation[]
 
   @@map("users")
 }
@@ -543,6 +544,8 @@ model Transaction {
   cardInstallment      CardInstallment?
   loanInstallment      LoanInstallment?
   reconciliationAdjust Reconciliation?      @relation("ReconciliationAdjustment")
+  refundAllocations    RefundAllocation[]   @relation("RefundAllocationRefund")
+  expenseAllocations   RefundAllocation[]   @relation("RefundAllocationExpense")
 
   @@unique([userId, importHash])
   @@unique([userId, occurrenceKey])
@@ -562,6 +565,27 @@ model Transaction {
   @@index([importBatchId])
   @@index([tags], type: Gin)
   @@map("transactions")
+}
+
+// Partes de um reembolso (entrada) dividido entre vários gastos. Os limites da soma
+// (valor do reembolso e de cada gasto) são validados na aplicação.
+model RefundAllocation {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  refundId    String   @map("refund_id")
+  expenseId   String   @map("expense_id")
+  amountCents Int      @map("amount_cents") // positivo (CHECK)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refund  Transaction @relation("RefundAllocationRefund", fields: [refundId], references: [id], onDelete: Cascade)
+  expense Transaction @relation("RefundAllocationExpense", fields: [expenseId], references: [id], onDelete: Cascade)
+
+  @@unique([refundId, expenseId])
+  @@index([userId])
+  @@index([expenseId])
+  @@map("refund_allocations")
 }
 
 // ============================================================================
