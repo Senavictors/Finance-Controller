@@ -140,3 +140,46 @@ describe('tools de estorno (FC2-EX-22)', () => {
     )
   })
 })
+
+describe('tools: reembolso sem prefixo (FC2-EX-23)', () => {
+  it('sugere em reembolsosDeEmpresa e não grava sem pares', async () => {
+    const { call, env } = await setup()
+    const add = async (input: Partial<CreateTransactionInput>) =>
+      (
+        await env.svc.createTransaction(env.ctx, {
+          accountId: 'acc-a',
+          kind: 'EXPENSE',
+          amount: 7000,
+          date: day('2026-09-10'),
+          description: 'Pix enviado - SINTETICO APP LTDA',
+          ...input,
+        })
+      ).transaction
+    const spent = await add({})
+    const back = await add({
+      kind: 'ADJUSTMENT',
+      description: 'SINTETICO APP LTDA',
+      tags: ['estorno', 'pix'],
+    })
+    const suggestion = {
+      reembolso: { id: back.id },
+      gasto: { id: spent.id },
+      motivo: 'mesma-contraparte-mesmo-dia',
+    }
+    await expect(call('sugerir_vinculos_de_estorno', {})).resolves.toMatchObject({
+      reembolsosDeEmpresa: [suggestion],
+    })
+    await expect(call('aplicar_vinculos_de_estorno', { dryRun: false })).resolves.toMatchObject({
+      recusados: [],
+    })
+    expect(env.repo.allocations.size).toBe(0)
+
+    await expect(
+      call('aplicar_vinculos_de_estorno', {
+        dryRun: false,
+        pares: [{ estornoId: back.id, gastoId: spent.id }],
+      }),
+    ).resolves.toMatchObject({ ligados: [{ estorno: { id: back.id } }], recusados: [] })
+    expect(env.repo.allocations.size).toBe(1)
+  })
+})

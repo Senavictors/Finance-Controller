@@ -261,3 +261,87 @@ describe('devolução de empresa por Pix', () => {
     expect(env.partsOf(back.id)).toEqual([[expense.id, 10_000]])
   })
 })
+
+describe('reembolso sem prefixo: mesma contraparte no mesmo dia (FC2-EX-23)', () => {
+  const BARE = 'SINTETICO APP LTDA'
+  const SENT = 'Transferência enviada pelo Pix - SINTETICO APP LTDA - SINTETICO BANCO'
+  const sameDay = { date: day('2026-09-12') }
+
+  async function scene(expense: Partial<CreateTransactionInput> = {}, refund = BARE) {
+    const env = setup()
+    const spent = await env.add({ ...sameDay, description: SENT, ...expense })
+    const back = await env.pix(10_000, refund)
+    return { env, spent, back, pairs: [{ refundId: back.id, expenseId: spent.id }] }
+  }
+
+  it('sugere, não grava sem pares e grava com pares, podendo repetir', async () => {
+    const { env, spent, back, pairs } = await scene()
+    const found = await env.suggest({ accountId: 'acc-a' })
+    expect(found.companyPairs).toMatchObject([
+      {
+        refund: { id: back.id },
+        expense: { id: spent.id },
+        reason: 'mesma-contraparte-mesmo-dia',
+      },
+    ])
+    expect(found.openReimbursements).toMatchObject([{ origin: 'indefinido' }])
+
+    expect(await env.apply(false)).toMatchObject({ linked: [], refused: [] })
+    expect(env.partsOf(back.id)).toEqual([])
+    expect((await env.apply(true, pairs)).linked).toHaveLength(1)
+    expect(env.partsOf(back.id)).toEqual([])
+    expect((await env.apply(false, pairs)).linked).toHaveLength(1)
+    expect(env.partsOf(back.id)).toEqual([[spent.id, 10_000]])
+    expect(await env.apply(false, pairs)).toMatchObject({ linked: [], refused: [] })
+  })
+
+  it.each<[string, Partial<CreateTransactionInput>]>([
+    ['contraparte diferente', { description: 'Pix enviado - SINTETICO MERCADO LTDA' }],
+    ['outra conta', { accountId: 'acc-card' }],
+    ['outro dia', { date: day('2026-09-11') }],
+    ['outro valor', { amount: 10_001 }],
+  ])('%s: só é listado, e a rotina recusa o par', async (_name, expense) => {
+    const { env, back, pairs } = await scene(expense)
+    const found = await env.suggest()
+    expect([found.companyPairs, found.doubtful, found.unpaired]).toEqual([[], [], []])
+    expect(found.openReimbursements).toMatchObject([{ refund: { id: back.id } }])
+    expect((await env.apply(false, pairs)).refused).toHaveLength(1)
+    expect(env.partsOf(back.id)).toEqual([])
+  })
+
+  it('dois gastos que combinam: só listado', async () => {
+    const { env } = await scene()
+    await env.add({ ...sameDay, description: SENT })
+    const found = await env.suggest()
+    expect([found.companyPairs, found.doubtful]).toEqual([[], []])
+    expect(found.openReimbursements).toHaveLength(1)
+  })
+
+  it('dois reembolsos para o mesmo gasto: nenhum é sugerido', async () => {
+    const { env } = await scene()
+    await env.pix(10_000, BARE)
+    expect((await env.suggest()).companyPairs).toEqual([])
+  })
+
+  it('pessoa com a mesma contraparte: nunca é sugerido nem gravado', async () => {
+    const person = `Transferência recebida pelo Pix - ${BARE}`
+    const { env, pairs } = await scene({}, person)
+    expect((await env.suggest()).companyPairs).toEqual([])
+    expect((await env.apply(false, pairs)).refused).toHaveLength(1)
+  })
+
+  it('gasto já totalmente devolvido não é candidato', async () => {
+    const { env, spent } = await scene()
+    const other = await env.pix(10_000, 'sintetico-outro')
+    await env.svc.linkRefund(env.ctx, other.id, spent.id, 10_000)
+    expect((await env.suggest()).companyPairs).toEqual([])
+  })
+
+  it('o gasto do par de empresa com prefixo não se repete na sugestão nova', async () => {
+    const { env, spent } = await scene()
+    const prefixed = await env.pix(10_000)
+    expect((await env.suggest()).companyPairs).toMatchObject([
+      { refund: { id: prefixed.id }, expense: { id: spent.id }, reason: 'unico-gasto-do-valor' },
+    ])
+  })
+})

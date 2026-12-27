@@ -7,7 +7,7 @@ import { buildCashflow } from './cashflow'
 import { buildCategoryBreakdown } from './by-category'
 import { buildNatureSplit } from './nature-split'
 import { isRefund, refundRole, refundSummary } from './refund'
-import { suggestRefundPairs } from './refund-match'
+import { sameCounterparty, suggestRefundPairs, suggestSameDayPairs } from './refund-match'
 import { toReportTxn, type ReportRow } from './report-row'
 import type { ReportTxn } from './types'
 
@@ -250,5 +250,48 @@ describe('emparelhamento', () => {
         [{ ...charge('g', '2030-01-10'), remaining: 0 }],
       ).unpaired,
     ).toEqual(['r'])
+  })
+})
+
+describe('mesma contraparte (FC2-EX-23)', () => {
+  it.each([
+    ['SINTETICO APP LTDA', 'Transferência enviada pelo Pix - Sintético App - 000', true],
+    ['Pix recebido de SINTETICO APP S.A.', 'PIX ENVIADO SINTETICO APP', true],
+    ['SINTETICOAPP', 'Sinteticoapp *viagem', true],
+    ['SINTETICO APP LTDA', 'SINTETICO MERCADO LTDA', false],
+    ['SINTETICO LOJA A', 'SINTETICO LOJA B', false],
+    ['SINTETICO APP', 'SINTETICO APPLE', false],
+    ['SINTETICO BANCO', 'Pix enviado - sintetico-amigo - SINTETICO BANCO', false],
+    ['Pix recebido', 'Pix enviado', false],
+  ])('"%s" e "%s": %s', (refund, expense, same) => {
+    expect(sameCounterparty([refund], [expense])).toBe(same)
+  })
+
+  const side = (id: string, patch: Record<string, unknown> = {}) => ({
+    id,
+    accountId: 'a1',
+    date: day('2030-01-10'),
+    amount: 5000,
+    remaining: 5000,
+    descriptions: ['SINTETICO APP LTDA'],
+    ...patch,
+  })
+
+  it('só com um único gasto da mesma conta, valor, dia e contraparte, com saldo', () => {
+    const pairs = (...expenses: ReturnType<typeof side>[]) =>
+      suggestSameDayPairs([side('r')], expenses)
+    expect(pairs(side('g'))).toEqual([
+      { refundId: 'r', expenseId: 'g', reason: 'mesma-contraparte-mesmo-dia' },
+    ])
+    expect(pairs(side('g'), side('h'))).toEqual([])
+    for (const patch of [
+      { accountId: 'c1' },
+      { date: day('2030-01-09') },
+      { amount: 5001 },
+      { remaining: 0 },
+      { descriptions: ['sintetico-outro'] },
+    ]) {
+      expect(pairs(side('g', patch))).toEqual([])
+    }
   })
 })

@@ -136,7 +136,7 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
     name: 'sugerir_vinculos_de_estorno',
     title: 'Sugerir vínculos de estorno',
     description:
-      'Simula a ligação dos estornos sem vínculo aos gastos (mesma conta, mesmo valor, estorno no mesmo dia ou até 10 dias depois, descrição parecida). Não grava. pares são os certos; duvidosos trazem os candidatos para o dono escolher; semPar não tem gasto correspondente. Mostre a lista ao dono antes de gravar com aplicar_vinculos_de_estorno. reembolsosDeEmpresa são sugestões de Pix "Reembolso recebido": só gravam se o dono aprovar e você as informar em pares. Reembolso de pessoa ou indefinido (ver origem em reembolsosALigar) não tem sugestão: o dono escolhe o gasto e você usa vincular_estorno. Nada é vinculado sem aprovação do dono.',
+      'Simula a ligação dos estornos sem vínculo aos gastos (mesma conta, mesmo valor, estorno no mesmo dia ou até 10 dias depois, descrição parecida). Não grava. pares são os certos; duvidosos trazem os candidatos para o dono escolher; semPar não tem gasto correspondente. Mostre a lista ao dono antes de gravar com aplicar_vinculos_de_estorno. reembolsosDeEmpresa são sugestões de Pix "Reembolso recebido" ou, sem esse texto e sem ser de pessoa, de um único gasto da mesma conta, valor, dia e contraparte (motivo mesma-contraparte-mesmo-dia): só gravam se o dono aprovar e você as informar em pares. Os demais (ver origem em reembolsosALigar) não têm sugestão: o dono escolhe o gasto e você usa vincular_estorno. Nada é vinculado sem aprovação do dono.',
     write: false,
     schema: suggestSchema,
     async run(deps, ctx, args) {
@@ -158,7 +158,7 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
     name: 'aplicar_vinculos_de_estorno',
     title: 'Aplicar vínculos de estorno',
     description:
-      'Grava os vínculos sugeridos. Fluxo obrigatório: sugerir_vinculos_de_estorno (ou esta com dryRun true, que é o padrão), mostrar a lista ao dono e só então repetir com dryRun false. Sem pares, liga só os certos; os duvidosos só entram se o dono escolher e você informar em pares. reembolsosDeEmpresa nunca entram sozinhos: só em pares aprovados pelo dono, e gravam como parte. Reembolso de pessoa ou indefinido não é ligado aqui. Só o vínculo é gravado: valor, data, conta, tipo e saldo não mudam. Pode repetir sem duplicar.',
+      'Grava os vínculos sugeridos. Fluxo obrigatório: sugerir_vinculos_de_estorno (ou esta com dryRun true, que é o padrão), mostrar a lista ao dono e só então repetir com dryRun false. Sem pares, liga só os certos; os duvidosos só entram se o dono escolher e você informar em pares. reembolsosDeEmpresa nunca entram sozinhos: só em pares aprovados pelo dono, e gravam como parte. Reembolso de pessoa, ou sem origem clara fora dessas sugestões, não é ligado aqui. Só o vínculo é gravado: valor, data, conta, tipo e saldo não mudam. Pode repetir sem duplicar.',
     write: true,
     schema: applySchema,
     async run(deps, ctx, args) {

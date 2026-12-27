@@ -171,7 +171,10 @@ export function suggestRefundPairs(
 }
 
 /** Por que o par de empresa é claro. */
-export type CompanyReason = 'unico-gasto-do-valor' | 'nome-da-empresa'
+export type CompanyReason =
+  | 'unico-gasto-do-valor'
+  | 'nome-da-empresa'
+  | 'mesma-contraparte-mesmo-dia'
 export type CompanyDoubt = 'varios-gastos' | 'gasto-disputado'
 
 export interface CompanyMatches {
@@ -248,4 +251,74 @@ export function suggestCompanyPairs(
   }
   result.pairs = result.pairs.filter((item) => claims.get(item.expenseId) === 1)
   return result
+}
+
+/** Começo que o banco põe antes do nome da contraparte. */
+const COUNTERPARTY_PREFIX =
+  /^(?:(?:transferencia (?:enviada|recebida)(?: pelo pix)?|pix (?:enviado|recebido|devolvido)(?: (?:de|para))?|compra no (?:debito|credito)|estorno|reembolso|devolucao)\b[\s:-]*)+/
+
+/** Terminações societárias, só no fim do nome: "SINTETICO APP LTDA" é "sintetico app". */
+const COMPANY_SUFFIX = /(?: (?:ltda|me|epp|eireli|sa|s a))+$/
+
+/**
+ * O nome da contraparte: a descrição sem acento, caixa e o começo do banco, até o primeiro " - "
+ * (o que vem depois é documento e instituição), sem pontuação.
+ */
+function counterpartyName(description: string): string {
+  return description
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .trim()
+    .replace(COUNTERPARTY_PREFIX, '')
+    .split(/\s+-\s+/)[0]!
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .join(' ')
+    .replace(COMPANY_SUFFIX, '')
+}
+
+/**
+ * Mesma contraparte: o nome INTEIRO do reembolso é o nome do gasto ou aparece nele em palavras
+ * inteiras e seguidas (aí com 5 caracteres ou mais). Só o primeiro termo não basta: nomes
+ * diferentes começam igual.
+ */
+export function sameCounterparty(
+  refund: ReadonlyArray<string | null>,
+  expense: ReadonlyArray<string | null>,
+): boolean {
+  const names = expense.map((text) => counterpartyName(text ?? ''))
+  return refund.some((text) => {
+    const name = counterpartyName(text ?? '')
+    return name.length >= 2 && names.some((other) => other === name || mentionsText(other, name))
+  })
+}
+
+/**
+ * Reembolso sem origem clara (FC2-EX-23): gasto da mesma conta, mesmo valor, mesmo dia e mesma
+ * contraparte. Só há par com um gasto que combine e que nenhum outro reembolso dispute; o resto
+ * não sai daqui e continua apenas listado.
+ */
+export function suggestSameDayPairs(
+  refunds: readonly MatchSide[],
+  expenses: readonly MatchExpense[],
+): CompanyMatches['pairs'] {
+  const pairs: CompanyMatches['pairs'] = []
+  for (const refund of [...refunds].sort(byDate)) {
+    const found = expenses.filter(
+      (item) =>
+        fits(refund, item) &&
+        dayOf(item.date) === dayOf(refund.date) &&
+        sameCounterparty(refund.descriptions, item.descriptions),
+    )
+    if (found.length !== 1) continue
+    pairs.push({
+      refundId: refund.id,
+      expenseId: found[0]!.id,
+      reason: 'mesma-contraparte-mesmo-dia',
+    })
+  }
+  return pairs.filter(
+    (pair) => pairs.filter((other) => other.expenseId === pair.expenseId).length === 1,
+  )
 }
