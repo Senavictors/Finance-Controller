@@ -14,7 +14,12 @@ export interface ImportRequest {
   mapping?: CsvMapping | null
   forceDuplicates?: string[]
   /** Conta da outra ponta escolhida para linhas sem par. */
-  transferAccounts?: Array<{ externalId: string; account: string }>
+  transferAccounts?: Array<{
+    externalId: string
+    account: string
+    convertTransactionId?: string
+    separate?: boolean
+  }>
   /** Grava também o que cai em período já conferido. */
   allowReconciledPeriod?: boolean
 }

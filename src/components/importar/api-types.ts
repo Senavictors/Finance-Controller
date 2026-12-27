@@ -56,7 +56,7 @@ export interface ImportDuplicate {
 }
 
 export interface ImportPossibleDuplicate extends ImportDuplicate {
-  reason: 'SAME_AMOUNT' | 'DAY_SUM'
+  reason: 'SAME_AMOUNT' | 'DAY_SUM' | 'CARD_PAYMENT_NEAR_DATE' | 'TRANSFER_LEG_NEAR_DATE'
   /** O que já está gravado e motivou a suspeita. */
   existing: Array<{ transactionId: string; description: string; amountCents: number }>
 }
@@ -69,7 +69,18 @@ export interface ImportTransfer {
   amountCents: number
 }
 
+/** Lançamento já gravado que pode ser uma das pontas da transferência. */
+export interface ImportExistingSide {
+  transactionId: string
+  accountId: string
+  date: string
+  description: string
+  /** Está na conta da própria linha. */
+  sameAccount: boolean
+}
+
 export interface ImportUnpairedTransfer {
+  existing?: ImportExistingSide[]
   externalId: string
   date: string
   /** Centavos, assinado. */
@@ -80,6 +91,7 @@ export interface ImportUnpairedTransfer {
 }
 
 export interface ImportPossibleTransfer {
+  existing?: ImportExistingSide[]
   /** A da linha do arquivo. */
   externalId: string
   from: { accountName: string; date: string; description: string }
@@ -120,6 +132,8 @@ export interface ImportResult {
   warnings: ImportWarning[]
   duplicateEntries: ImportDuplicate[]
   possibleDuplicates: ImportPossibleDuplicate[]
+  /** Total antes do corte em 100. */
+  possibleDuplicatesTotal?: number
   recognizedTransfers?: ImportTransfer[]
   unpairedTransfers?: ImportUnpairedTransfer[]
   possibleTransfers?: ImportPossibleTransfer[]

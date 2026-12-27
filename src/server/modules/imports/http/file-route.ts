@@ -37,10 +37,17 @@ const fieldsSchema = z.object({
   dryRun: z.enum(['true', 'false']).optional(),
 })
 
-const forcedSchema = z.array(z.string().min(1).max(300)).max(100).optional()
+const forcedSchema = z.array(z.string().min(1).max(300)).max(2000).optional()
 
 const transferSchema = z
-  .array(z.object({ externalId: z.string().min(1).max(300), account: z.string().min(1).max(64) }))
+  .array(
+    z.object({
+      externalId: z.string().min(1).max(300),
+      account: z.string().min(1).max(64),
+      convertTransactionId: z.string().min(1).max(100).optional(),
+      separate: z.boolean().optional(),
+    }),
+  )
   .max(100)
   .optional()
 

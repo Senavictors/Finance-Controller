@@ -26,6 +26,8 @@ const SEGMENTS = /\s+[-–—|]\s+/
 const VOCABULARY =
   /^(PIX|TED|DOC|TEF|TRANSF\w*|ENVIAD[AO]|RECEBID[AO]|PELO|PELA|VIA|PARA|DE|DO|DA|EM|QRS?|ELET\w*|REM|DES|ESTORNO)$/
 const TRAILING = /^(\d+|PIX|TED|DOC)$/
+/** Sufixo societário: "NOME - ME" é outra entidade, não o dono. */
+const COMPANY_SUFFIX = /^(ME|MEI|EPP|LTDA|EIRELI|SA|S A)( (ME|MEI|EPP|LTDA|EIRELI|SA|S A))*$/
 const INSTITUTION = /\b(BANCO|BCO|AGENCIA|PAGAMENTOS|COOPERATIVA|INSTITUICAO|S A|IP)\b/
 
 /** Mesmo comprimento do texto em NFC, para achar no original o trecho que casou. */
@@ -57,6 +59,20 @@ function core(segment: string, identifiers: OwnerIdentifiers): string {
 const namesOf = (identifiers: OwnerIdentifiers) =>
   new Set(identifiers.names.map((name) => words(name).join(' ')).filter(Boolean))
 
+const isSuffix = (segment: string | undefined) =>
+  segment !== undefined &&
+  COMPANY_SUFFIX.test(
+    words(segment.replace(CNPJ, ' ').replace(MASKED_DOCUMENT, ' '))
+      .filter((word) => !/^\d+$/.test(word))
+      .join(' '),
+  )
+
+/** Algum trecho é o nome do dono, sem sufixo societário logo depois. */
+const namesOwner = (text: string, identifiers: OwnerIdentifiers) =>
+  text
+    .split(SEGMENTS)
+    .some((segment, index, all) => namedSegment(segment, identifiers) && !isSuffix(all[index + 1]))
+
 const hasCnpj = (text: string, identifiers: OwnerIdentifiers) =>
   (text.match(CNPJ) ?? []).some((found) => identifiers.cnpjs.includes(digitsOf(found)))
 
@@ -81,7 +97,7 @@ export function matchOwner(original: string, identifiers: OwnerIdentifiers): Own
   if (!indicatesTransfer(original)) return null
   const by = hasCnpj(original, identifiers)
     ? 'CNPJ'
-    : original.split(SEGMENTS).some((segment) => namedSegment(segment, identifiers))
+    : namesOwner(original, identifiers)
       ? 'NAME'
       : null
   return by ? { by, institution: institutionOf(original, identifiers) } : null
@@ -115,8 +131,7 @@ export function scrubOwner(
   let result = text.replace(CNPJ, (found) =>
     identifiers.cnpjs.includes(digitsOf(found)) ? OWN_PLACEHOLDER : found,
   )
-  const named =
-    opts.anywhere || result.split(SEGMENTS).some((segment) => namedSegment(segment, identifiers))
+  const named = opts.anywhere || namesOwner(result, identifiers)
   if (named) {
     for (const name of identifiers.names) result = replaceName(result, name)
   }

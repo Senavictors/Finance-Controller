@@ -104,7 +104,23 @@ Na importação os itens do período não geram erro: `importar_lancamentos` tra
 
 **Reconhecimento (FC2-EX-20).** As duas tools respondem `foraPorPossivelDuplicado`, `possiveisDuplicados`, `transferenciasReconhecidas`, `transferenciasPossiveis`, `transferenciasSemPar`, `pagamentosDeFaturaReconhecidos`, `pagamentosDeFaturaPendentes` e `estornosVinculados`; `importar_arquivo` também `linhasDeixadasDeFora`, e `desfazer_importacao`, `voltaramAoQueEram`. Regras em [`../domain/imports.md`](../domain/imports.md).
 
-**Contraparte é o dono (FC2-EX-21).** `importar_arquivo` e `importar_lancamentos` aceitam `contasDasTransferencias: [{ identificador, conta }]` (opcional). Respostas ganham `saldoDivergenteDoBanco` (reais, soma em módulo de pagamentos pendentes e linhas de transferência não gravadas; itens barrados por período conferido ficam em `noPeriodoConferido`), `estornosPossiveis`, `origem` em `transferenciasReconhecidas`, `gravado` e `oQueFazer` em `transferenciasPossiveis`, `direcao`, `gravado`, `contasCandidatas`, `motivo` e `oQueFazer` em `transferenciasSemPar`, `aviso` e `oQueFazer` em `pagamentosDeFaturaPendentes` e `motivo` em `duplicados`. `situacao_dos_identificadores_do_dono` (leitura) devolve só `configurado`, `quantidadeDeNomes`, `quantidadeDeCnpjs` e a instrução; não há escrita pelo conector: o cadastro é preenchido só na tela ([`../domain/identificadores-do-dono.md`](../domain/identificadores-do-dono.md)).
+**O que fica de fora e o que libera.** As descrições das duas tools são curtas (até 1.200 caracteres); o detalhe está aqui e em [`../domain/imports.md`](../domain/imports.md). Simular primeiro.
+
+| Fica de fora por padrão | Libera |
+|---|---|
+| duplicado por conteúdo (`podeForcar`/`forceable`) | `forcarDuplicados` |
+| `possiveisDuplicados` (mesmo valor, soma do dia, pagamento ou perna em data vizinha) | `confirmarPossiveisDuplicados` |
+| `transferenciasSemPar` e `transferenciasPossiveis` com `gravado: false` | `contasDasTransferencias` |
+| período conferido | `permitirPeriodoConferido` |
+| `pagamentosDeFaturaPendentes` | `pagar_fatura` |
+
+- `contasDasTransferencias` aceita por item `converterLancamentoId` (lançamento de `lancamentosExistentes` que vira uma das pontas) ou `doisMovimentos: true`. Sem um dos dois, conta que já tem o valor continua de fora; linha já gravada como gasto ou renda só se resolve com `converterLancamentoId` (ou `doisMovimentos`), nunca com `forcarDuplicados`.
+- `possiveisDuplicados` vem 100 por vez, com `totalPossiveisDuplicados`, `haMaisPossiveisDuplicados` e `instrucaoPossiveisDuplicados`; a próxima página é `offsetPossiveisDuplicados` na simulação. Confirmar um identificador não listado funciona.
+- `importar_arquivo` traz `linhasComErro`; `importar_lancamentos`, `failedEntries`.
+- `saldoDivergenteDoBanco` soma tudo que ficou de fora sem ser duplicado certo (teto, ver imports.md).
+- `desfazer_importacao` aceita também lote `PENDING` parado há 15 minutos.
+
+**Contraparte é o dono (FC2-EX-21).** `importar_arquivo` e `importar_lancamentos` aceitam `contasDasTransferencias: [{ identificador, conta }]` (opcional). Respostas ganham `saldoDivergenteDoBanco` (reais, soma em módulo do que ficou de fora), `estornosPossiveis`, `origem` em `transferenciasReconhecidas`, `gravado` e `oQueFazer` em `transferenciasPossiveis`, `direcao`, `gravado`, `contasCandidatas`, `motivo` e `oQueFazer` em `transferenciasSemPar`, `aviso` e `oQueFazer` em `pagamentosDeFaturaPendentes` e `motivo` em `duplicados`. `situacao_dos_identificadores_do_dono` (leitura) devolve só `configurado`, `quantidadeDeNomes`, `quantidadeDeCnpjs` e a instrução; não há escrita pelo conector: o cadastro é preenchido só na tela ([`../domain/identificadores-do-dono.md`](../domain/identificadores-do-dono.md)).
 
 **Nada novo gravado.** `loteId` (em `importar_lancamentos`, `batchId`) vem `null`, com `aviso` (`notice`). Se o mesmo conteúdo já tinha lote não desfeito, `loteAnteriorId` (`previousBatchId`) o aponta, só como informação. `importar_lancamentos` não tem `clientRequestId`: a idempotência é `source` + `externalId`.
 

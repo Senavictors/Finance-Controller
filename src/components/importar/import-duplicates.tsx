@@ -35,10 +35,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export function ImportDuplicates({
   duplicates,
   possible,
+  possibleTotal = possible.length,
   forced,
   disabled,
   onToggle,
 }: {
+  possibleTotal?: number
   duplicates: ImportDuplicate[]
   possible: ImportPossibleDuplicate[]
   forced: string[]
@@ -71,7 +73,10 @@ export function ImportDuplicates({
       {possible.length > 0 ? (
         <Section
           title={
-            plural(possible.length, 'possível duplicado', 'possíveis duplicados') + ' (não entram)'
+            plural(possibleTotal, 'possível duplicado', 'possíveis duplicados') +
+            (possibleTotal > possible.length
+              ? ` (não entram; ${possible.length} listados, importe um período menor para ver o resto)`
+              : ' (não entram)')
           }
         >
           <ul>
@@ -80,7 +85,9 @@ export function ImportDuplicates({
                 <p className="fc-text-sub text-fc-text-2 break-words">
                   {item.reason === 'DAY_SUM'
                     ? `Soma de ${item.existing.length} lançamentos do dia: `
-                    : 'Mesmo valor no dia: '}
+                    : item.reason === 'SAME_AMOUNT'
+                      ? 'Mesmo valor no dia: '
+                      : 'Já registrado em data próxima: '}
                   {item.existing.map((other) => other.description).join(', ')}
                 </p>
                 <div>

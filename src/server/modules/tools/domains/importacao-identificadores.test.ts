@@ -140,6 +140,12 @@ function setup(
         Object.assign(batch, { status, newCount: counts.newCount, errorLog: counts.errorLog })
         if (counts.mergeLog) batch.mergeLog = counts.mergeLog
       },
+      async appendMergeLog(_userId, id, entries) {
+        batches.get(id)!.mergeLog.push(...entries)
+      },
+      async reopen(_userId, id) {
+        Object.assign(batches.get(id)!, { status: 'PENDING', mergeLog: [] })
+      },
       existingHashes: async (_userId, hashes) =>
         new Set(hashes.filter((hash) => rows().some((txn) => txn.importHash === hash))),
       listEntries: async (_userId, { accountIds, from, to }) =>
@@ -252,6 +258,7 @@ function setup(
   return {
     env,
     deps,
+    undoDeps,
     batches,
     run,
     file,
@@ -269,6 +276,34 @@ function setup(
 
 type Env = ReturnType<typeof setup>
 const kinds = (t: Env) => t.rows().map((txn) => txn.kind)
+type Lists = Record<
+  'transferenciasSemPar' | 'transferenciasPossiveis' | 'possiveisDuplicados',
+  Array<{
+    identificador: string
+    oQueFazer: string
+    lancamentosExistentes: Array<{ id: string }>
+  }>
+>
+
+/** A criação do par falha dentro da transação. */
+function failTransfers(t: Env) {
+  const { ledger } = t.deps.conciliation!
+  t.deps.conciliation!.ledger = {
+    ...ledger,
+    runInTransaction: (ctx, fn, options) =>
+      ledger.runInTransaction(
+        ctx,
+        (uow) =>
+          fn({
+            ...uow,
+            createTransfer: async () => {
+              throw new Error('sintetico falha')
+            },
+          }),
+        options,
+      ),
+  }
+}
 
 /** Saída da PJ para o dono, e a mesma entrada vista pela PF. */
 const fromMei: Line = [
@@ -349,11 +384,27 @@ describe('A: contraparte é o dono e a outra conta é certa, nas duas ordens', (
     expect(await t.file(twice)).toMatchObject({ novos: 0, jaExistentes: 2 })
   })
 
-  it('aceita a perna com um dia de diferença', async () => {
+  it('perna com um dia de diferença é possível duplicado, confirmável', async () => {
     const t = setup()
     await t.file([fromMeiClean], 'sintetico-mei')
     const later: Line = ['03/10/2026', intoPf[1], intoPf[2]]
-    expect(await t.file([later])).toMatchObject(jaRegistrada)
+    const held = (await t.file([later])) as unknown as {
+      possiveisDuplicados: Array<{ identificador: string }>
+    }
+    expect(held).toMatchObject({
+      novos: 0,
+      jaExistentes: 0,
+      foraPorPossivelDuplicado: 1,
+      possiveisDuplicados: [{ motivo: 'perna de transferência já registrada em data próxima' }],
+      saldoDivergenteDoBanco: 500,
+    })
+    expect(t.rows()).toHaveLength(2)
+    expect(
+      await t.file([later], 'sintetico-conta', {
+        confirmarPossiveisDuplicados: [held.possiveisDuplicados[0]!.identificador],
+      }),
+    ).toMatchObject({ novos: 1 })
+    expect(t.total('chk')).toBe(100_000)
   })
 
   it('os dois lados já existiam como gasto e renda: converte o existente', async () => {
@@ -814,7 +865,11 @@ describe('pagamento de fatura de fora ou já registrado', () => {
     }
   })
 
-  it.each(['2026-10-01', '2026-10-03'])('pago em %s é reconhecido', async (date) => {
+  it.each([
+    ['2026-10-02', { jaExistentes: 1, foraPorPossivelDuplicado: 0, saldoDivergenteDoBanco: 0 }],
+    ['2026-10-01', { jaExistentes: 0, foraPorPossivelDuplicado: 1, saldoDivergenteDoBanco: 800 }],
+    ['2026-10-03', { jaExistentes: 0, foraPorPossivelDuplicado: 1, saldoDivergenteDoBanco: 800 }],
+  ])('pago em %s: certo só no mesmo dia', async (date, expected) => {
     const t = setup()
     await t.manual('sintetico compra', 80_000, { accountId: 'card', date: '2026-09-01' })
     const [statement] = await t.env.svc.listStatements(t.env.ctx, 'card')
@@ -827,10 +882,8 @@ describe('pagamento de fatura de fora ou já registrado', () => {
     for (const dryRun of [true, false]) {
       expect(await t.file([bill], 'sintetico-conta', { dryRun })).toMatchObject({
         novos: 0,
-        jaExistentes: 1,
-        duplicados: [{ motivo: 'pagamento de fatura já registrado' }],
+        ...expected,
         pagamentosDeFaturaPendentes: [],
-        saldoDivergenteDoBanco: 0,
       })
     }
     expect(t.of('chk')).toHaveLength(1)
@@ -838,8 +891,7 @@ describe('pagamento de fatura de fora ou já registrado', () => {
 })
 
 /**
- * QA independente (FC2-EX-20 e FC2-EX-21). Os `it.fails` descrevem o comportamento esperado de
- * defeitos ainda abertos: passam enquanto o defeito existe. Ao corrigir, troque por `it`.
+ * QA independente (FC2-EX-20 e FC2-EX-21): conservação, falha no meio e os achados corrigidos.
  */
 describe('QA: conservação das linhas', () => {
   it.each([true, false])(
@@ -928,8 +980,8 @@ describe('QA: acesso ao cadastro', () => {
   })
 })
 
-describe('QA: defeitos abertos', () => {
-  it.fails('pagamento parcial igual no dia seguinte, em outro arquivo, não some', async () => {
+describe('QA: defeitos corrigidos', () => {
+  it('pagamento parcial igual no dia seguinte, em outro arquivo, não some', async () => {
     const t = setup()
     await t.env.ledger.createTransaction(t.env.ctx, {
       accountId: 'card',
@@ -944,7 +996,7 @@ describe('QA: defeitos abertos', () => {
     expect(t.total('chk')).toBe(-60_000)
   })
 
-  it.fails('perna conferida não absorve transferências de importações seguintes', async () => {
+  it('perna conferida não absorve transferências de importações seguintes', async () => {
     const t = setup()
     await t.file([fromMeiClean], 'sintetico-mei')
     await t.conferir('chk', '2026-10-02')
@@ -955,7 +1007,7 @@ describe('QA: defeitos abertos', () => {
     expect(next).not.toMatchObject({ novos: 0, jaExistentes: 1 })
   })
 
-  it.fails('escolher a conta quando ela já tem o valor não conta em dobro', async () => {
+  it('escolher a conta quando ela já tem o valor não conta em dobro', async () => {
     const t = setup()
     await t.manual('sintetico deposito', 50_000, { kind: 'INCOME' })
     const first = (await t.file([fromMeiClean], 'sintetico-mei')) as unknown as {
@@ -969,14 +1021,9 @@ describe('QA: defeitos abertos', () => {
     expect(t.total('chk')).toBe(50_000)
   })
 
-  it.fails('falha ao criar o par: as duas linhas aparecem na resposta', async () => {
+  it('falha ao criar o par: as duas linhas aparecem na resposta', async () => {
     const t = setup()
-    t.deps.conciliation!.ledger = {
-      ...t.deps.conciliation!.ledger,
-      createTransfer: async () => {
-        throw new Error('sintetico falha')
-      },
-    }
+    failTransfers(t)
     const entry = { date: '2026-10-02', amountCents: 50_000 }
     const result = await t.lot({
       source: 'sintetico-lote-qa',
@@ -998,6 +1045,336 @@ describe('QA: defeitos abertos', () => {
         },
       ],
     })
+    expect(result).toMatchObject({
+      total: 2,
+      imported: 0,
+      duplicates: 0,
+      failedEntries: [{ amountCents: -50_000 }, { amountCents: 50_000 }],
+      issues: [{}, {}],
+      saldoDivergenteDoBanco: 1000,
+    })
     expect(JSON.stringify(result)).toContain('sintetico-e')
+    expect(t.rows()).toEqual([])
+  })
+})
+
+describe('outra conta já tem o valor: converter ou confirmar dois movimentos', () => {
+  async function scenario() {
+    const t = setup()
+    await t.manual('sintetico deposito', 50_000, { kind: 'INCOME' })
+    const first = (await t.preview([fromMeiClean], 'sintetico-mei')) as unknown as Lists
+    const [line] = first.transferenciasSemPar
+    const choose = (extra: object = {}) =>
+      t.file([fromMeiClean], 'sintetico-mei', {
+        contasDasTransferencias: [
+          { identificador: line!.identificador, conta: 'sintetico-conta', ...extra },
+        ],
+      })
+    return { t, line: line!, choose }
+  }
+
+  it('lista o existente e manda converter; escolher só a conta não grava', async () => {
+    const { t, line, choose } = await scenario()
+    expect(line.lancamentosExistentes).toMatchObject([{ conta: 'sintetico-conta', valor: 500 }])
+    expect(line.oQueFazer).toContain('converterLancamentoId')
+    expect(await choose()).toMatchObject({
+      novos: 0,
+      transferenciasSemPar: [{ gravado: false, lancamentosExistentes: [{ valor: 500 }] }],
+      saldoDivergenteDoBanco: 500,
+    })
+    expect(t.rows()).toHaveLength(1)
+  })
+
+  it('converterLancamentoId usa o que existe e o desfazer o devolve', async () => {
+    const { t, line, choose } = await scenario()
+    const done = await choose({ converterLancamentoId: line.lancamentosExistentes[0]!.id })
+    expect(done).toMatchObject({ novos: 1 })
+    expect(kinds(t)).toEqual(['TRANSFER', 'TRANSFER'])
+    expect([t.total('chk'), t.total('chk2')]).toEqual([50_000, -50_000])
+    await t.undo(done)
+    expect(t.rows()).toMatchObject([{ kind: 'INCOME', amount: 50_000 }])
+  })
+
+  it('doisMovimentos cria a transferência e mantém o existente', async () => {
+    const { t, choose } = await scenario()
+    expect(await choose({ doisMovimentos: true })).toMatchObject({ novos: 1 })
+    expect(t.total('chk')).toBe(100_000)
+    expect(t.rows()).toHaveLength(3)
+  })
+})
+
+describe('linha do dono já gravada como lançamento comum', () => {
+  const description = fromMeiClean[2]
+
+  async function scenario() {
+    const t = setup()
+    await t.manual(description, 50_000, { accountId: 'chk2' })
+    return t
+  }
+
+  it('não é duplicado simples, e forçar não gera gasto mais transferência', async () => {
+    const t = await scenario()
+    for (const dryRun of [true, false]) {
+      const result = (await t.file([fromMeiClean], 'sintetico-mei', { dryRun })) as unknown as Lists
+      expect(result).toMatchObject({
+        novos: 0,
+        jaExistentes: 0,
+        duplicados: [],
+        transferenciasPossiveis: [
+          {
+            gravado: false,
+            motivo: 'a linha já está gravada como lançamento comum',
+            lancamentosExistentes: [{ valor: -500 }],
+          },
+        ],
+        saldoDivergenteDoBanco: 500,
+      })
+      const [{ identificador, oQueFazer }] = result.transferenciasPossiveis as [
+        Lists['transferenciasPossiveis'][number],
+      ]
+      expect(oQueFazer).toContain('converterLancamentoId')
+      expect(
+        await t.file([fromMeiClean], 'sintetico-mei', {
+          dryRun,
+          forcarDuplicados: [identificador],
+          confirmarPossiveisDuplicados: [identificador],
+          contasDasTransferencias: [{ identificador, conta: 'sintetico-conta' }],
+        }),
+      ).toMatchObject({ novos: 0 })
+    }
+    expect(t.rows()).toMatchObject([{ kind: 'EXPENSE' }])
+  })
+
+  it('converte o existente, o reenvio reconhece e o desfazer devolve o gasto', async () => {
+    const t = await scenario()
+    const listed = (await t.preview([fromMeiClean], 'sintetico-mei')) as unknown as Lists
+    const [line] = listed.transferenciasPossiveis
+    const choice = {
+      contasDasTransferencias: [
+        {
+          identificador: line!.identificador,
+          conta: 'sintetico-conta',
+          converterLancamentoId: line!.lancamentosExistentes[0]!.id,
+        },
+      ],
+    }
+    const expected = { novos: 1, transferenciasReconhecidas: [{ para: 'sintetico-conta' }] }
+    expect(await t.preview([fromMeiClean], 'sintetico-mei', choice)).toMatchObject(expected)
+    const done = await t.file([fromMeiClean], 'sintetico-mei', choice)
+    expect(done).toMatchObject(expected)
+    expect(kinds(t)).toEqual(['TRANSFER', 'TRANSFER'])
+    expect([t.total('chk'), t.total('chk2')]).toEqual([50_000, -50_000])
+    expect(await t.file([fromMeiClean], 'sintetico-mei')).toMatchObject({
+      novos: 0,
+      jaExistentes: 1,
+    })
+    await t.undo(done)
+    expect(t.rows()).toMatchObject([{ kind: 'EXPENSE', accountId: 'chk2', amount: -50_000 }])
+  })
+})
+
+describe('sufixo societário depois do nome', () => {
+  it.each(['ME', 'MEI', 'LTDA', 'EIRELI', 'S.A.'])(
+    '"NOME - %s" é outra entidade',
+    async (suffix) => {
+      const t = setup()
+      await t.file(
+        [['02/10/2026', '-500.00', `Pix enviado - ${NAME} - ${suffix}`]],
+        'sintetico-mei',
+      )
+      expect(kinds(t)).toEqual(['EXPENSE'])
+    },
+  )
+
+  it('com o CNPJ cadastrado continua sendo o dono', async () => {
+    const t = setup()
+    const line: Line = ['02/10/2026', '500.00', `Pix recebido - ${NAME} - ME - ${punctuate(CNPJ)}`]
+    expect(await t.file([line])).toMatchObject(reconhecida)
+  })
+})
+
+describe('mais de 100 possíveis duplicados', () => {
+  it('diz o total, pagina e confirma quem não foi listado', async () => {
+    const t = setup()
+    const lines: Line[] = []
+    for (let i = 1; i <= 105; i += 1) {
+      await t.manual(`sintetico gravado ${i}`, 1000 + i)
+      lines.push(['02/10/2026', `-${((1000 + i) / 100).toFixed(2)}`, `sintetico outra ${i}`])
+    }
+    const first = (await t.preview(lines)) as unknown as Lists
+    expect(first).toMatchObject({
+      foraPorPossivelDuplicado: 105,
+      totalPossiveisDuplicados: 105,
+      haMaisPossiveisDuplicados: true,
+    })
+    expect(first.possiveisDuplicados).toHaveLength(100)
+    const rest = (await t.preview(lines, 'sintetico-conta', {
+      offsetPossiveisDuplicados: 100,
+    })) as unknown as Lists
+    expect(rest).toMatchObject({ haMaisPossiveisDuplicados: false })
+    expect(rest.possiveisDuplicados).toHaveLength(5)
+    expect(
+      await t.file(lines, 'sintetico-conta', {
+        confirmarPossiveisDuplicados: [rest.possiveisDuplicados[4]!.identificador],
+      }),
+    ).toMatchObject({ novos: 1 })
+  })
+})
+
+describe('lote interrompido no meio', () => {
+  const later = () => new Date('2027-06-01T00:00:00.000Z')
+
+  it('o par e a conversão ficam no registro, e o desfazer os reverte', async () => {
+    const t = setup()
+    await t.manual('Transferência enviada pelo Pix', 70_000, { accountId: 'chk2' })
+    await t.manual('sintetico compra', 80_000, { accountId: 'card', date: '2026-09-01' })
+    await t.env.svc.listStatements(t.env.ctx, 'card')
+    const before = t.rows().length
+    t.deps.batches.finish = async () => {
+      throw new Error('sintetico queda')
+    }
+    await expect(
+      t.file([
+        ['02/10/2026', '500.00', `Transferência recebida pelo Pix - ${NAME}`],
+        ['02/10/2026', '700.00', 'Transferência recebida pelo Pix'],
+        ['02/10/2026', '-800.00', 'Pagamento de fatura'],
+      ]),
+    ).rejects.toThrow('sintetico queda')
+    const [batch] = [...t.batches.values()]
+    expect(batch!.status).toBe('PENDING')
+    expect(batch!.mergeLog.map((entry) => entry.type).sort()).toEqual([
+      'CARD_PAYMENT_CREATED',
+      'TRANSFER_CONVERTED',
+      'TRANSFER_CREATED',
+      'TRANSFER_CREATED',
+    ])
+
+    const undo = () => t.run('desfazer_importacao', { id: batch!.id, dryRun: false })
+    t.undoDeps.clock = () => t.env.clock()
+    t.undoDeps.history.findBatch = async () => ({
+      id: batch!.id,
+      status: batch!.status,
+      createdAt: t.env.clock(),
+      mergeLog: batch!.mergeLog,
+    })
+    await expect(undo()).rejects.toThrow('em andamento')
+    t.undoDeps.clock = later
+    expect(await undo()).toMatchObject({ situacao: 'UNDONE', quantidadeMantida: 0 })
+    expect(t.rows()).toHaveLength(before)
+    expect(t.rows().filter((txn) => txn.kind === 'TRANSFER')).toEqual([])
+  })
+
+  it('o reenvio fecha o lote sem perder o registro', async () => {
+    const t = setup()
+    const finish = t.deps.batches.finish
+    t.deps.batches.finish = async () => {
+      throw new Error('sintetico queda')
+    }
+    await expect(t.file([fromMeiClean], 'sintetico-mei')).rejects.toThrow()
+    t.deps.batches.finish = finish
+    expect(await t.file([fromMeiClean], 'sintetico-mei')).toMatchObject({
+      novos: 0,
+      aviso: expect.stringContaining('interrompida'),
+    })
+    const [batch] = [...t.batches.values()]
+    expect(batch).toMatchObject({ status: 'PROCESSED' })
+    expect(batch!.mergeLog).toHaveLength(2)
+  })
+})
+
+describe('descrições das tools de importação', () => {
+  it.each(['importar_arquivo', 'importar_lancamentos'])('%s cabe em 1.200', (name) => {
+    const { description } = findTool(name, { writeEnabled: true })!
+    expect(description.length).toBeLessThanOrEqual(1200)
+    for (const word of [
+      'forcarDuplicados',
+      'confirmarPossiveisDuplicados',
+      'contasDasTransferencias',
+      'permitirPeriodoConferido',
+    ]) {
+      expect(description).toContain(word)
+    }
+  })
+})
+
+describe('pagamento existente absorve uma linha só', () => {
+  it('entre importações: o carimbo impede a segunda absorção certa', async () => {
+    const t = setup()
+    await t.manual('sintetico compra', 80_000, { accountId: 'card', date: '2026-09-01' })
+    const [statement] = await t.env.svc.listStatements(t.env.ctx, 'card')
+    await t.env.svc.payStatement(t.env.ctx, {
+      statementId: statement!.id,
+      sourceAccountId: 'chk',
+      amount: 30_000,
+      date: day('2026-10-02'),
+    })
+    expect(await t.file([['02/10/2026', '-300.00', 'Pagamento de fatura']])).toMatchObject({
+      jaExistentes: 1,
+    })
+    expect(await t.file([['02/10/2026', '-300.00', 'Pagamento de fatura cartao']])).toMatchObject({
+      novos: 0,
+      jaExistentes: 0,
+      foraPorPossivelDuplicado: 1,
+      saldoDivergenteDoBanco: 300,
+    })
+  })
+})
+
+describe('pagamento em data vizinha confirmado segue o fluxo normal', () => {
+  it('fica de fora com o saldo avisado e, confirmado, paga a fatura', async () => {
+    const t = setup()
+    await t.manual('sintetico compra', 80_000, { accountId: 'card', date: '2026-09-01' })
+    const [statement] = await t.env.svc.listStatements(t.env.ctx, 'card')
+    await t.env.svc.payStatement(t.env.ctx, {
+      statementId: statement!.id,
+      sourceAccountId: 'chk',
+      amount: 30_000,
+      date: day('2026-10-01'),
+    })
+    const line: Line[] = [['02/10/2026', '-300.00', 'Pagamento de fatura']]
+    const held = (await t.file(line)) as unknown as Lists
+    expect(held).toMatchObject({
+      novos: 0,
+      possiveisDuplicados: [{ motivo: 'pagamento de fatura já registrado em data próxima' }],
+      saldoDivergenteDoBanco: 300,
+    })
+    expect(
+      await t.file(line, 'sintetico-conta', {
+        confirmarPossiveisDuplicados: [held.possiveisDuplicados[0]!.identificador],
+      }),
+    ).toMatchObject({
+      novos: 1,
+      pagamentosDeFaturaReconhecidos: [{ valor: -300 }],
+      saldoDivergenteDoBanco: 0,
+    })
+    expect(t.total('chk')).toBe(-60_000)
+  })
+})
+
+describe('linha já gravada, pelo lote', () => {
+  it('importar_lancamentos também lista como transferência possível, mesmo forçando', async () => {
+    const t = setup()
+    await t.manual(`Pix enviado - ${NAME}`, 50_000, { accountId: 'chk2' })
+    const args = {
+      source: 'sintetico-lote-gravado',
+      entries: [
+        {
+          externalId: 'sintetico-a',
+          date: '2026-10-02',
+          amountCents: 50_000,
+          kind: 'expense',
+          account: 'sintetico-mei',
+          description: `Pix enviado - ${NAME}`,
+        },
+      ],
+    }
+    for (const dryRun of [true, false]) {
+      expect(await t.lot({ ...args, dryRun, forcarDuplicados: ['sintetico-a'] })).toMatchObject({
+        imported: 0,
+        transferenciasPossiveis: [{ gravado: false }],
+        saldoDivergenteDoBanco: 500,
+      })
+    }
+    expect(kinds(t)).toEqual(['EXPENSE'])
   })
 })

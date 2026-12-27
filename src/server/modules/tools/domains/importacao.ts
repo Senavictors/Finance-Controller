@@ -20,10 +20,15 @@ import type { UndoImportResult, UndoItem } from '@/server/modules/imports/applic
 
 import {
   CONFIRM_DUPLICATES_HELP,
+  MAX_CONFIRMED,
+  OFFSET_HELP,
   TRANSFER_ACCOUNTS_HELP,
   duplicateReason,
   possibleDuplicate,
+  possibleDuplicatesPage,
   settlementReport,
+  toTransferChoices,
+  transferChoicesSchema,
 } from '../import-report'
 import { ToolError, defineTool, norm, reais } from '../kit'
 import type { DomainTool } from '../kit'
@@ -114,19 +119,11 @@ const importFileSchema = z.object({
     ),
   confirmarPossiveisDuplicados: z
     .array(z.string().min(1).max(300))
-    .max(100)
+    .max(MAX_CONFIRMED)
     .optional()
     .describe(CONFIRM_DUPLICATES_HELP),
-  contasDasTransferencias: z
-    .array(
-      z.object({
-        identificador: z.string().min(1).max(300),
-        conta: z.string().min(1).max(60),
-      }),
-    )
-    .max(100)
-    .optional()
-    .describe(TRANSFER_ACCOUNTS_HELP),
+  offsetPossiveisDuplicados: z.number().int().min(0).optional().describe(OFFSET_HELP),
+  contasDasTransferencias: transferChoicesSchema.optional().describe(TRANSFER_ACCOUNTS_HELP),
   dryRun: z.boolean().default(true).describe('true: só a prévia, nada é gravado.'),
 })
 
@@ -134,15 +131,18 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
   name: 'importar_arquivo',
   title: 'Importar extrato ou fatura por arquivo',
   description: [
-    'Importa um arquivo OFX, CSV ou PDF sem senha para uma conta, igual à tela Importar. Comece com dryRun=true (padrão), mostre a prévia ao dono e só então chame com dryRun=false.',
-    'Reenviar o mesmo arquivo não duplica. Também é reconhecido o que já entrou por importar_lancamentos, pela tela ou por tool com a mesma conta, data, valor e descrição: aparece em duplicados e não é gravado.',
-    'possiveisDuplicados (outra descrição, ou a soma de lançamentos do dia) NÃO é gravado: mostre ao dono e reenvie com confirmarPossiveisDuplicados só o que for outro lançamento.',
-    'Na prévia, as listas abaixo dizem o que SERÁ feito. transferenciasReconhecidas: par sem ambiguidade com outra conta, vira transferência (converte o lado existente). transferenciasPossiveis: confirme com o dono e use aplicar_sugestao_de_transferencia. transferenciasSemPar: falta importar o outro lado. pagamentosDeFaturaReconhecidos: saída na conta e crédito no cartão. pagamentosDeFaturaPendentes: não gravado, use pagar_fatura. estornosVinculados: estorno ligado à compra, sai da categoria dela.',
-    'Contraparte que é o próprio dono (situacao_dos_identificadores_do_dono) nunca vira gasto nem renda: vira transferência ou fica em transferenciasSemPar (gravado=false); resolva com contasDasTransferencias.',
-    'Diga ao dono o saldoDivergenteDoBanco e siga o oQueFazer de cada item.',
-    'A simulação lista os duplicados: se algum for compra legítima repetida (confirme com o dono), reenvie o mesmo arquivo com forcarDuplicados contendo o identificador dele. Reenvio do mesmo item nunca é forçado (podeForcar false), e repetir a chamada não grava de novo.',
-    'A resposta da gravação traz loteId; desfazer_importacao desfaz o lote. Se nada novo foi gravado, loteId vem null, aviso explica e loteAnteriorId aponta a importação original: não a desfaça por causa disso.',
-    'CSV com colunas não reconhecidas devolve precisaDeMapeamento com os cabeçalhos: repita com mapping. PDF protegido por senha só pela tela: não peça a senha.',
+    'Importa um arquivo OFX, CSV ou PDF sem senha para uma conta, igual à tela Importar.',
+    'Simule primeiro (dryRun=true, padrão), mostre ao dono e só então grave com dryRun=false.',
+    'Ficam de fora por padrão, cada um com o parâmetro que libera:',
+    'duplicados com podeForcar true (mesma linha por outro caminho): forcarDuplicados;',
+    'possiveisDuplicados (parecidos, soma do dia, pagamento ou transferência em data próxima): confirmarPossiveisDuplicados;',
+    'transferenciasSemPar e transferenciasPossiveis com gravado=false: contasDasTransferencias;',
+    'noPeriodoConferido: permitirPeriodoConferido.',
+    'Libere só o que o dono confirmar. pagamentosDeFaturaPendentes: use pagar_fatura.',
+    'Diga o saldoDivergenteDoBanco e siga o oQueFazer e a instrucao de cada item.',
+    'Contraparte que é o próprio dono nunca vira gasto nem renda.',
+    'Reenviar não duplica. A gravação traz loteId para desfazer_importacao; se nada novo entrou, vem null e não desfaça a importação original.',
+    'precisaDeMapeamento: repita com mapping. PDF com senha só pela tela: não peça a senha.',
   ].join(' '),
   write: true,
   schema: importFileSchema,
@@ -160,10 +160,8 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
         saveMapping: args.saveMapping,
         forceDuplicates: args.forcarDuplicados,
         confirmPossibleDuplicates: args.confirmarPossiveisDuplicados,
-        transferAccounts: args.contasDasTransferencias?.map((choice) => ({
-          externalId: choice.identificador,
-          account: choice.conta,
-        })),
+        possibleDuplicatesOffset: args.offsetPossiveisDuplicados,
+        transferAccounts: toTransferChoices(args.contasDasTransferencias),
         dryRun: args.dryRun,
       })
       return {
@@ -178,6 +176,11 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
         jaExistentes: result.counts.duplicate,
         duplicados: result.duplicateEntries.map(discarded),
         possiveisDuplicados: result.possibleDuplicates.map(possibleDuplicate),
+        ...possibleDuplicatesPage(
+          result.possibleDuplicatesTotal,
+          result.possibleDuplicatesHasMore,
+          args.offsetPossiveisDuplicados,
+        ),
         ...settlementReport(result),
         linhasDeixadasDeFora: result.ignoredLines.map((line) => ({
           data: line.date,
@@ -203,6 +206,14 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
         foraPorPeriodoConferido: result.skippedByReconciledPeriod,
         ignorados: result.counts.ignored,
         comErro: result.counts.error,
+        linhasComErro: result.failedEntries.map((entry) => ({
+          identificador: entry.externalId,
+          data: entry.date,
+          valor: reais(entry.amountCents),
+          descricao: entry.description,
+          conta: entry.account,
+          mensagem: entry.message,
+        })),
         semCategoria: result.counts.uncategorized,
         periodo: result.period,
         avisos: result.warnings.map((warning) => warning.message),
@@ -296,7 +307,7 @@ export const IMPORTACAO_TOOLS: DomainTool<ImportacaoDeps>[] = [
     name: 'desfazer_importacao',
     title: 'Desfazer importação',
     description:
-      'Apaga os lançamentos de um lote que não foram alterados à mão, conciliados, convertidos em transferência depois ou usados para confirmar um previsto; os mantidos vêm com o motivo. Também desfaz as transferências e pagamentos de fatura que a própria importação fez (voltaramAoQueEram, com id novo). Comece com dryRun=true (padrão), mostre a prévia ao dono e só depois chame com dryRun=false. Contas e categorias criadas pelo lote permanecem.',
+      'Apaga os lançamentos de um lote que não foram alterados à mão, conciliados, convertidos em transferência depois ou usados para confirmar um previsto; os mantidos vêm com o motivo. Serve também para lote interrompido (situação PENDING parada há 15 minutos). Também desfaz as transferências e pagamentos de fatura que a própria importação fez (voltaramAoQueEram, com id novo). Comece com dryRun=true (padrão), mostre a prévia ao dono e só depois chame com dryRun=false. Contas e categorias criadas pelo lote permanecem.',
     write: true,
     destructive: true,
     schema: z.object({

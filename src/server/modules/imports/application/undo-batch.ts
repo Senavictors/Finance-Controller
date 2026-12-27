@@ -20,6 +20,9 @@ import type {
   UndoableBatch,
 } from './ports'
 
+/** Lote `PENDING` sem gravação há este tempo não está mais em andamento. */
+export const STALE_PENDING_MS = 15 * 60_000
+
 export interface UndoItem {
   transactionId: string
   date: string
@@ -147,7 +150,7 @@ async function undoBatch(
 ): Promise<UndoImportResult> {
   const batch: UndoableBatch | null = await deps.history.findBatch(userId, input.batchId)
   if (!batch) throw new ImportError('IMPORT_BATCH_NOT_FOUND', 'Importação não encontrada.')
-  if (batch.status !== 'PROCESSED' && batch.status !== 'UNDONE') {
+  if (batch.status === 'FAILED') {
     throw new ImportError('IMPORT_NOT_UNDOABLE', 'Só dá para desfazer uma importação concluída.')
   }
 
@@ -172,6 +175,20 @@ async function undoBatch(
 
   // Estorno antes da compra: apagado, deixa de segurar o original.
   const listed: BatchTransaction[] = await deps.history.listTransactions(userId, batch.id)
+  // `PENDING` parado é lote interrompido no meio: desfaz o que consta nele.
+  if (batch.status === 'PENDING') {
+    const now = (deps.clock?.() ?? new Date()).getTime()
+    const last = Math.max(
+      (batch.updatedAt ?? batch.createdAt).getTime(),
+      ...listed.map((txn) => txn.createdAt.getTime()),
+    )
+    if (now - last < STALE_PENDING_MS) {
+      throw new ImportError(
+        'IMPORT_NOT_UNDOABLE',
+        'Esta importação ainda pode estar em andamento. Tente de novo em 15 minutos.',
+      )
+    }
+  }
   const ids = new Set(listed.map((txn) => txn.id))
   const refunds = new Set(
     listed.flatMap((txn) => (txn.refundIds ?? []).filter((id) => ids.has(id))),

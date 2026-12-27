@@ -49,6 +49,8 @@ export interface FlowState {
   forced: string[]
   /** Conta escolhida (id) para cada linha de transferência que ficou de fora. */
   transferAccounts: Record<string, string>
+  /** Com o que já existe: id do lançamento a converter, ou `SEPARATE`. */
+  transferActions: Record<string, string>
   /** O dono mandou gravar também o que cai em período conferido. */
   allowReconciled: boolean
   result: ImportResult | null
@@ -72,6 +74,7 @@ export type FlowAction =
   | { type: 'TOGGLE_FORCED'; externalId: string }
   | { type: 'TOGGLE_RECONCILED' }
   | { type: 'SET_TRANSFER_ACCOUNT'; externalId: string; accountId: string }
+  | { type: 'SET_TRANSFER_ACTION'; externalId: string; action: string }
   | { type: 'RESET' }
 
 export const initialFlowState: FlowState = {
@@ -87,11 +90,15 @@ export const initialFlowState: FlowState = {
   preview: null,
   forced: [],
   transferAccounts: {},
+  transferActions: {},
   allowReconciled: false,
   result: null,
   error: null,
   requestId: 0,
 }
+
+/** Escolha "o que já existe é outro movimento". */
+export const SEPARATE = 'separate'
 
 /** Volta ao começo mantendo a conta (e o contador de pedidos, para ignorar respostas antigas). */
 function blank(state: FlowState): FlowState {
@@ -231,6 +238,7 @@ export function importFlowReducer(state: FlowState, action: FlowAction): FlowSta
         preview: null,
         forced: [],
         transferAccounts: {},
+        transferActions: {},
         allowReconciled: false,
         error: null,
         passwordError: null,
@@ -249,8 +257,17 @@ export function importFlowReducer(state: FlowState, action: FlowAction): FlowSta
       const transferAccounts = { ...state.transferAccounts }
       if (action.accountId) transferAccounts[action.externalId] = action.accountId
       else delete transferAccounts[action.externalId]
-      return { ...state, transferAccounts }
+      // Outra conta: o que foi decidido sobre o existente deixa de valer.
+      const transferActions = { ...state.transferActions }
+      delete transferActions[action.externalId]
+      return { ...state, transferAccounts, transferActions }
     }
+    case 'SET_TRANSFER_ACTION':
+      if (committing || !state.preview) return state
+      return {
+        ...state,
+        transferActions: { ...state.transferActions, [action.externalId]: action.action },
+      }
     case 'TOGGLE_RECONCILED':
       if (committing || !state.preview) return state
       return { ...state, allowReconciled: !state.allowReconciled }
@@ -282,10 +299,18 @@ function requestFrom(state: FlowState, dryRun: boolean): ImportRequest | null {
     forceDuplicates: dryRun ? [] : state.forced,
     ...(!dryRun && Object.keys(state.transferAccounts).length > 0
       ? {
-          transferAccounts: Object.entries(state.transferAccounts).map(([externalId, account]) => ({
-            externalId,
-            account,
-          })),
+          transferAccounts: Object.entries(state.transferAccounts).map(([externalId, account]) => {
+            const action = state.transferActions[externalId]
+            return {
+              externalId,
+              account,
+              ...(action === SEPARATE
+                ? { separate: true }
+                : action
+                  ? { convertTransactionId: action }
+                  : {}),
+            }
+          }),
         }
       : {}),
     ...(!dryRun && state.allowReconciled ? { allowReconciledPeriod: true } : {}),
@@ -353,6 +378,8 @@ export function useImportFlow({ onImported }: { onImported: () => void }) {
     toggleReconciled: () => dispatch({ type: 'TOGGLE_RECONCILED' }),
     setTransferAccount: (externalId: string, accountId: string) =>
       dispatch({ type: 'SET_TRANSFER_ACCOUNT', externalId, accountId }),
+    setTransferAction: (externalId: string, action: string) =>
+      dispatch({ type: 'SET_TRANSFER_ACTION', externalId, action }),
     editMapping: () => dispatch({ type: 'EDIT_MAPPING' }),
     commit: () => void send(state, 'commit'),
     retry: () => void send(state, state.error?.stage ?? 'preview'),

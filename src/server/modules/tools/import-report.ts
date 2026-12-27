@@ -2,11 +2,14 @@
  * O que a importação reconheceu ou deixou de fora (FC2-EX-20), nos nomes do conector. Mesmo
  * formato em `importar_arquivo` e `importar_lancamentos`. Só traduz.
  */
+import { z } from 'zod'
+
 import type { ImportSettlements } from '@/server/modules/imports/application/import-file'
 import type {
   ImportedLine,
   ImportedTransfer,
   PossibleDuplicate,
+  TransferChoice,
 } from '@/server/modules/imports/application/import-entries'
 
 import { reais } from './kit'
@@ -23,7 +26,57 @@ const line = (entry: ImportedLine) => ({
 })
 
 export const TRANSFER_ACCOUNTS_HELP =
-  'Para linhas de transferenciasSemPar ou transferenciasPossiveis com gravado=false: identificador da linha e nome da outra conta do dono (nunca cartão). Pergunte a conta ao dono.'
+  'Outra conta das linhas com gravado=false (nunca cartão). Pergunte ao dono. Siga o oQueFazer quando houver lancamentosExistentes.'
+
+/** Teto de identificadores confirmados por chamada: o tamanho máximo do lote. */
+export const MAX_CONFIRMED = 2000
+
+export const transferChoicesSchema = z
+  .array(
+    z.object({
+      identificador: z.string().min(1).max(300),
+      conta: z.string().min(1).max(60),
+      converterLancamentoId: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe('Lançamento existente que vira uma das pontas.'),
+      doisMovimentos: z
+        .boolean()
+        .optional()
+        .describe('true: o existente é outro movimento; cria a transferência.'),
+    }),
+  )
+  .max(100)
+
+export const toTransferChoices = (
+  choices: z.infer<typeof transferChoicesSchema> | undefined,
+): TransferChoice[] | undefined =>
+  choices?.map((choice) => ({
+    externalId: choice.identificador,
+    account: choice.conta,
+    convertTransactionId: choice.converterLancamentoId,
+    separate: choice.doisMovimentos,
+  }))
+
+export const OFFSET_HELP =
+  'Pula itens de possiveisDuplicados (vêm 100 por vez; use se haMaisPossiveisDuplicados).'
+
+/** Total e continuação da lista de possíveis duplicados. */
+export const possibleDuplicatesPage = (
+  total: number,
+  hasMore: boolean,
+  offset: number | undefined,
+) => ({
+  totalPossiveisDuplicados: total,
+  haMaisPossiveisDuplicados: hasMore,
+  ...(hasMore
+    ? {
+        instrucaoPossiveisDuplicados: `Há mais: simule de novo com offsetPossiveisDuplicados=${(offset ?? 0) + 100}, ou importe um período menor.`,
+      }
+    : {}),
+})
 
 const DUPLICATE_REASON = {
   TRANSFER_LEG: 'perna de transferência já registrada',
@@ -33,6 +86,12 @@ const DUPLICATE_REASON = {
 /** `motivo` de um item que já existe por outro caminho. */
 export const duplicateReason = (reason: keyof typeof DUPLICATE_REASON | undefined) =>
   reason ? { motivo: DUPLICATE_REASON[reason] } : {}
+
+const POSSIBLE_REASON = {
+  SAME_AMOUNT: 'mesmo valor no dia',
+  CARD_PAYMENT_NEAR_DATE: 'pagamento de fatura já registrado em data próxima',
+  TRANSFER_LEG_NEAR_DATE: 'perna de transferência já registrada em data próxima',
+} as const
 
 export const possibleDuplicate = (entry: PossibleDuplicate) => ({
   identificador: entry.externalId,
@@ -44,7 +103,7 @@ export const possibleDuplicate = (entry: PossibleDuplicate) => ({
   motivo:
     entry.reason === 'DAY_SUM'
       ? `soma de ${entry.existing.length} lançamentos do dia`
-      : 'mesmo valor no dia',
+      : POSSIBLE_REASON[entry.reason],
   lancamentosExistentes: entry.existing.map((item) => ({
     id: item.transactionId,
     data: item.date,
@@ -56,8 +115,8 @@ export const possibleDuplicate = (entry: PossibleDuplicate) => ({
 
 const transfer = (pair: ImportedTransfer) => ({
   identificador: pair.externalId,
-  de: pair.from.accountName,
-  para: pair.to.accountName,
+  de: pair.from.accountName || null,
+  para: pair.to.accountName || null,
   valor: reais(pair.amountCents),
   dataSaida: pair.from.date,
   dataEntrada: pair.to.date,
@@ -71,12 +130,37 @@ const transfer = (pair: ImportedTransfer) => ({
 const REGISTER_HINT =
   'Se a contraparte for o próprio dono, peça para ele preencher Mais → Meus identificadores no app.'
 
+type Existing = NonNullable<ImportSettlements['unpairedTransfers'][number]['existing']>
+
+const existingSides = (sides: Existing | undefined) =>
+  sides && sides.length > 0
+    ? {
+        lancamentosExistentes: sides.map((side) => ({
+          id: side.transactionId,
+          conta: side.account,
+          data: side.date,
+          valor: reais(side.amountCents),
+          descricao: side.description,
+          conferido: side.reconciled,
+        })),
+      }
+    : {}
+
+const CONVERT_OR_SEPARATE =
+  'Pergunte ao dono. Se o lançamento existente for a outra ponta: contasDasTransferencias=[{identificador, conta, converterLancamentoId: id dele}]. Se forem dois movimentos: {identificador, conta, doisMovimentos: true}.'
+
 /** O passo exato para cada par que a importação não juntou sozinha. */
 function whatToDo(pair: ImportSettlements['possibleTransfers'][number]): string {
   const other = pair.outgoing ? pair.to.accountName : pair.from.accountName
   const resend = `reenvie com contasDasTransferencias=[{identificador, conta: "${other}"}]`
   const manual = pair.written ? 'aplicar_sugestao_de_transferencia com idSaida e idEntrada' : resend
   switch (pair.reason) {
+    case 'ALREADY_RECORDED': {
+      const reopen = pair.existing?.some((side) => side.reconciled)
+        ? 'O existente está conferido: antes, desfazer_conferencia dessa conta (com o ok do dono). '
+        : ''
+      return `Esta linha já está gravada como lançamento comum. ${reopen}Pergunte a outra conta ao dono e reenvie com contasDasTransferencias=[{identificador, conta, converterLancamentoId: id do existente}], que o converte em transferência. Forçar não vale aqui.`
+    }
     case 'OTHER_RECONCILED':
     case 'RECONCILED_PERIOD':
       return `O saldo de "${other}" já foi conferido e não é alterado sozinho. Com o ok do dono: desfazer_conferencia dessa conta, depois ${manual}, depois conferir_saldo.`
@@ -114,10 +198,12 @@ function unpairedEntry(
   return {
     ...base,
     motivo: UNPAIRED_TEXT[entry.reason!],
+    ...existingSides(entry.existing),
     aviso:
       'Não foi gravado: o saldo da conta ficará diferente do banco nesse valor até a outra conta ser definida.',
-    oQueFazer:
-      entry.reason === 'NOT_ELIGIBLE'
+    oQueFazer: entry.existing?.length
+      ? CONVERT_OR_SEPARATE
+      : entry.reason === 'NOT_ELIGIBLE'
         ? 'Crie a conta com criar_conta, se faltar, e reenvie; ou registre com criar_transferencia.'
         : 'Pergunte a outra conta ao dono e reenvie com contasDasTransferencias=[{identificador, conta}].',
   }
@@ -125,19 +211,6 @@ function unpairedEntry(
 
 const NOT_WRITTEN_PAYMENT =
   'O saldo da conta ficará diferente do banco nesse valor até usar pagar_fatura.'
-
-/** Quanto, somado em módulo, ficou sem gravar por pagamento pendente ou transferência sem par. */
-function divergence(result: ImportSettlements): number {
-  const lines = new Map<string, number>()
-  for (const entry of result.pendingCardPayments) lines.set(entry.externalId, entry.amountCents)
-  for (const entry of result.unpairedTransfers) {
-    if (!entry.written) lines.set(entry.externalId, entry.amountCents)
-  }
-  for (const pair of result.possibleTransfers) {
-    if (!pair.written) lines.set(pair.externalId, pair.amountSigned)
-  }
-  return [...lines.values()].reduce((sum, cents) => sum + Math.abs(cents), 0)
-}
 
 const refundLine = (entry: ImportSettlements['linkedRefunds'][number]) => ({
   ...line(entry),
@@ -153,6 +226,7 @@ const TRANSFER_REASON = {
   OTHER_RECONCILED: 'o outro lado está conciliado',
   WEAK: 'só um dos lados fala em transferência',
   RECONCILED_PERIOD: 'converter mudaria um saldo já conferido',
+  ALREADY_RECORDED: 'a linha já está gravada como lançamento comum',
   REFUSED: 'a conversão automática não foi feita',
 } as const
 
@@ -171,6 +245,7 @@ export function settlementReport(result: ImportSettlements) {
       ...transfer(pair),
       motivo: TRANSFER_REASON[pair.reason],
       gravado: pair.written,
+      ...existingSides(pair.existing),
       oQueFazer: whatToDo(pair),
     })),
     transferenciasSemPar: result.unpairedTransfers.map((entry) =>
@@ -203,7 +278,7 @@ export function settlementReport(result: ImportSettlements) {
           ? 'O cartão já foi conferido. Com o ok do dono: desfazer_conferencia do cartão, depois pagar_fatura com esta conta, data e valor, depois conferir_saldo.'
           : 'Chame pagar_fatura com o cartão que o dono indicar, esta conta, data e valor.',
     })),
-    saldoDivergenteDoBanco: reais(divergence(result)),
+    saldoDivergenteDoBanco: reais(result.leftOutCents),
     estornosVinculados: result.linkedRefunds.map(refundLine),
     estornosPossiveis: result.possibleRefunds.map((entry) => ({
       ...refundLine(entry),

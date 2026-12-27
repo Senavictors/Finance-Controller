@@ -130,6 +130,8 @@ export function ImportWizard({ accounts }: { accounts: ImportAccountOption[] }) 
           )}
           transferAccounts={state.transferAccounts}
           onChooseTransferAccount={flow.setTransferAccount}
+          transferActions={state.transferActions}
+          onChooseTransferAction={flow.setTransferAction}
           allowReconciled={state.allowReconciled}
           onToggleReconciled={flow.toggleReconciled}
           committing={state.status === 'committing'}

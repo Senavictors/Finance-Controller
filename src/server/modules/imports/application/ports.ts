@@ -2,6 +2,7 @@ import type {
   CategorySource,
   LedgerService,
   ReviewState,
+  TransactionHandle,
   TxnKind,
   TxnSource,
 } from '@/server/modules/ledger'
@@ -213,6 +214,18 @@ export interface ImportBatchRepository {
     status: 'PROCESSED' | 'FAILED',
     counts: ImportBatchCounts,
   ): Promise<void>
+  /**
+   * Acrescenta ao `merge_log` na transação do item (`tx`): se o processo cair no meio do lote,
+   * o que já foi convertido continua desfazível.
+   */
+  appendMergeLog?(
+    userId: string,
+    id: string,
+    entries: readonly MergeLogEntry[],
+    tx?: TransactionHandle,
+  ): Promise<void>
+  /** Lote desfeito que vai receber lançamentos de novo: volta a `PENDING`, com o log vazio. */
+  reopen?(userId: string, id: string): Promise<void>
   /** Hashes já presentes no ledger do usuário (leitura). */
   existingHashes(userId: string, hashes: readonly string[]): Promise<Set<string>>
   /** Lançamentos das contas no período, para reconhecer o que entrou por outro caminho. */
@@ -276,6 +289,8 @@ export interface UndoableBatch {
   id: string
   status: ImportBatchRecord['status']
   createdAt: Date
+  /** Última gravação no lote; diz se um lote `PENDING` ainda está em andamento. */
+  updatedAt?: Date
   mergeLog: MergeLogEntry[]
 }
 
@@ -312,6 +327,7 @@ export interface UndoImportDeps {
   history: ImportHistoryRepository
   /** Recalcula as faturas do cartão depois de apagar um pagamento. */
   refreshCard?: (userId: string, cardAccountId: string) => Promise<void>
+  clock?: () => Date
 }
 
 export interface SavedCsvMapping {

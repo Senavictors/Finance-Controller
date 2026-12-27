@@ -27,7 +27,7 @@ import {
 
 import { cardBrandOf, counterpartyBrand } from '../domain/card-payment'
 import type { PlannedEntry } from '../domain/entries'
-import type { ConvertedOriginal, ImportAccountRef } from './ports'
+import type { ConvertedOriginal, ImportAccountRef, MergeLogEntry } from './ports'
 
 const DAY_MS = 86_400_000
 const isoDay = (date: Date) => date.toISOString().slice(0, 10)
@@ -205,6 +205,8 @@ export type PossibleTransferReason =
   | 'WEAK'
   /** Converter mudaria saldo já conferido. */
   | 'RECONCILED_PERIOD'
+  /** A linha do dono já está gravada como lançamento comum. */
+  | 'ALREADY_RECORDED'
   /** A conversão foi recusada. */
   | 'REFUSED'
 
@@ -440,12 +442,30 @@ function originalOf(txn: LedgerTxn): ConvertedOriginal {
   }
 }
 
+/** Grava o registro do desfazer na mesma transação do item. */
+export type RecordMerge = (
+  entries: readonly MergeLogEntry[],
+  tx?: LedgerUnitOfWork['tx'],
+) => Promise<void>
+
+/** O histórico do lote não guarda o nome nem o CNPJ do dono. */
+function cleanOriginal(conc: MatchingDeps, original: ConvertedOriginal): ConvertedOriginal {
+  const clean = conc.scrub ?? ((text: string) => text)
+  return {
+    ...original,
+    description: clean(original.description),
+    rawDescription: original.rawDescription === null ? null : clean(original.rawDescription),
+    notes: original.notes === null ? null : clean(original.notes),
+  }
+}
+
 /** Cria o lançamento e o converte com o outro lado numa transação só. */
 export function createAsTransfer(
   conc: MatchingDeps,
   userId: string,
   pair: TransferPair,
   data: CreateTransactionInput,
+  record: RecordMerge,
 ) {
   const otherId = pair.otherId!
   return conc.ledger.runInTransaction({ userId }, async (uow) => {
@@ -456,12 +476,79 @@ export function createAsTransfer(
       outgoingId: pair.outgoing ? transaction.id : otherId,
       incomingId: pair.outgoing ? otherId : transaction.id,
     })
-    return {
-      outgoingId: legs.outgoingId,
-      incomingId: legs.incomingId,
-      createdId: pair.outgoing ? legs.outgoingId : legs.incomingId,
-      original: originalOf(other!),
+    const log: MergeLogEntry = {
+      type: 'TRANSFER_CONVERTED',
+      transactionId: pair.outgoing ? legs.outgoingId : legs.incomingId,
+      original: cleanOriginal(conc, originalOf(other!)),
     }
+    await record([log], uow.tx)
+    return { outgoingId: legs.outgoingId, incomingId: legs.incomingId, log }
+  })
+}
+
+/**
+ * A linha já está gravada como lançamento comum: cria só a outra perna e converte as duas. A
+ * perna que já existia recebe a chave da linha, para o reenvio não duplicar.
+ */
+export function adoptAsTransfer(
+  conc: MatchingDeps,
+  userId: string,
+  existingId: string,
+  other: { accountId: string; importBatchId: string },
+  lineHash: string,
+  record: RecordMerge,
+) {
+  return conc.ledger.runInTransaction({ userId }, async (uow) => {
+    await uow.lockOccurrenceKeys([`match:${existingId}`])
+    const existing = (await uow.findTransaction(existingId))!
+    const outgoing = existing.amount < 0
+    const { transaction } = await uow.createTransaction({
+      accountId: other.accountId,
+      kind: outgoing ? 'INCOME' : 'EXPENSE',
+      amount: Math.abs(existing.amount),
+      date: existing.date,
+      description: conc.scrub?.(existing.description) ?? existing.description,
+      status: existing.status === 'PENDING' ? 'PENDING' : 'CLEARED',
+      source: 'IMPORT',
+      review: 'REVIEWED',
+      importBatchId: other.importBatchId,
+    })
+    const legs = await applyTransferSuggestion(within(conc, uow), userId, {
+      outgoingId: outgoing ? existing.id : transaction.id,
+      incomingId: outgoing ? transaction.id : existing.id,
+    })
+    if (!existing.importHash) {
+      await uow.setTransactionLinks(
+        outgoing ? legs.outgoingId : legs.incomingId,
+        { importHash: lineHash },
+        { actor: 'SYSTEM' },
+      )
+    }
+    const log: MergeLogEntry = {
+      type: 'TRANSFER_CONVERTED',
+      transactionId: outgoing ? legs.incomingId : legs.outgoingId,
+      original: cleanOriginal(conc, originalOf(existing)),
+    }
+    await record([log], uow.tx)
+    return { outgoingId: legs.outgoingId, incomingId: legs.incomingId, log }
+  })
+}
+
+/** Cria a transferência com o dono (as duas pernas) e o registro dela. */
+export function createOwnTransfer(
+  conc: MatchingDeps,
+  userId: string,
+  input: Parameters<LedgerUnitOfWork['createTransfer']>[0],
+  record: RecordMerge,
+) {
+  return conc.ledger.runInTransaction({ userId }, async (uow) => {
+    const pair = await uow.createTransfer(input)
+    const log: MergeLogEntry[] = [pair.outgoing.id, pair.incoming.id].map((transactionId) => ({
+      type: 'TRANSFER_CREATED',
+      transactionId,
+    }))
+    await record(log, uow.tx)
+    return { outgoingId: pair.outgoing.id, incomingId: pair.incoming.id, log }
   })
 }
 
@@ -471,6 +558,8 @@ export function createAsCardPayment(
   userId: string,
   statementId: string,
   data: CreateTransactionInput,
+  cardAccountId: string,
+  record: RecordMerge,
 ) {
   return conc.ledger.runInTransaction({ userId }, async (uow) => {
     // Ordem de locks do pagamento: fatura antes das linhas do ledger.
@@ -480,6 +569,12 @@ export function createAsCardPayment(
       transactionId: transaction.id,
       statementId,
     })
-    return { transactionId: paid.sourceTransactionId }
+    const log: MergeLogEntry = {
+      type: 'CARD_PAYMENT_CREATED',
+      transactionId: paid.sourceTransactionId,
+      cardAccountId,
+    }
+    await record([log], uow.tx)
+    return { transactionId: paid.sourceTransactionId, log }
   })
 }

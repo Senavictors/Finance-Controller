@@ -594,13 +594,18 @@ describe('caso 4: pagamento de fatura', () => {
       amount: 80_000,
       date: day('2026-10-01'),
     })
-    for (const line of [bill, bankPix]) {
-      expect(await t.file([line])).toMatchObject({
-        novos: 0,
-        jaExistentes: 1,
-        pagamentosDeFaturaPendentes: [],
-      })
-    }
+    expect(await t.file([bill])).toMatchObject({
+      novos: 0,
+      jaExistentes: 1,
+      pagamentosDeFaturaPendentes: [],
+    })
+    // O pagamento já foi consumido pela primeira linha: a outra não é certeza.
+    expect(await t.file([bankPix])).toMatchObject({
+      novos: 0,
+      jaExistentes: 0,
+      foraPorPossivelDuplicado: 1,
+      pagamentosDeFaturaPendentes: [],
+    })
     expect(t.of('chk')).toHaveLength(1)
   })
 })

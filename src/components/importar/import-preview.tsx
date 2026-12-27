@@ -32,6 +32,8 @@ export function ImportPreview({
   transferOptions = [],
   transferAccounts = {},
   onChooseTransferAccount,
+  transferActions = {},
+  onChooseTransferAction,
   allowReconciled = false,
   onToggleReconciled,
   committing,
@@ -47,6 +49,8 @@ export function ImportPreview({
   transferOptions?: ImportAccountOption[]
   transferAccounts?: Record<string, string>
   onChooseTransferAccount?: (externalId: string, accountId: string) => void
+  transferActions?: Record<string, string>
+  onChooseTransferAction?: (externalId: string, action: string) => void
   allowReconciled?: boolean
   onToggleReconciled?: () => void
   committing: boolean
@@ -113,6 +117,8 @@ export function ImportPreview({
         chosen={transferAccounts}
         disabled={committing}
         onChoose={(externalId, accountId) => onChooseTransferAccount?.(externalId, accountId)}
+        actions={transferActions}
+        onAction={(externalId, action) => onChooseTransferAction?.(externalId, action)}
       />
 
       <ImportReconciled
@@ -126,6 +132,7 @@ export function ImportPreview({
       <ImportDuplicates
         duplicates={preview.duplicateEntries}
         possible={preview.possibleDuplicates}
+        possibleTotal={preview.possibleDuplicatesTotal}
         forced={forced}
         disabled={committing}
         onToggle={onToggleForced}

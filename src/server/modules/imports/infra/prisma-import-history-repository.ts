@@ -25,6 +25,7 @@ export function createPrismaImportHistoryRepository(
         id: row.id,
         status: row.status,
         createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
         mergeLog: Array.isArray(row.mergeLog) ? (row.mergeLog as unknown as MergeLogEntry[]) : [],
       }
     },

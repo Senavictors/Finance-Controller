@@ -28,6 +28,7 @@ import {
   type PendingMatch,
   type PossibleDuplicate,
   type ReconciledPeriodEntry,
+  type TransferChoice,
 } from './import-entries'
 import type { FileImportDeps, ImportContext } from './ports'
 
@@ -72,7 +73,8 @@ export interface ImportFileInput {
   /** Identificadores de `possibleDuplicates` a gravar (FC2-EX-20). */
   confirmPossibleDuplicates?: readonly string[]
   /** Conta da outra ponta escolhida pelo dono (ver `importEntries`). */
-  transferAccounts?: ReadonlyArray<{ externalId: string; account: string }>
+  transferAccounts?: ReadonlyArray<TransferChoice>
+  possibleDuplicatesOffset?: number
 }
 
 /** O que a importação reconheceu além de gasto e renda (ver `ImportEntriesResult`). */
@@ -87,6 +89,7 @@ export type ImportSettlements = Pick<
   | 'linkedRefunds'
   | 'possibleRefunds'
   | 'ownerConfigured'
+  | 'leftOutCents'
 >
 
 export interface IgnoredLine {
@@ -122,6 +125,9 @@ export interface ImportFileResult extends ImportSettlements {
   pendingMatches: PendingMatch[]
   duplicateEntries: DuplicateEntry[]
   possibleDuplicates: PossibleDuplicate[]
+  possibleDuplicatesTotal: number
+  possibleDuplicatesHasMore: boolean
+  failedEntries: ImportEntriesResult['failedEntries']
   reconciledPeriodEntries: ReconciledPeriodEntry[]
   reconciledPeriodTotal: number
   skippedByReconciledPeriod: number
@@ -372,6 +378,10 @@ export async function importFile(
     pendingMatches: [],
     duplicateEntries: [],
     possibleDuplicates: [],
+    possibleDuplicatesTotal: 0,
+    possibleDuplicatesHasMore: false,
+    failedEntries: [],
+    leftOutCents: 0,
     reconciledPeriodEntries: [],
     reconciledPeriodTotal: 0,
     skippedByReconciledPeriod: 0,
@@ -399,6 +409,14 @@ export async function importFile(
         }
       : null,
   }
+  // Empréstimo, aplicação e afins também saem do banco e não entram (no cartão, o pagamento
+  // ignorado já é registrado pela conta).
+  const nonSpending = isCard
+    ? 0
+    : converted.skipped
+        .filter((line) => line.reason === 'NON_SPENDING')
+        .reduce((sum, line) => sum + Math.abs(line.amountCents), 0)
+  result.leftOutCents = nonSpending
   // Só movimentos ignorados (ex.: fatura com apenas o pagamento): nada a gravar.
   const entries = [...converted.entries, ...converted.cardPayments]
   if (entries.length === 0) return result
@@ -419,6 +437,7 @@ export async function importFile(
     cardPaymentIds: converted.cardPayments.map((entry) => entry.externalId),
     ownerMatches: converted.ownerMatches,
     transferAccounts: input.transferAccounts,
+    possibleDuplicatesOffset: input.possibleDuplicatesOffset,
     batch: { kind: parsed.kind, accountId: account.id, label: IMPORT_KIND_LABELS[parsed.kind] },
   })
   result.batchId = imported.batchId
@@ -436,6 +455,10 @@ export async function importFile(
   result.pendingMatches = imported.pendingMatches
   result.duplicateEntries = imported.duplicateEntries
   result.possibleDuplicates = imported.possibleDuplicates
+  result.possibleDuplicatesTotal = imported.possibleDuplicatesTotal
+  result.possibleDuplicatesHasMore = imported.possibleDuplicatesHasMore
+  result.failedEntries = imported.failedEntries
+  result.leftOutCents = imported.leftOutCents + nonSpending
   result.reconciledPeriodEntries = imported.reconciledPeriodEntries
   result.reconciledPeriodTotal = imported.reconciledPeriodTotal
   result.skippedByReconciledPeriod = imported.skippedByReconciledPeriod

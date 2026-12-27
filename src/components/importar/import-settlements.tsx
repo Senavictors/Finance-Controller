@@ -1,14 +1,16 @@
 import { AmountText, Field, GlassCard } from '@/components/fc'
 
-import type { ImportAccountOption, ImportResult } from './api-types'
+import type { ImportAccountOption, ImportExistingSide, ImportResult } from './api-types'
 import { INPUT_CLASS } from './form-classes'
 import { formatDay, plural } from './import-messages'
+import { SEPARATE } from './use-import-flow'
 
 interface Line {
   key: string
   text: string
   date: string
   cents: number
+  existing?: ImportExistingSide[]
 }
 
 function Section({ title, lines }: { title: string; lines: Line[] }) {
@@ -48,6 +50,7 @@ function leftOut(preview: ImportResult): Line[] {
       text: item.description,
       date: item.date,
       cents: item.amountCents,
+      existing: item.existing,
     })
   }
   for (const item of preview.possibleTransfers ?? []) {
@@ -58,6 +61,7 @@ function leftOut(preview: ImportResult): Line[] {
       text: side.description,
       date: side.date,
       cents: item.amountSigned,
+      existing: item.existing,
     })
   }
   return [...lines.values()]
@@ -69,12 +73,16 @@ function Unresolved({
   chosen,
   disabled,
   onChoose,
+  actions,
+  onAction,
 }: {
   lines: Line[]
   accounts: ImportAccountOption[]
   chosen: Record<string, string>
   disabled: boolean
   onChoose: (externalId: string, accountId: string) => void
+  actions: Record<string, string>
+  onAction: (externalId: string, action: string) => void
 }) {
   if (lines.length === 0) return null
   return (
@@ -115,10 +123,57 @@ function Unresolved({
                 </select>
               )}
             </Field>
+            <ExistingChoice
+              existing={(line.existing ?? []).filter(
+                (side) => side.sameAccount || side.accountId === chosen[line.key],
+              )}
+              visible={Boolean(chosen[line.key])}
+              value={actions[line.key] ?? ''}
+              disabled={disabled}
+              onChange={(action) => onAction(line.key, action)}
+            />
           </li>
         ))}
       </ul>
     </GlassCard>
+  )
+}
+
+/** A conta escolhida já tem o valor: converter o que existe ou confirmar dois movimentos. */
+function ExistingChoice({
+  existing,
+  visible,
+  value,
+  disabled,
+  onChange,
+}: {
+  existing: ImportExistingSide[]
+  visible: boolean
+  value: string
+  disabled: boolean
+  onChange: (action: string) => void
+}) {
+  if (!visible || existing.length === 0) return null
+  return (
+    <Field label="Já existe um lançamento de mesmo valor">
+      {(control) => (
+        <select
+          {...control}
+          disabled={disabled}
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          className={INPUT_CLASS}
+        >
+          <option value="">Deixar de fora</option>
+          {existing.map((side) => (
+            <option key={side.transactionId} value={side.transactionId}>
+              {`Converter: ${side.description} (${formatDay(side.date)})`}
+            </option>
+          ))}
+          <option value={SEPARATE}>São dois movimentos</option>
+        </select>
+      )}
+    </Field>
   )
 }
 
@@ -129,6 +184,8 @@ export function ImportSettlements({
   chosen,
   disabled,
   onChoose,
+  actions = {},
+  onAction = () => {},
 }: {
   preview: ImportResult
   /** Outras contas do dono que podem receber ou mandar a transferência. */
@@ -136,6 +193,8 @@ export function ImportSettlements({
   chosen: Record<string, string>
   disabled: boolean
   onChoose: (externalId: string, accountId: string) => void
+  actions?: Record<string, string>
+  onAction?: (externalId: string, action: string) => void
 }) {
   const transfers = (preview.recognizedTransfers ?? []).map((item) => ({
     key: item.externalId,
@@ -171,6 +230,8 @@ export function ImportSettlements({
         chosen={chosen}
         disabled={disabled}
         onChoose={onChoose}
+        actions={actions}
+        onAction={onAction}
       />
       <Section
         title={plural(paid.length, 'pagamento de fatura', 'pagamentos de fatura')}

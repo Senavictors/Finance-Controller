@@ -2,7 +2,7 @@
  * Linhas cuja contraparte é o próprio dono, ou cuja conta ele escolheu (FC2-EX-21): nunca viram
  * gasto nem renda. Viram transferência quando a outra conta é certa; senão ficam de fora.
  */
-import { countsInPeriodLock, periodAllowed } from '@/server/modules/ledger'
+import { countsInPeriodLock, periodAllowed, type TxnStatus } from '@/server/modules/ledger'
 import {
   TRANSFER_DAY_WINDOW,
   indicatesTransfer,
@@ -10,6 +10,7 @@ import {
 } from '@/server/modules/matching'
 
 import { cardBrandOf } from '../domain/card-payment'
+import { ImportError } from '../domain/errors'
 import type { OwnerMatch } from '../domain/owner-match'
 import type { ImportAccountRef } from './ports'
 import {
@@ -33,6 +34,26 @@ export interface OwnItem extends SettleItem {
   match: OwnerMatch | null
   /** Conta escolhida pelo dono. */
   chosen: ImportAccountRef | null
+  /** Lançamento comum, nesta conta, que já é esta linha. */
+  recordedId: string | null
+  /** Lançamento que o dono mandou converter (desta conta ou da escolhida). */
+  convertId: string | null
+  /** O dono confirmou que o que já existe é outro movimento. */
+  separate: boolean
+}
+
+/** Lançamento já gravado que pode ser uma das pontas. */
+export interface ExistingSide {
+  transactionId: string
+  accountId: string
+  account: string
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  /** Está na conta da própria linha (a linha já foi registrada). */
+  sameAccount: boolean
+  reconciled: boolean
 }
 
 export type UnpairedReason =
@@ -55,10 +76,16 @@ export type OwnPlan =
       pair: TransferPair
     }
   | { type: 'CONVERT'; pair: TransferPair; origin: 'identificador' | 'escolha' }
+  /** A linha já está gravada: cria só a outra perna. */
+  | { type: 'ADOPT'; existingId: string; other: ImportAccountRef; pair: TransferPair }
   /** `pair`: o segundo item do lote, gravado junto com o primeiro. */
   | { type: 'PARTNER' }
-  | { type: 'UNPAIRED'; reason: UnpairedReason }
-  | { type: 'POSSIBLE'; pairs: Array<TransferPair & { reason: PossibleTransferReason }> }
+  | { type: 'UNPAIRED'; reason: UnpairedReason; existing: ExistingSide[] }
+  | {
+      type: 'POSSIBLE'
+      pairs: Array<TransferPair & { reason: PossibleTransferReason }>
+      existing: ExistingSide[]
+    }
   | { type: 'PERIOD'; account: ImportAccountRef; until: string }
 
 export const eligibleAccounts = (accounts: Iterable<ImportAccountRef>, ownId: string) =>
@@ -111,6 +138,12 @@ export async function planOwnTransfers(
   )
   const limits = await input.reconciledUntil([...cash.keys()])
   const fresh: SettleItem[] = [...items, ...input.others]
+  // Linha já gravada (ou que converte um lançamento) não é a outra perna de ninguém.
+  const held = new Set(
+    items
+      .filter((item) => item.convertId || (item.recordedId && !item.separate))
+      .map((item) => item.entry.externalId),
+  )
 
   for (const item of items) {
     const { entry, account, match, chosen } = item
@@ -133,11 +166,18 @@ export async function planOwnTransfers(
           daysApart(row.date, date) <= TRANSFER_DAY_WINDOW,
       )
       .sort((a, b) => daysApart(a.date, date) - daysApart(b.date, date))
+    const sideInfo = (row: (typeof existing)[number]): ExistingSide => ({
+      transactionId: row.id,
+      accountId: row.accountId,
+      account: row.accountName,
+      date: row.date,
+      amountCents: row.amount,
+      description: row.description,
+      sameAccount: row.accountId === account.id,
+      reconciled: row.txn.status === 'RECONCILED',
+    })
     const looksLikeSide = (description: string) =>
       indicatesTransfer(description, account.name) || input.isOwnerText(description)
-    const sides = opposite.filter(
-      (row) => looksLikeSide(row.description) && (!chosen || row.accountId === chosen.id),
-    )
 
     const pairWith = (row: (typeof existing)[number]): TransferPair => {
       const mine = {
@@ -157,6 +197,111 @@ export async function planOwnTransfers(
         amountCents: entry.ledgerAmount,
       }
     }
+    /** A linha já gravada nesta conta: a outra ponta ainda não existe. */
+    const recordedPair = (on: string, other: ImportAccountRef | null): TransferPair => {
+      const mine = { accountName: account.name, date: on, description: entry.description }
+      const theirs = { ...mine, accountName: other?.name ?? '' }
+      return {
+        externalId: id,
+        outgoing,
+        otherId: null,
+        from: outgoing ? mine : theirs,
+        to: outgoing ? theirs : mine,
+        amountCents: entry.ledgerAmount,
+      }
+    }
+    const blockedBy = (sides: readonly ImportAccountRef[], status: TxnStatus, on: string) => {
+      const found = sides.find((side) => {
+        const until = limits.get(side.id)
+        return (
+          until !== undefined &&
+          countsInPeriodLock(side.type ?? 'CHECKING', status) &&
+          on <= isoDay(until)
+        )
+      })
+      return found && !periodAllowed()
+        ? { type: 'PERIOD' as const, account: found, until: isoDay(limits.get(found.id)!) }
+        : null
+    }
+
+    let asked: (typeof existing)[number] | undefined
+    if (item.convertId) {
+      asked = existing.find(
+        (row) =>
+          row.id === item.convertId &&
+          !taken.has(row.id) &&
+          daysApart(row.date, date) <= TRANSFER_DAY_WINDOW &&
+          ((row.accountId === chosen?.id && row.amount === -amount) ||
+            (row.accountId === account.id && row.amount === amount)),
+      )
+      if (!asked || !chosen) {
+        throw new ImportError(
+          'IMPORT_INVALID_TRANSFER_ACCOUNT',
+          'converterLancamentoId: informe um lançamento de mesmo valor, nesta conta ou na conta escolhida, que ainda possa virar transferência.',
+        )
+      }
+    }
+
+    // O lançamento pedido é a própria linha, já gravada: falta só a outra perna.
+    if (asked && asked.accountId === account.id) {
+      const theirs = opposite.filter((row) => row.accountId === chosen!.id)
+      if (!item.separate && theirs.length > 0) {
+        plans.set(id, {
+          type: 'UNPAIRED',
+          reason: 'OTHER_SIDE_EXISTS',
+          existing: [asked, ...theirs].map(sideInfo),
+        })
+        continue
+      }
+      const reason: PossibleTransferReason | null =
+        asked.txn.status === 'RECONCILED'
+          ? 'OTHER_RECONCILED'
+          : (await hasLinks(conc, userId, asked.txn.id))
+            ? 'REFUSED'
+            : null
+      if (reason) {
+        plans.set(id, {
+          type: 'POSSIBLE',
+          pairs: [{ ...recordedPair(asked.date, chosen), reason }],
+          existing: [sideInfo(asked)],
+        })
+        continue
+      }
+      const status = asked.txn.status === 'PENDING' ? 'PENDING' : 'CLEARED'
+      const blocked = blockedBy([chosen!], status, asked.date)
+      if (blocked) {
+        plans.set(id, blocked)
+        continue
+      }
+      taken.add(asked.id)
+      plans.set(id, {
+        type: 'ADOPT',
+        existingId: asked.id,
+        other: chosen!,
+        pair: recordedPair(asked.date, chosen),
+      })
+      continue
+    }
+
+    // Já gravada como lançamento comum: só o dono decide, convertendo o que existe.
+    if (!asked && !item.separate && item.recordedId) {
+      const recorded = existing.find((row) => row.id === item.recordedId && !taken.has(row.id))
+      const only = chosen ?? (candidates.length === 1 ? candidates[0]! : null)
+      plans.set(id, {
+        type: 'POSSIBLE',
+        pairs: [{ ...recordedPair(recorded?.date ?? date, only), reason: 'ALREADY_RECORDED' }],
+        existing: recorded ? [sideInfo(recorded)] : [],
+      })
+      continue
+    }
+
+    const sides = asked
+      ? [asked]
+      : item.separate
+        ? []
+        : opposite.filter(
+            (row) => looksLikeSide(row.description) && (!chosen || row.accountId === chosen.id),
+          )
 
     if (sides.length > 0) {
       const row = sides[0]!
@@ -185,6 +330,7 @@ export async function planOwnTransfers(
         plans.set(id, {
           type: 'POSSIBLE',
           pairs: sides.slice(0, 5).map((side) => ({ ...pairWith(side), reason: reason! })),
+          existing: sides.slice(0, 5).map(sideInfo),
         })
       } else {
         taken.add(row.id)
@@ -197,6 +343,7 @@ export async function planOwnTransfers(
       (other) =>
         !plans.has(other.entry.externalId) &&
         other.entry.externalId !== id &&
+        !held.has(other.entry.externalId) &&
         candidates.some((c) => c.id === other.account.id) &&
         signed(other) === -amount &&
         daysApart(isoDay(other.entry.date), date) <= TRANSFER_DAY_WINDOW &&
@@ -215,31 +362,25 @@ export async function planOwnTransfers(
       plans.set(id, {
         type: 'UNPAIRED',
         reason: candidates.length === 0 ? 'NO_CANDIDATE' : 'MANY_CANDIDATES',
+        existing: opposite.map(sideInfo),
       })
       continue
     }
     const second = partner && partner.account.id === other.id ? partner : null
     // Já há algo de mesmo valor lá: criar a outra perna poderia contar duas vezes.
-    if (!chosen && !second && opposite.some((row) => row.accountId === other.id)) {
-      plans.set(id, { type: 'UNPAIRED', reason: 'OTHER_SIDE_EXISTS' })
+    const there = opposite.filter((row) => row.accountId === other.id)
+    if (!item.separate && !second && there.length > 0) {
+      plans.set(id, {
+        type: 'UNPAIRED',
+        reason: 'OTHER_SIDE_EXISTS',
+        existing: there.map(sideInfo),
+      })
       continue
     }
     const outDate = !second || outgoing ? entry.date : second.entry.date
     const status = entry.status === 'PENDING' ? 'PENDING' : 'CLEARED'
-    const blocked = [account, other].find((side) => {
-      const until = limits.get(side.id)
-      return (
-        until !== undefined &&
-        countsInPeriodLock(side.type ?? 'CHECKING', status) &&
-        isoDay(outDate) <= isoDay(until)
-      )
-    })
-    if (blocked && !periodAllowed()) {
-      const plan = {
-        type: 'PERIOD' as const,
-        account: blocked,
-        until: isoDay(limits.get(blocked.id)!),
-      }
+    const plan = blockedBy([account, other], status, isoDay(outDate))
+    if (plan) {
       plans.set(id, plan)
       if (second) plans.set(second.entry.externalId, plan)
       continue

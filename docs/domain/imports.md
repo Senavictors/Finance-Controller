@@ -76,7 +76,7 @@ Além do `importHash`, `importEntries` compara o conteúdo (`domain/duplicates.t
 - Lote normalizado (`importar_lancamentos`): compara só com o que veio de arquivo; entre lotes, `externalId` diferente continua sendo lançamento diferente.
 - Ficam fora da comparação os previstos (`PLANNED`) e a ocorrência de recorrência ainda à espera da cobrança, que seguem pelo matching.
 - Possível duplicado (ver abaixo) é listado em `possibleDuplicates` e **não** é gravado sem confirmação.
-- O resultado traz `duplicateEntries` e `possibleDuplicates` (até 100 cada), também na simulação.
+- O resultado traz `duplicateEntries` (até 100) e `possibleDuplicates`, também na simulação. Os possíveis vêm 100 por vez: `possibleDuplicatesTotal`, `possibleDuplicatesHasMore` e `possibleDuplicatesOffset`. Confirmar vale pelo identificador, listado ou não (até o tamanho do lote).
 - `forceDuplicates` (`externalId`) grava um duplicado por conteúdo mesmo assim; nunca vale para `importHash` já gravado. Sem nada novo, `batchId` é `null` e `previousBatchId` aponta o lote anterior. A tela Importar lista os duplicados e permite marcá-los.
 
 ## Possível duplicado (FC2-EX-20)
@@ -86,6 +86,8 @@ Vale para os três caminhos (tela, `importar_arquivo`, `importar_lancamentos`). 
 - tem a mesma conta, dia e valor de um lançamento já gravado, com outra descrição (`reason: SAME_AMOUNT`); ou
 - tem valor igual à soma de 2 a 6 lançamentos do mesmo dia, conta e sinal, ainda não usados por outro item (`DAY_SUM`, `domain/day-sum.ts`). A busca olha os 12 maiores candidatos menores que o valor e prefere o menor grupo.
 
+- é pagamento de fatura ou perna de transferência com um já registrado **em data vizinha** (±1 dia) e ainda não consumido (`CARD_PAYMENT_NEAR_DATE`, `TRANSFER_LEG_NEAR_DATE`).
+
 Não é gravado: vem com os lançamentos que motivaram a suspeita, e `skippedByPossibleDuplicate` conta quantos ficaram de fora. Entra com o identificador em `confirmarPossiveisDuplicados` (ou `forcarDuplicados`/`forceDuplicates`); na tela, "Importar mesmo assim". Confirmar e reenviar não grava de novo. No lote normalizado, a suspeita vale contra o que veio de arquivo, de tela ou de tool, não contra outros lotes normalizados. Ajuste de saldo e previsto não contam.
 
 ## O que a importação reconhece (FC2-EX-20)
@@ -94,7 +96,12 @@ Não é gravado: vem com os lançamentos que motivaram a suspeita, e `skippedByP
 
 **Transferência entre contas próprias.** Usa o motor de sugestões (`matching`: mesmo valor, contas diferentes fora cartão, até 1 dia). Converte na mesma transação quando o par é único (`ambiguous: false`) com um lançamento já gravado, **as duas** descrições indicam transferência (termo de Pix/TED/DOC/transferência ou o nome da outra conta), o outro lado não está conciliado nem tem vínculo e nenhum saldo conferido mudaria (`recognizedTransfers`). Havendo sinal em algum lado mas faltando uma condição, o item entra como gasto ou renda e o par vai para `possibleTransfers`, com o motivo. Item sem par que fala em transferência vai para `unpairedTransfers`. Com datas diferentes, as duas pernas ficam na data da saída. Linhas com "mesma titularidade" ou "entre contas" continuam fora, como antes.
 
-**Pagamento de fatura.** É a saída de conta com "pagamento de fatura" ou um Pix, TED ou boleto cuja contraparte (o trecho logo depois do primeiro " - ") é a própria instituição de um cartão do dono (marca do emissor ou do nome da conta, `lib/brands`). Nunca é gravada como gasto. Vira pagamento de verdade quando o motor de sugestões aponta uma fatura sem ambiguidade e o valor é o total em aberto, ou todas as possíveis são do mesmo cartão (parcial). Senão fica em `pendingCardPayments` com os cartões e faturas candidatos; use `pagar_fatura`. Pagamento já registrado (mesma conta e valor, até 1 dia de diferença; por `pagar_fatura`, tela ou importação) é reconhecido como já existente (`reason: CARD_PAYMENT`). O pendente traz o aviso de que o saldo da conta fica diferente do banco até usar `pagar_fatura`. Cartão com o dia conferido: fica pendente sem a liberação.
+**Pagamento de fatura.** É a saída de conta com "pagamento de fatura" ou um Pix, TED ou boleto cuja contraparte (o trecho logo depois do primeiro " - ") é a própria instituição de um cartão do dono (marca do emissor ou do nome da conta, `lib/brands`). Nunca é gravada como gasto. Vira pagamento de verdade quando o motor de sugestões aponta uma fatura sem ambiguidade e o valor é o total em aberto, ou todas as possíveis são do mesmo cartão (parcial). Senão fica em `pendingCardPayments` com os cartões e faturas candidatos; use `pagar_fatura`. Pagamento já registrado: ver "Já registrado ou possível duplicado". O pendente traz o aviso de que o saldo da conta fica diferente do banco até usar `pagar_fatura`. Cartão com o dia conferido: fica pendente sem a liberação.
+
+**Já registrado ou possível duplicado** (pagamento de fatura e perna de transferência).
+- **Certo** (`duplicateEntries`, sem como forçar): mesma conta, valor e **mesmo dia**, e o existente ainda não foi consumido por outra linha. Consumido é o que tem `importHash`: ao reconhecer, a importação carimba o existente com a chave da linha, inclusive se conciliado (só rótulo). Cada existente absorve no máximo uma linha, também entre importações.
+- **Possível** (fica de fora, confirmável): existente não consumido a ±1 dia; no mesmo dia já consumido por outra linha, vale a comparação de conteúdo e, no lote normalizado, `SAME_AMOUNT`. Confirmada, a linha segue o fluxo normal (pagamento reconhecido ou pendente; transferência).
+- Consumido em outro dia não levanta suspeita: é outro movimento.
 
 **Compra e estorno** (conta, não cartão). O estorno ganha `refundOfId` quando há uma só compra da mesma conta, de mesmo valor, no dia ou até 7 dias antes, cuja descrição ele contém, e essa compra não tem outro estorno possível (`domain/refund-pair.ts`; `linkedRefunds`). Sem categoria própria, ele acompanha a da compra nos relatórios e no orçamento, mesmo categorizada depois. Estorno importado antes da compra não é vinculado.
 - Estorno em conta de cartão vira ajuste e não é vinculado a nenhuma fatura (comportamento do `importEntries`): o total da fatura no app fica maior que o do banco.
@@ -107,13 +114,14 @@ Vale para os três caminhos quando o [cadastro de identificadores](identificador
 
 **Outra conta certa.** Candidatas: contas ativas do dono, fora cartões e a própria; se casou por CNPJ, só as PJ (tipo `BUSINESS` ou a de faturamento do perfil MEI); se casou por nome e a conta do arquivo é PJ, só as não PJ; se a linha cita um banco, a marca da conta (emissor ou nome) tem de ser a mesma. Banco citado e não reconhecido não casa com conta nenhuma. Ordem de decisão (`application/settle-own.ts`):
 
-1. Perna de transferência já criada na conta (mesmo valor com sinal, até 1 dia, sem chave de importação, outra ponta aceita): a linha é "já existente" (`reason: TRANSFER_LEG`), sem confirmação e sem forçar. A perna recebe a chave da linha e não absorve outra.
+1. Perna de transferência já criada na conta (mesmo valor com sinal, **mesmo dia**, sem chave de importação, outra ponta aceita): a linha é "já existente" (`reason: TRANSFER_LEG`). A perna recebe a chave da linha e não absorve outra. A ±1 dia é possível duplicado.
+1. A linha já está gravada nesta conta como gasto ou renda (mesmo dia, valor e descrição): não é duplicado simples. Vai para `possibleTransfers` (`ALREADY_RECORDED`, `written: false`), com o lançamento em `existing`; `forceDuplicates` não vale. O dono escolhe a conta e `convertTransactionId`: cria só a outra perna e converte as duas.
 2. O outro lado já existe como gasto ou renda com cara de transferência: converte (um único par, outra conta candidata, sem conciliado, sem vínculo, sem mudar saldo conferido); senão lista em `possibleTransfers` (`written: false`) e a linha fica de fora.
 3. Outra ponta no mesmo lote: um par só, com as duas chaves.
-4. Uma única candidata sem lançamento de mesmo valor no período: cria as duas pernas (`origin: identificador`).
+4. Uma única candidata sem lançamento de mesmo valor a ±1 dia: cria as duas pernas (`origin: identificador`).
 5. Senão: `unpairedTransfers` com `written: false` e as contas; nada é gravado.
 
-`transferAccounts` (tools: `contasDasTransferencias`) define a conta de uma linha sem par (`origin: escolha`); recusa cartão, a própria conta e conta de outro (`IMPORT_INVALID_TRANSFER_ACCOUNT`).
+`transferAccounts` (tools: `contasDasTransferencias`) define a conta de uma linha sem par (`origin: escolha`); recusa cartão, a própria conta e conta de outro (`IMPORT_INVALID_TRANSFER_ACCOUNT`). Se a conta escolhida já tem lançamento de mesmo valor que seria a outra ponta (e não dá para reconhecer como transferência), a linha continua de fora (`OTHER_SIDE_EXISTS`) com o existente listado, até vir `convertTransactionId` (converte o existente; `converterLancamentoId` nas tools) ou `separate` (são dois movimentos; `doisMovimentos`).
 
 **Período conferido.** Perna que entraria até a última conferência de qualquer das duas contas não é gravada sem a liberação.
 
@@ -123,16 +131,21 @@ Vale para os três caminhos quando o [cadastro de identificadores](identificador
 
 **Conferidos (casos 3, 4 e 5).** Outro lado conciliado não é convertido; cartão conferido não recebe pagamento; estorno de compra conciliada não é vinculado (`possibleRefunds` / `estornosPossiveis`).
 
-**Limites.** Cartão fica fora da regra (Pix no crédito segue como antes). Nome cortado pelo banco não casa. Uma transferência real repetida, de mesmo valor e em até 1 dia de outra ainda não confirmada pelo arquivo desta conta, é absorvida por ela.
+**Limites.** Cartão fica fora da regra (Pix no crédito segue como antes). Nome cortado pelo banco não casa. Uma transferência real repetida no mesmo dia e de mesmo valor de outra ainda não confirmada pelo arquivo desta conta é absorvida por ela (uma vez).
 
 ## Período conferido (FC2-EX-19)
 
 Itens novos, não `PLANNED`, com data até a última conferência da conta vêm em `reconciledPeriodEntries` (`externalId`, `date`, `amountCents`, `description`, `account`, `reconciledUntil`) na prévia e na gravação. Sem liberação não são gravados (`skippedByReconciledPeriod`); os demais entram. Reenviar o mesmo lote com a liberação grava só os que faltavam. Ver [`reconciliacao.md`](reconciliacao.md).
 
+## Toda linha tem um desfecho
+Novo, duplicado, possível duplicado, transferência sem par ou possível, pagamento pendente, período conferido, ignorado ou erro (`failedEntries`; `linhasComErro` em `importar_arquivo`). Se a criação de um par falha, as duas linhas são listadas. `saldoDivergenteDoBanco` (`leftOutCents`) soma em módulo o que ficou de fora e não é duplicado certo: possíveis duplicados sem confirmação, pagamentos pendentes, transferências não gravadas, barrados por período conferido, erros e, em conta que não é cartão, movimentos ignorados por não serem gasto nem renda. É um teto: se o possível duplicado for mesmo repetido, o saldo não diverge por ele.
+
 ## Desfazer um lote (FC2-F4-07)
-`undoImportBatch` apaga pelo ledger, um por transação, os lançamentos do lote; `dryRun` mostra a prévia. Só lote `PROCESSED`; depois fica `UNDONE`, e repetir não apaga nada. Se alguma exclusão falhar, o lote segue `PROCESSED`.
+`undoImportBatch` apaga pelo ledger, um por transação, os lançamentos do lote; `dryRun` mostra a prévia. Vale para lote `PROCESSED` ou `PENDING` parado; depois fica `UNDONE`, e repetir não apaga nada. Se alguma exclusão falhar, o lote segue `PROCESSED`.
 
 Também desfaz o que a própria importação converteu (registro em `merge_log`): apaga o pagamento de fatura que ela criou e recalcula a fatura; apaga a transferência e recria o lado que já existia como era, com id novo (`restored`/`voltaramAoQueEram`). Compra com estorno vinculado do mesmo lote sai junto com ele.
+
+**Lote interrompido.** Cada conversão, par ou pagamento grava o `merge_log` na mesma transação do item (o matching com previstos grava logo depois). Se o processo cair, o lote fica `PENDING`: depois de 15 minutos sem gravação (nem lançamento novo), `desfazer_importacao` reverte o que consta nele; antes disso é recusado como "em andamento". Reenviar o mesmo lote também o fecha, sem perder o registro. Reimportar um lote desfeito o reabre com o registro vazio.
 
 São mantidos, com o motivo: previsto que absorveu a linha importada (registro em `merge_log`, origem diferente de `IMPORT` ou criação anterior ao lote), conciliado, alterado à mão (`userLocked`), convertido em transferência ou pagamento de fatura, de série, e o que tem estorno, parcela ou aporte vinculado. Lançamento apenas revisado, sem alteração de campo, é apagado. Contas e categorias criadas pelo lote permanecem. Reimportar o mesmo arquivo depois recria o que foi apagado.
 

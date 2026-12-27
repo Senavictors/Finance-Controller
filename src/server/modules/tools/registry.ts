@@ -23,7 +23,12 @@ import { REGRAS_TOOLS, type RegrasDeps } from './domains/regras'
 import { RELATORIOS_TOOLS, type RelatoriosDeps } from './domains/relatorios'
 import {
   CONFIRM_DUPLICATES_HELP,
+  MAX_CONFIRMED,
+  OFFSET_HELP,
   TRANSFER_ACCOUNTS_HELP,
+  possibleDuplicatesPage,
+  toTransferChoices,
+  transferChoicesSchema,
   duplicateReason,
   possibleDuplicate,
   settlementReport,
@@ -118,19 +123,11 @@ const importSchema = z.object({
     ),
   confirmarPossiveisDuplicados: z
     .array(z.string().min(1).max(200))
-    .max(100)
+    .max(MAX_CONFIRMED)
     .optional()
     .describe(CONFIRM_DUPLICATES_HELP),
-  contasDasTransferencias: z
-    .array(
-      z.object({
-        identificador: z.string().min(1).max(300),
-        conta: z.string().min(1).max(60),
-      }),
-    )
-    .max(100)
-    .optional()
-    .describe(TRANSFER_ACCOUNTS_HELP),
+  offsetPossiveisDuplicados: z.number().int().min(0).optional().describe(OFFSET_HELP),
+  contasDasTransferencias: transferChoicesSchema.optional().describe(TRANSFER_ACCOUNTS_HELP),
 })
 
 const listSchema = periodSchema.extend({
@@ -394,21 +391,30 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'importar_lancamentos',
     title: 'Importar lançamentos',
     description: [
-      'Grava ganhos e gastos lidos de extratos e faturas. Idempotente: o mesmo source + externalId nunca entra duas vezes, então reenviar um lote é seguro.',
-      'O que já entrou por importar_arquivo (mesma conta, data, valor e descrição) é reconhecido e vem em duplicateEntries. A simulação lista os duplicados: se algum for compra legítima repetida (confirme com o dono), reenvie o lote com forcarDuplicados contendo o externalId dele. Só vale para itens com forceable true; o mesmo source + externalId nunca é forçado.',
-      'Se nada novo foi gravado, batchId vem null, notice explica e previousBatchId aponta a importação original: não a desfaça por causa disso.',
-      'possiveisDuplicados (mesmo valor no dia com outra descrição, ou soma de lançamentos do dia) NÃO é gravado: mostre ao dono e reenvie com confirmarPossiveisDuplicados só o que for outro lançamento.',
-      'Contraparte que é o próprio dono (cadastro em Mais → Meus identificadores) nunca vira gasto nem renda: vira transferência ou fica em transferenciasSemPar; resolva com contasDasTransferencias.',
-      'Regras: NÃO envie transferências entre contas próprias, pagamento de fatura de cartão nem reembolsos de terceiros. Se vierem, par sem ambiguidade vira transferência, pagamento com fatura certa é registrado e o resto vem listado (transferenciasPossiveis, transferenciasSemPar, pagamentosDeFaturaPendentes). Compras no cartão entram pela data da compra, na conta do cartão. Estorno entra como refund na categoria do gasto original.',
-      'Fluxo: chame listar_contas_e_categorias, monte o lote, rode com dryRun true, confira o retorno e então rode sem dryRun.',
-      'O campo issues do retorno também pode trazer avisos que não são erro (ex.: CARD_NOT_CONFIGURED, com index -1).',
+      'Grava ganhos e gastos lidos de extratos e faturas. Idempotente: o mesmo source + externalId nunca entra duas vezes.',
+      'Fluxo: listar_contas_e_categorias, monte o lote, simule com dryRun true, mostre ao dono e só então grave.',
+      'Ficam de fora por padrão, cada um com o parâmetro que libera:',
+      'duplicateEntries com forceable true: forcarDuplicados;',
+      'possiveisDuplicados (parecidos, soma do dia, pagamento ou transferência em data próxima): confirmarPossiveisDuplicados;',
+      'transferenciasSemPar e transferenciasPossiveis com gravado=false: contasDasTransferencias;',
+      'reconciledPeriodEntries: permitirPeriodoConferido.',
+      'Libere só o que o dono confirmar. pagamentosDeFaturaPendentes: use pagar_fatura.',
+      'Diga o saldoDivergenteDoBanco e siga o oQueFazer e a instrucao de cada item.',
+      'Não envie transferências entre contas próprias, pagamento de fatura nem reembolsos de terceiros. Compra no cartão: data da compra e conta do cartão; estorno é refund.',
+      'Nada novo: batchId null; não desfaça o previousBatchId por isso.',
     ].join(' '),
     write: true,
     schema: importSchema,
     async run(
       deps,
       ctx,
-      { forcarDuplicados, confirmarPossiveisDuplicados, contasDasTransferencias, ...args },
+      {
+        forcarDuplicados,
+        confirmarPossiveisDuplicados,
+        contasDasTransferencias,
+        offsetPossiveisDuplicados,
+        ...args
+      },
     ) {
       const {
         skippedByPossibleDuplicate,
@@ -421,15 +427,16 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
         possibleRefunds,
         ownerConfigured,
         possibleDuplicates,
+        possibleDuplicatesTotal,
+        possibleDuplicatesHasMore,
+        leftOutCents,
         ...rest
       } = await deps.importEntries(ctx.userId, {
         ...args,
         forceDuplicates: forcarDuplicados,
         confirmPossibleDuplicates: confirmarPossiveisDuplicados,
-        transferAccounts: contasDasTransferencias?.map((item) => ({
-          externalId: item.identificador,
-          account: item.conta,
-        })),
+        possibleDuplicatesOffset: offsetPossiveisDuplicados,
+        transferAccounts: toTransferChoices(contasDasTransferencias),
       })
       const result = {
         ...rest,
@@ -439,6 +446,11 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
         })),
         possibleDuplicates,
         possiveisDuplicados: possibleDuplicates.map(possibleDuplicate),
+        ...possibleDuplicatesPage(
+          possibleDuplicatesTotal,
+          possibleDuplicatesHasMore,
+          offsetPossiveisDuplicados,
+        ),
         ...settlementReport({
           skippedByPossibleDuplicate,
           recognizedTransfers,
@@ -449,6 +461,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
           linkedRefunds,
           possibleRefunds,
           ownerConfigured,
+          leftOutCents,
         }),
       }
       if (!result.skippedByReconciledPeriod) return result

@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@/generated/prisma/client'
+import { prismaClientOf } from '@/server/modules/ledger'
 
 import type { ImportBatchRecord, ImportBatchRepository, MergeLogEntry } from '../application/ports'
 
@@ -66,6 +67,27 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
           ambiguousCount: counts.ambiguousCount,
           mergeLog: counts.mergeLog as unknown as Prisma.InputJsonValue | undefined,
         },
+      })
+    },
+
+    async appendMergeLog(userId, id, entries, tx) {
+      const client = tx ? prismaClientOf(tx) : db
+      const row = await client.importBatch.findFirst({
+        where: { id, userId },
+        select: { mergeLog: true },
+      })
+      if (!row) return
+      const log = Array.isArray(row.mergeLog) ? row.mergeLog : []
+      await client.importBatch.updateMany({
+        where: { id, userId },
+        data: { mergeLog: [...log, ...entries] as unknown as Prisma.InputJsonValue },
+      })
+    },
+
+    async reopen(userId, id) {
+      await db.importBatch.updateMany({
+        where: { id, userId },
+        data: { status: 'PENDING', mergeLog: [] },
       })
     },
 

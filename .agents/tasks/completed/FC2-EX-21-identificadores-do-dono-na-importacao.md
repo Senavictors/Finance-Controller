@@ -70,3 +70,15 @@ Achados:
 7. Menor. Na tela, se o `GET` falhar os campos ficam vazios e "Salvar" apaga o cadastro (`owner-identifiers-card.tsx`).
 
 Validação: a mesma do parecer da FC2-EX-20. Não verificado: Postgres real, navegador, `next build`.
+
+### Correções (2026-12-27)
+
+1. Perna: certa só no mesmo dia e não consumida (carimbada mesmo conciliada); a ±1 dia é possível duplicado.
+2. Outra conta com o valor: lista `lancamentosExistentes` e só grava com `converterLancamentoId` ou `doisMovimentos`.
+3. Falha ao criar o par: as duas linhas vão para `failedEntries`/`linhasComErro`.
+4. Queda no meio: `merge_log` por item; desfazer aceita `PENDING` parado há 15 minutos; reenvio fecha o lote.
+5. "NOME - ME/MEI/LTDA/EIRELI/S.A." não casa por nome.
+6. Linha já gravada como lançamento comum vai para `transferenciasPossiveis`; forçar não duplica.
+7. Tela: sem a carga, salvar e remover ficam desabilitados; lista vazia só por "Remover".
+
+Os `it.fails` viraram `it`. Substituem os limites conhecidos "perna ainda não confirmada até 1 dia" (agora só no mesmo dia) e "`saldoDivergenteDoBanco` não soma período conferido" (agora soma).

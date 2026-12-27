@@ -70,3 +70,13 @@ Achados:
 3. Menor. `possibleDuplicates` é cortado em 100 (`import-entries.ts:960`): os demais só entram na contagem.
 
 Validação: `tsc` sem erros; `lint` sem erros; `npm test` 268 arquivos, 3649 passaram, 4 falhas esperadas, 104 pulados; `guard:data` 195; 107 tools (63 de escrita); `format:check` acusa 20 arquivos, nenhum deste diff. Não verificado: Postgres real, navegador, `next build`.
+
+### Correções (2026-12-27)
+
+1. Pagamento de fatura só é "já registrado" no mesmo dia e sem consumo anterior (o existente é carimbado); a ±1 dia é possível duplicado confirmável e entra em `saldoDivergenteDoBanco`.
+2. Descrições: `importar_arquivo` e `importar_lancamentos` com até 1.200 caracteres; detalhe em `docs/integrations/mcp.md`.
+3. Possíveis duplicados paginados (100 por vez), com total e `offsetPossiveisDuplicados`; confirmação vale para não listados.
+
+Também: falha de par lista as duas linhas; o `merge_log` é gravado na transação de cada item e lote `PENDING` parado há 15 minutos pode ser desfeito (substitui o limite conhecido sobre queda do processo).
+
+Não verificado: Postgres real (inclusive `appendMergeLog`), navegador e `next build`.

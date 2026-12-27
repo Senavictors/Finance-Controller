@@ -9,14 +9,10 @@ import { useEffect, useState } from 'react'
 import { Banner, Button, Field, GlassCard } from '@/components/fc'
 import { INPUT_CLASS } from '@/components/importar/form-classes'
 
+import { saveRefusal, toLines } from './owner-identifiers-form'
+
 const URL = '/api/owner-identifiers'
 const UNAVAILABLE = 'Não foi possível concluir. Tente de novo.'
-
-const toLines = (text: string) =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
 
 type Status = { tone: 'info' | 'pend'; text: string } | null
 
@@ -25,6 +21,8 @@ export function OwnerIdentifiersCard() {
   const [cnpjs, setCnpjs] = useState('')
   const [busy, setBusy] = useState(true)
   const [status, setStatus] = useState<Status>(null)
+  // Sem a carga, os campos vazios não são o cadastro: nada de salvar nem remover.
+  const [loaded, setLoaded] = useState(false)
 
   async function send(method: 'GET' | 'PUT' | 'DELETE', done?: string) {
     setBusy(true)
@@ -51,12 +49,19 @@ export function OwnerIdentifiersCard() {
       }
       setNames(body.names.join('\n'))
       setCnpjs(body.cnpjs.join('\n'))
+      setLoaded(true)
       if (done) setStatus({ tone: 'info', text: done })
     } catch {
       setStatus({ tone: 'pend', text: UNAVAILABLE })
     } finally {
       setBusy(false)
     }
+  }
+
+  function save() {
+    const refusal = saveRefusal(loaded, names, cnpjs)
+    if (refusal) setStatus({ tone: 'pend', text: refusal })
+    else void send('PUT', 'Salvo.')
   }
 
   useEffect(() => {
@@ -81,7 +86,7 @@ export function OwnerIdentifiersCard() {
             {...control}
             rows={3}
             autoComplete="off"
-            disabled={busy}
+            disabled={busy || !loaded}
             value={names}
             onChange={(event) => setNames(event.currentTarget.value)}
             className={`${INPUT_CLASS} py-3`}
@@ -95,7 +100,7 @@ export function OwnerIdentifiersCard() {
             rows={2}
             autoComplete="off"
             inputMode="numeric"
-            disabled={busy}
+            disabled={busy || !loaded}
             value={cnpjs}
             onChange={(event) => setCnpjs(event.currentTarget.value)}
             className={`${INPUT_CLASS} py-3`}
@@ -104,12 +109,17 @@ export function OwnerIdentifiersCard() {
       </Field>
       {status ? <Banner tone={status.tone} title={status.text} /> : null}
       <div className="flex flex-col gap-2">
-        <Button loading={busy} disabled={busy} onClick={() => void send('PUT', 'Salvo.')}>
+        {!loaded && !busy ? (
+          <Button variant="glass" onClick={() => void send('GET')}>
+            Recarregar
+          </Button>
+        ) : null}
+        <Button loading={busy} disabled={busy || !loaded} onClick={save}>
           Salvar
         </Button>
         <Button
           variant="ghost"
-          disabled={busy}
+          disabled={busy || !loaded}
           onClick={() => void send('DELETE', 'Cadastro removido.')}
         >
           Remover
