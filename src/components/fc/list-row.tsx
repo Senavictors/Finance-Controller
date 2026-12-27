@@ -7,6 +7,10 @@ export type ListRowProps = {
   leading?: React.ReactNode
   title: React.ReactNode
   subtitle?: React.ReactNode
+  /** Selo ao lado do subtítulo; desce para a linha de baixo quando não cabe. */
+  tag?: React.ReactNode
+  /** Linha extra abaixo do subtítulo. Quebra em vez de cortar. */
+  detail?: React.ReactNode
   trailing?: React.ReactNode
   /** Quando presente, a linha inteira vira um botão. */
   onPress?: () => void
@@ -23,6 +27,8 @@ export function ListRow({
   leading,
   title,
   subtitle,
+  tag,
+  detail,
   trailing,
   onPress,
   divider = true,
@@ -43,11 +49,17 @@ export function ListRow({
         <span className="fc-text-body text-fc-text truncate">
           <Sensitive>{title}</Sensitive>
         </span>
-        {subtitle ? (
-          <span className="fc-text-sub text-fc-text-2 truncate">
-            <Sensitive>{subtitle}</Sensitive>
+        {subtitle || tag ? (
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            {subtitle ? (
+              <span className="fc-text-sub text-fc-text-2 max-w-full min-w-0 truncate">
+                <Sensitive>{subtitle}</Sensitive>
+              </span>
+            ) : null}
+            {tag}
           </span>
         ) : null}
+        {detail ? <span className="fc-text-sub text-fc-text-2">{detail}</span> : null}
       </span>
       {trailing ? <span className="shrink-0 text-right">{trailing}</span> : null}
     </>

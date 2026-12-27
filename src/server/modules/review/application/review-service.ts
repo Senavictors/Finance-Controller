@@ -5,6 +5,7 @@
 import type { LedgerTxn, TxnListFilter } from '@/server/modules/ledger'
 import { normalizeMerchantKey } from '@/server/modules/merchants/domain/normalize-merchant'
 import { isAwaitingRealCharge, matchPlanned } from '@/server/modules/recurring'
+import { refundRole } from '@/server/modules/reports/domain/refund'
 import { DEFAULT_AMOUNT_TOLERANCE_PCT } from '@/server/modules/recurring/domain/match-planned'
 import { DEFAULT_DAY_TOLERANCE } from '@/server/modules/recurring/domain/outstanding'
 import { merchantKeyOf } from '@/server/modules/rules'
@@ -217,6 +218,7 @@ export function createReviewService(deps: ReviewDeps) {
     ])
     const planned = txns.filter((t) => t.status === 'PLANNED' || isAwaitingRealCharge(t))
     const accountNames = new Map(accounts.map((a) => [a.id, a.name]))
+    const accountTypes = new Map(accounts.map((a) => [a.id, a.type ?? 'CHECKING']))
     const categoryNames = new Map(categories.map((c) => [c.id, c.name]))
     const keyOf = (t: LedgerTxn) => merchantKeyOf(rawOf(t))
 
@@ -238,6 +240,10 @@ export function createReviewService(deps: ReviewDeps) {
         accountId: txn.accountId,
         accountName: accountNames.get(txn.accountId) ?? '',
         kind: txn.kind,
+        role: refundRole({
+          ...txn,
+          account: { type: accountTypes.get(txn.accountId) ?? 'CHECKING' },
+        }),
         categoryId: txn.categoryId,
         categoryName: txn.categoryId ? (categoryNames.get(txn.categoryId) ?? null) : null,
         reasons,

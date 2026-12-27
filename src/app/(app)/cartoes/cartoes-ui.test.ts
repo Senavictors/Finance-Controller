@@ -99,7 +99,16 @@ describe('rótulos', () => {
       refundOfId: null,
       occurrenceKey: null,
       status: 'PENDING' as const,
+      tags: [] as string[],
     }
+    const back = { ...txn, amount: 5_000, kind: 'ADJUSTMENT' as const }
+    expect(entryView({ ...back, tags: ['estorno'] }, null)).toMatchObject({
+      tone: 'info',
+      subtitle: '04/10 · Estorno',
+    })
+    expect(entryView({ ...back, tags: ['estorno', 'pix'] }, null).subtitle).toBe(
+      '04/10 · Reembolso',
+    )
     expect(entryView(txn, { number: 3, count: 10 })).toMatchObject({
       cents: 24_000,
       tone: 'neutral',
@@ -107,7 +116,7 @@ describe('rótulos', () => {
     })
     expect(
       entryView({ ...txn, amount: 5_000, kind: 'INCOME', refundOfId: 'x' }, null),
-    ).toMatchObject({ cents: 5_000, tone: 'in', subtitle: '04/10 · Estorno' })
+    ).toMatchObject({ cents: 5_000, tone: 'info', subtitle: '04/10 · Estorno' })
     expect(entryView({ ...txn, amount: 5_000, kind: 'CARD_PAYMENT' }, null).subtitle).toContain(
       'Pagamento',
     )

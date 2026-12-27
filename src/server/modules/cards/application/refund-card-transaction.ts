@@ -79,9 +79,10 @@ export async function refundCardTransaction(
     const current = await uow.findTransaction(original.id)
     if (!current)
       throw new CardsError('TRANSACTION_NOT_FOUND', 'Lançamento original não encontrado.')
-    const previous = (
-      await listAllTransactions(uow, { refundOfId: current.id, kind: 'INCOME' })
-    ).filter((txn) => txn.accountId === card.id)
+    // Tudo o que já voltou desta compra, inclusive o vinculado por fora (FC2-EX-22).
+    const previous = (await listAllTransactions(uow, { refundOfId: current.id })).filter(
+      (txn) => txn.amount > 0,
+    )
     const { refundableAfter } = validateRefund({
       original: current,
       previousRefunds: previous,

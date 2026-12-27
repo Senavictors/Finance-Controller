@@ -27,16 +27,18 @@ const words = (text: string) =>
     .replace(/[^A-Z0-9]+/g, ' ')
     .trim()} `
 
+/** `outer` contém `inner` inteiro, em palavras (sem acento e caixa; mínimo de 5 letras). */
+export function mentionsText(outer: string, inner: string): boolean {
+  const needle = words(inner)
+  return needle.trim().length >= 5 && words(outer).includes(needle)
+}
+
 /** A descrição do estorno contém a da compra inteira. */
 function mentions(refund: RefundSide, purchase: RefundSide): boolean {
   return refund.descriptions.some(
     (outer) =>
       outer !== null &&
-      purchase.descriptions.some((inner) => {
-        if (inner === null) return false
-        const needle = words(inner)
-        return needle.trim().length >= 5 && words(outer).includes(needle)
-      }),
+      purchase.descriptions.some((inner) => inner !== null && mentionsText(outer, inner)),
   )
 }
 

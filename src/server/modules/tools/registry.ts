@@ -7,8 +7,14 @@ import { z } from 'zod'
 
 import type { ImportEntriesInput, ImportEntriesResult } from '@/server/modules/imports'
 import { isLedgerError, isReservedTag, type UpdateTransactionInput } from '@/server/modules/ledger'
-import type { FinancialReport, ReportTxn } from '@/server/modules/reports'
+import {
+  isCardPaymentCredit,
+  isRefund,
+  type FinancialReport,
+  type ReportTxn,
+} from '@/server/modules/reports'
 
+import { ESTORNOS_TOOLS, type EstornosDeps } from './domains/estornos'
 import { CARTOES_TOOLS, type CartoesDeps } from './domains/cartoes'
 import { CONCILIACAO_TOOLS, type ConciliacaoDeps } from './domains/conciliacao'
 import { CONFERENCIA_TOOLS, type ConferenciaDeps } from './domains/conferencia'
@@ -28,6 +34,7 @@ import {
   possibleDuplicate,
   settlementReport,
 } from './import-report'
+import { refundFields } from './refund-fields'
 import { dateString, ToolError, type DomainTool, type ToolContext } from './kit'
 import { PERIOD_RETRY_HINT, withPeriodLock } from './period-lock'
 
@@ -145,6 +152,10 @@ const listSchema = periodSchema.extend({
     .describe(
       'true: inclui o que fica fora do orçamento (transferências, pagamentos de fatura, ajustes).',
     ),
+  tipoDeEntrada: z
+    .enum(['renda', 'estornos-e-reembolsos'])
+    .optional()
+    .describe('renda: só o que é renda. estornos-e-reembolsos: só dinheiro que abate gasto.'),
   cursor: z.string().min(1).optional().describe('proximoCursor da resposta anterior.'),
 })
 
@@ -220,6 +231,7 @@ export interface DomainDeps {
   revisao: RevisaoDeps
   ritual: RitualDeps
   visoes: VisoesDeps
+  estornos: EstornosDeps
 }
 
 export interface ToolDefinition {
@@ -246,6 +258,10 @@ function define<S extends z.ZodType>(tool: {
 }
 
 const reais = (cents: number) => Math.round(cents) / 100
+const sumOf = (txns: readonly ReportTxn[]) => txns.reduce((sum, txn) => sum + txn.amount, 0)
+const isRefundEntry = (txn: ReportTxn) => txn.amount > 0 && isRefund(txn)
+const isIncomeEntry = (txn: ReportTxn) =>
+  txn.kind === 'INCOME' && txn.amount > 0 && !isRefund(txn) && !isCardPaymentCredit(txn)
 const norm = (value: string) => value.trim().toLocaleLowerCase('pt-BR')
 
 /** Travas do ledger chegam ao agente com a mensagem em português. */
@@ -263,7 +279,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'resumo_financeiro',
     title: 'Resumo financeiro do período',
     description:
-      'Entradas, gastos, saldo, evolução mês a mês, gasto por categoria, por conta, maiores gastos e o diagnóstico (onde está errando e o que melhorar). Valores em reais.',
+      'Entradas (só renda; estornos e reembolsos vêm à parte e já abatidos dos gastos), gastos, saldo, evolução mês a mês, gasto por categoria, por conta, maiores gastos e o diagnóstico (onde está errando e o que melhorar). Valores em reais.',
     write: false,
     schema: periodSchema,
     async run(deps, ctx, args) {
@@ -272,6 +288,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
         periodo: report.period,
         totais: {
           entradas: reais(report.totals.income),
+          estornosEReembolsos: reais(report.totals.refunds),
           gastos: reais(report.totals.expense),
           saldo: reais(report.totals.net),
           taxaDeSobra: report.totals.savingsRate,
@@ -320,7 +337,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'listar_lancamentos',
     title: 'Listar lançamentos',
     description:
-      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria, texto e situação. Valor em reais, assinado (negativo = saída). Sem incluirForaDoOrcamento, transferências e ajustes não aparecem. Detalhes em detalhar_lancamento.',
+      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria, texto e situação. Valor em reais, assinado (negativo = saída). Sem incluirForaDoOrcamento, transferências e ajustes não aparecem. papel marca estorno e reembolso (nunca são renda); no gasto, situacaoDeEstorno, valorDevolvido e valorQueFicou. Detalhes em detalhar_lancamento.',
     write: false,
     schema: listSchema,
     async run(deps, ctx, args) {
@@ -340,6 +357,11 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
             ),
         )
         .filter((txn) => !search || norm(txn.description).includes(search))
+        .filter(
+          (txn) =>
+            !args.tipoDeEntrada ||
+            (args.tipoDeEntrada === 'renda' ? isIncomeEntry(txn) : isRefundEntry(txn)),
+        )
         .reverse()
       const limit = args.limit ?? 100
       let start = 0
@@ -352,6 +374,8 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
       return {
         total: matches.length,
         soma: reais(matches.reduce((sum, txn) => sum + txn.amount, 0)),
+        totalRenda: reais(sumOf(matches.filter(isIncomeEntry))),
+        totalEstornosEReembolsos: reais(sumOf(matches.filter(isRefundEntry))),
         ...(start + limit < matches.length ? { proximoCursor: page[page.length - 1]!.id } : {}),
         lancamentos: page.map((txn) => ({
           id: txn.id,
@@ -363,6 +387,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
           situacao: txn.status,
           tags: txn.tags,
           ...(txn.excludeFromBudget ? { foraDoOrcamento: true } : {}),
+          ...refundFields(txn),
         })),
       }
     },
@@ -547,6 +572,7 @@ const ALL_TOOLS: readonly ToolDefinition[] = [
   ...fromDomain('revisao', REVISAO_TOOLS),
   ...fromDomain('ritual', RITUAL_TOOLS),
   ...fromDomain('visoes', VISOES_TOOLS),
+  ...fromDomain('estornos', ESTORNOS_TOOLS),
 ]
 
 export const TOOLS: readonly ToolDefinition[] = ALL_TOOLS.map(withPeriodLock)

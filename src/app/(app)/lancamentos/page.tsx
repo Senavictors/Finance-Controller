@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 import { Button, GlassCard } from '@/components/fc'
-import { Stat } from '@/components/insights'
+import { RefundsNote, Stat } from '@/components/insights'
 import { ScreenHeader } from '@/components/shell'
 import {
   capitalize,
@@ -88,10 +88,11 @@ export default async function LancamentosPage({
             )}
           </div>
           <div className="grid grid-cols-3 gap-3">
-            <Stat label="Entradas" cents={totals.income} tone="in" />
+            <Stat label="Renda" cents={totals.income} tone="in" />
             <Stat label="Gastos" cents={totals.expense} />
             <Stat label="Saldo" cents={totals.net} tone="auto" />
           </div>
+          <RefundsNote cents={totals.refunds} />
         </GlassCard>
 
         <TxnListView lines={lines} categories={categories} />

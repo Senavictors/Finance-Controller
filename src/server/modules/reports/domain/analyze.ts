@@ -1,5 +1,6 @@
 import { buildInsights, median } from './insights'
 import { merchantKey, merchantName } from './merchant'
+import { refundRole, refundSummary } from './refund'
 import { isCardPaymentCredit, isRefund, REFUND_TAG } from './shared'
 import type {
   CategorySlice,
@@ -78,6 +79,10 @@ export function toTxnLine(txn: ReportTxn): TxnLine {
     date: dayOf(txn.date),
     description: txn.description,
     amount: txn.amount,
+    role: refundRole(txn),
+    refund: isRefund(txn),
+    income: txn.kind === 'INCOME' && !isRefund(txn) && !isCardPaymentCredit(txn),
+    refundStatus: refundSummary(txn.amount, txn.refunds ?? []),
     category: txn.category?.name ?? null,
     colorKey: txn.rootCategory?.colorKey ?? txn.category?.colorKey ?? null,
     icon: txn.category?.icon ?? txn.rootCategory?.icon ?? null,

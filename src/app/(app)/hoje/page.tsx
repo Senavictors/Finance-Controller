@@ -17,6 +17,7 @@ import {
   BarList,
   InsightCard,
   MonthBars,
+  RefundsNote,
   Section,
   Stat,
   categoryColorKey,
@@ -157,9 +158,10 @@ export default async function HojePage() {
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <Stat label="Entradas" cents={totals.income} tone="in" />
+              <Stat label="Renda" cents={totals.income} tone="in" />
               <Stat label="Gastos" cents={totals.expense} tone="neutral" />
             </div>
+            <RefundsNote cents={totals.refunds} />
 
             <div className="flex flex-col gap-2">
               <ProgressBar

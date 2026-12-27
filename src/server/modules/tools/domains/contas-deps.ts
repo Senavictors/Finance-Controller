@@ -106,6 +106,7 @@ export function getContasDeps(): ContasDeps {
     },
 
     getTransaction: (userId, id) => ledger.getTransaction({ userId }, id),
+    getRefundLinks: (userId, id) => ledger.getRefundLinks({ userId }, id),
     updateTransaction: mutations.update,
     deleteTransaction: mutations.remove,
     async listTransactions(userId, period) {

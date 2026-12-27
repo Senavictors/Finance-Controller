@@ -3,6 +3,8 @@
  * números prontos para tela e para as tools. Dinheiro em centavos inteiros.
  */
 
+import type { RefundRole, RefundSituation } from './refund'
+
 export type ReportNature = 'MUST' | 'NEED' | 'WANT'
 
 export interface ReportCategoryRef {
@@ -30,6 +32,23 @@ export interface ReportTxn {
   /** Categoria do lançamento e a raiz dela (a própria, se já for raiz). */
   category: ReportCategoryRef | null
   rootCategory: ReportCategoryRef | null
+  occurrenceKey?: string | null
+  /** Gasto que este estorno desfaz. */
+  refundOfId?: string | null
+  refundOf?: LinkedExpense | null
+  /** Estornos e reembolsos ligados a este gasto, de qualquer período. */
+  refunds?: LinkedRefundLine[]
+}
+
+export interface LinkedExpense {
+  id: string
+  date: Date
+  amount: number
+  description: string
+}
+
+export interface LinkedRefundLine extends LinkedExpense {
+  role: RefundRole
 }
 
 export interface MonthPoint {
@@ -78,6 +97,18 @@ export interface TxnLine {
   date: string
   description: string
   amount: number
+  /** `estorno` ou `reembolso`; ausente nos demais. */
+  role?: RefundRole | null
+  /** Abate gasto (regra `isRefund`): nunca é renda. */
+  refund?: boolean
+  /** É renda. */
+  income?: boolean
+  /** Só no gasto com estorno ou reembolso vinculado. */
+  refundStatus?: {
+    situation: RefundSituation
+    returnedCents: number
+    remainingCents: number
+  } | null
   category: string | null
   colorKey: string | null
   icon: string | null

@@ -59,6 +59,11 @@ export function CashflowSection({
           <Stat label="Entrou" cents={totals.inflow} tone="in" />
           <Stat label="Saiu" cents={totals.outflow} />
         </div>
+        {totals.refunds > 0 ? (
+          <p className="fc-text-sub text-fc-text-2">
+            Do que entrou, <Money cents={totals.refunds} /> são estornos e reembolsos, não renda.
+          </p>
+        ) : null}
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-10">
           {months.length > 1 ? (
             <div className="min-w-0 flex-1">

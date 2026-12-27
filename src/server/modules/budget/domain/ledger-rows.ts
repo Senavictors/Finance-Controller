@@ -46,21 +46,25 @@ function isImportedRefund(row: BudgetLedgerRow): boolean {
  * Converte para o contrato da engine (positivo = gasto). O estorno é gravado como `INCOME` com
  * `refundOfId`; quando o original é uma despesa, vira `EXPENSE` negativa (reduz o gasto) e herda
  * a exclusão do original. O estorno importado (ver `isImportedRefund`) também vira `EXPENSE`
- * negativa; vinculado à compra (FC2-EX-20), herda a categoria e a exclusão dela. Demais entradas
- * e ajustes mantêm o tipo e a engine os ignora.
+ * negativa. Vinculado, herda a categoria e a exclusão do gasto (FC2-EX-20 e 22); vinculado a
+ * tarifa ou juros, que o flex não conta, não abate. Demais entradas e ajustes mantêm o tipo e a
+ * engine os ignora.
  */
 export function toFlexTx(row: BudgetLedgerRow): FlexInputTx {
   const isExpenseRefund = row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE'
-  const imported = isImportedRefund(row)
+  const imported = isImportedRefund(row) && (row.refundOf?.kind ?? 'EXPENSE') === 'EXPENSE'
+  const refund = isExpenseRefund || imported
+  const linked = refund ? (row.refundOf?.categoryId ?? null) : null
+  // Fora do cartão a entrada vinculada pode ter categoria de receita: vale a do gasto.
+  const preferExpense = isExpenseRefund && row.accountType !== 'CREDIT_CARD'
   return {
     id: row.id,
     date: row.date,
     amountCents: -row.amount,
-    categoryId: row.categoryId ?? (imported ? (row.refundOf?.categoryId ?? null) : null),
-    kind: isExpenseRefund || imported ? 'EXPENSE' : row.kind,
+    categoryId: preferExpense ? (linked ?? row.categoryId) : (row.categoryId ?? linked),
+    kind: refund ? 'EXPENSE' : row.kind,
     status: row.status,
     excludeFromBudget:
-      row.excludeFromBudget ||
-      ((isExpenseRefund || imported) && row.refundOf?.excludeFromBudget === true),
+      row.excludeFromBudget || (refund && row.refundOf?.excludeFromBudget === true),
   }
 }

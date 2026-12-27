@@ -89,7 +89,7 @@ describe('buildCashflow', () => {
   it('período vazio devolve meses zerados', () => {
     const result = buildCashflow([], PERIOD)
     expect(result.months).toHaveLength(2)
-    expect(result.totals).toEqual({ inflow: 0, outflow: 0, net: 0, count: 0 })
+    expect(result.totals).toEqual({ inflow: 0, outflow: 0, refunds: 0, net: 0, count: 0 })
   })
 })
 

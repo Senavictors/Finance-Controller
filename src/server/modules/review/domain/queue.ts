@@ -30,6 +30,8 @@ export interface ReviewItem {
   accountId: string
   accountName: string
   kind: string
+  /** `estorno` ou `reembolso` (FC2-EX-22). */
+  role?: 'estorno' | 'reembolso' | null
   categoryId: string | null
   categoryName: string | null
   reasons: ReviewReason[]

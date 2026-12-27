@@ -5,6 +5,7 @@ import * as React from 'react'
 import { Banner, Button, Sheet, Skeleton } from '@/components/fc'
 import type { TransactionDto } from '@/server/modules/ledger/http/dto'
 
+import { RefundPanel } from './refund-panel'
 import { fetchTxn, patchTxn, type TxnApiResult } from './txn-api'
 import type { CategoryChoice } from './txn-edit'
 import { TxnEditForm } from './txn-edit-form'
@@ -22,6 +23,9 @@ export type TxnEditSheetProps = {
   onClose: (session: number) => void
   onSaved: (session: number) => void
   onDelete: (id: string, session: number) => void
+  /** Abre o gasto ou o estorno ligado. */
+  onOpenTxn: (id: string) => void
+  onLinked: (message: string) => void
 }
 
 export function TxnEditSheet({
@@ -30,6 +34,8 @@ export function TxnEditSheet({
   onClose,
   onSaved,
   onDelete,
+  onOpenTxn,
+  onLinked,
 }: TxnEditSheetProps) {
   return (
     <Sheet
@@ -41,14 +47,16 @@ export function TxnEditSheet({
       snap="tall"
     >
       {target ? (
-        <TxnEditContent
-          key={target.session}
-          id={target.id}
-          categories={categories}
-          onClose={() => onClose(target.session)}
-          onSaved={() => onSaved(target.session)}
-          onDelete={() => onDelete(target.id, target.session)}
-        />
+        <div key={target.session} className="flex flex-col gap-4">
+          <RefundPanel id={target.id} onOpenTxn={onOpenTxn} onLinked={onLinked} />
+          <TxnEditContent
+            id={target.id}
+            categories={categories}
+            onClose={() => onClose(target.session)}
+            onSaved={() => onSaved(target.session)}
+            onDelete={() => onDelete(target.id, target.session)}
+          />
+        </div>
       ) : null}
     </Sheet>
   )

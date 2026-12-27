@@ -12,6 +12,16 @@ import {
 import { openAccountBalance } from './open-account-balance'
 import type { LedgerContext, LedgerDeps, ReviewStatePatch, TransactionOptions } from './ports'
 import { rebuildAccountBalance } from './rebuild-balance'
+import {
+  applyRefundLinks,
+  getRefundLinks,
+  linkRefund,
+  listRefundTargets,
+  suggestRefundLinks,
+  unlinkRefund,
+  type ApplyRefundsInput,
+  type SuggestRefundsInput,
+} from './refund-links'
 import { setTransactionLinks, type SetTransactionLinksOptions } from './set-links'
 import { setReviewState } from './set-review-state'
 import { runInTransaction, type LedgerUnitOfWork } from './unit-of-work'
@@ -63,6 +73,20 @@ export function createLedgerService(deps: LedgerDeps) {
     ) => setTransactionLinks(deps, ctx, id, links, opts),
     setReviewState: (ctx: LedgerContext, id: string, patch: ReviewStatePatch) =>
       setReviewState(deps, ctx, id, patch),
+    getRefundLinks: (ctx: LedgerContext, id: string) => getRefundLinks(deps, ctx, id),
+    /** Liga um estorno ou reembolso ao gasto (só o `refundOfId` muda). */
+    linkRefund: (ctx: LedgerContext, refundId: string, expenseId: string) =>
+      linkRefund(deps, ctx, refundId, expenseId),
+    unlinkRefund: (ctx: LedgerContext, refundId: string) => unlinkRefund(deps, ctx, refundId),
+    listRefundTargets: (
+      ctx: LedgerContext,
+      refundId: string,
+      opts?: { q?: string; limit?: number },
+    ) => listRefundTargets(deps, ctx, refundId, opts),
+    suggestRefundLinks: (ctx: LedgerContext, input?: SuggestRefundsInput) =>
+      suggestRefundLinks(deps, ctx, input),
+    applyRefundLinks: (ctx: LedgerContext, input: ApplyRefundsInput) =>
+      applyRefundLinks(deps, ctx, input),
     /** Adiamentos da fila de revisão: id -> data. */
     listReviewSnoozes: (ctx: LedgerContext) => deps.repo.listReviewSnoozes(ctx.userId),
     /** Cria a linha zerada de `AccountBalance` (idempotente). */
