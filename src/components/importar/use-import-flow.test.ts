@@ -54,6 +54,23 @@ const committing = () => run([{ type: 'COMMIT_STARTED', requestId: 2 }], ready()
 const failed = (code: string, from = previewing(), details?: unknown) =>
   run([{ type: 'FAILED', requestId: from.requestId, code, details }], from)
 
+describe('transferência sem par', () => {
+  it('só há o que gravar depois de escolher a conta', () => {
+    const none = ready({ new: 0 })
+    expect(canCommit(none)).toBe(false)
+    const chosen = run(
+      [{ type: 'SET_TRANSFER_ACCOUNT', externalId: 'sintetico-linha', accountId: 'b' }],
+      none,
+    )
+    expect(canCommit(chosen)).toBe(true)
+    const cleared = run(
+      [{ type: 'SET_TRANSFER_ACCOUNT', externalId: 'sintetico-linha', accountId: '' }],
+      chosen,
+    )
+    expect(canCommit(cleared)).toBe(false)
+  })
+})
+
 describe('fluxo feliz', () => {
   it('idle → fileSelected → previewing → previewReady → committing → done', () => {
     expect(run([{ type: 'SELECT_ACCOUNT', accountId: 'a' }]).status).toBe('idle')

@@ -66,6 +66,7 @@ export async function applyTransferSuggestion(
         'Cartão de crédito não entra em transferência: use a sugestão de pagamento de fatura.',
       )
     }
+    const clean = deps.scrub ?? ((text: string) => text)
     await uow.deleteTransaction(out.id)
     await uow.deleteTransaction(into.id)
     const pair = await uow.createTransfer({
@@ -73,10 +74,12 @@ export async function applyTransferSuggestion(
       destinationAccountId: into.accountId,
       amount: -out.amount,
       date: out.date,
-      description: out.description,
-      notes: [out.notes, into.notes, `Entrada no extrato: ${into.description}`]
-        .filter(Boolean)
-        .join('\n'),
+      description: clean(out.description),
+      notes: clean(
+        [out.notes, into.notes, `Entrada no extrato: ${into.description}`]
+          .filter(Boolean)
+          .join('\n'),
+      ),
       status: out.status === 'PENDING' || into.status === 'PENDING' ? 'PENDING' : 'CLEARED',
       source: out.source,
       tags: [...new Set([...out.tags, ...into.tags, TAG])],

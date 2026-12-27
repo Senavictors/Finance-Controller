@@ -2,7 +2,10 @@
  * Traduz as linhas lidas de um arquivo para o lote normalizado (ADR-033), que `importEntries`
  * grava. Domínio puro.
  */
+import type { OwnerIdentifiers } from '@/server/modules/owner-identifiers/domain/identifiers'
+
 import type { EntryKind, ImportEntryInput } from '../entries'
+import { matchOwner, type OwnerMatch } from '../owner-match'
 import { inferNonSpendingKind, isRefundDescription } from './classify'
 import { rowExternalIds } from './import-hash'
 import { stripSensitive } from './pdf/shared'
@@ -19,6 +22,8 @@ export interface RowsToEntriesInput {
   account: { id: string; name: string; type: string }
   /** Resumo da fatura, quando o arquivo traz: limita a data das parcelas ao ciclo. */
   statement?: ParsedStatementMeta
+  /** Cadastro do dono (FC2-EX-21); só vale em conta que não é cartão. */
+  identifiers?: OwnerIdentifiers
 }
 
 export interface RowsToEntriesResult {
@@ -33,6 +38,8 @@ export interface RowsToEntriesResult {
   cardPayments: ImportEntryInput[]
   /** Os demais itens de `ignored`, um a um. */
   skipped: SkippedLine[]
+  /** Linhas cuja contraparte é o dono, por `externalId` (FC2-EX-21). */
+  ownerMatches: Map<string, OwnerMatch>
   warnings: ImportWarning[]
 }
 
@@ -136,6 +143,7 @@ export function rowsToEntries(input: RowsToEntriesInput): RowsToEntriesResult {
   let ignoredHints = 0
   const cardPayments: ImportEntryInput[] = []
   const skipped: SkippedLine[] = []
+  const ownerMatches = new Map<string, OwnerMatch>()
   const skip = (row: ParsedRow, reason: SkippedLine['reason']) =>
     skipped.push({
       date: row.date.toISOString().slice(0, 10),
@@ -150,7 +158,14 @@ export function rowsToEntries(input: RowsToEntriesInput): RowsToEntriesResult {
       skip(row, 'ZERO_AMOUNT')
       return
     }
-    if (isNonSpending(row, isCard)) {
+    const source = input.rows[index]!
+    const own =
+      input.identifiers && !isCard
+        ? matchOwner(source.original ?? source.description, input.identifiers)
+        : null
+    if (own) ownerMatches.set(externalIds[index]!, own)
+    // "Mesma titularidade" com o dono identificado segue para o fluxo de transferência.
+    if (isNonSpending(row, isCard) && (!own || row.hints?.kind === 'CARD_PAYMENT')) {
       nonSpending += 1
       const payment =
         !isCard &&
@@ -235,6 +250,7 @@ export function rowsToEntries(input: RowsToEntriesInput): RowsToEntriesResult {
     ignored: zeros + nonSpending,
     cardPayments,
     skipped,
+    ownerMatches,
     warnings,
   }
 }

@@ -39,6 +39,11 @@ const fieldsSchema = z.object({
 
 const forcedSchema = z.array(z.string().min(1).max(300)).max(100).optional()
 
+const transferSchema = z
+  .array(z.object({ externalId: z.string().min(1).max(300), account: z.string().min(1).max(64) }))
+  .max(100)
+  .optional()
+
 const tooLarge = () =>
   new FileImportError('FILE_TOO_LARGE', 'Arquivo maior que 4 MB. Exporte um período menor.')
 
@@ -92,8 +97,19 @@ export async function readImportRequest(request: Request): Promise<ImportFileInp
     }
   }
 
+  let transfers: unknown
+  const rawTransfers = text(form, 'transferAccounts')
+  if (rawTransfers !== undefined) {
+    try {
+      transfers = JSON.parse(rawTransfers)
+    } catch {
+      transfers = null
+    }
+  }
+
   return {
     forceDuplicates: forcedSchema.parse(forced),
+    transferAccounts: transferSchema.parse(transfers),
     bytes: new Uint8Array(await file.arrayBuffer()),
     accountId: fields.accountId,
     kind: fields.kind,

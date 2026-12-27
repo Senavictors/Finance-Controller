@@ -81,7 +81,7 @@ export async function undoImportBatch(
   return asPeriodRoutine(() => undoBatch(deps, userId, input))
 }
 
-type Pairing = Extract<MergeLogEntry, { type: 'TRANSFER_CONVERTED' | 'CARD_PAYMENT_CREATED' }>
+type Pairing = Exclude<MergeLogEntry, { type: 'PLANNED_ABSORBED' }>
 
 /** Por que o par criado pela importação não pode ser desfeito. */
 function pairKeepReason(legs: readonly LedgerTxn[]): KeptItem['reason'] | null {
@@ -124,14 +124,19 @@ function unpair(
     if (!leg?.transferId) return null
     const legs = await uow.findTransferLegs(leg.transferId)
     const reason = pairKeepReason(legs)
-    if (reason) return { reason, restored: null }
+    if (reason) return { reason, also: null, restored: null }
     const original = pairing.type === 'TRANSFER_CONVERTED' ? pairing.original : null
     // O lado que o próprio lote tinha gravado some junto com ele.
     const back = original && original.importBatchId !== batchId ? original : null
     const other = legs.find((item) => item.id !== leg.id)!
-    if (dryRun) return { reason: null, restored: back ? originalItem(other.id, back) : null }
+    if (dryRun) {
+      return { reason: null, also: null, restored: back ? originalItem(other.id, back) : null }
+    }
+    // Transferência criada pelo lote: apagar uma perna leva a outra.
+    const also = pairing.type === 'TRANSFER_CREATED' ? other.id : null
     await uow.deleteTransaction(leg.id)
-    return { reason: null, restored: back ? originalItem(await restore(uow, back), back) : null }
+    const restored = back ? originalItem(await restore(uow, back), back) : null
+    return { reason: null, also, restored }
   })
 }
 
@@ -186,6 +191,10 @@ async function undoBatch(
     const pairing = pairings.get(txn.id)
     if (pairing && txn.transferId !== null) {
       if (alreadyUndone) continue
+      if (gone.has(txn.id)) {
+        removed.push(item)
+        continue
+      }
       try {
         const done = await unpair(deps, userId, batch.id, pairing, dryRun)
         if (!done) continue
@@ -194,6 +203,7 @@ async function undoBatch(
           continue
         }
         removed.push(item)
+        if (done.also) gone.add(done.also)
         if (done.restored) restored.push(done.restored)
         if (pairing.type === 'CARD_PAYMENT_CREATED') cards.add(pairing.cardAccountId)
       } catch (error) {

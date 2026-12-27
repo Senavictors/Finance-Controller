@@ -1,6 +1,6 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14 e 20); decisões em ADR-025 e ADR-033
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20 e 21); decisões em ADR-025 e ADR-033
 ultima-revisao: 2026-12-27
 ---
 
@@ -31,7 +31,7 @@ Erros de regra voltam como resultado da tool com `isError: true` e mensagem em p
 
 ### Tools por domínio (FC2-EX-02)
 
-O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 106 tools (43 de leitura e 63 de escrita): as 6 da tabela acima e 100 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
+O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 107 tools (44 de leitura e 63 de escrita): as 6 da tabela acima e 101 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
 
 | Domínio | Arquivo | Tools |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ O conector é a interface principal do dono: toda função do app tem leitura, c
 | Conciliação (previstos, transferências, pagamentos de fatura) | `domains/conciliacao.ts` | `sugerir_transferencias_e_pagamentos`, `aplicar_sugestao_de_transferencia`, `aplicar_sugestao_de_pagamento_de_fatura`, `casar_lancamento_com_previsto` |
 | Relatórios | `domains/relatorios.ts` | `relatorio_fluxo_de_caixa`, `relatorio_must_need_want`, `relatorio_juros_pagos` |
 | Conferência de saldo (trava e desfazer) | `domains/conferencia.ts` | `desfazer_conferencia`, `listar_suspeitos_da_conferencia`, `listar_lancamentos_travados` |
-| Importações | `domains/importacao.ts` | `importar_arquivo`, `listar_importacoes`, `desfazer_importacao`, `listar_mapeamentos_de_csv`, `remover_mapeamento_de_csv` |
+| Importações | `domains/importacao.ts` | `situacao_dos_identificadores_do_dono`, `importar_arquivo`, `listar_importacoes`, `desfazer_importacao`, `listar_mapeamentos_de_csv`, `remover_mapeamento_de_csv` |
 | Fila de revisão | `domains/revisao.ts` | `listar_para_revisao`, `resumo_da_revisao`, `revisar_lancamento`, `revisar_em_lote`, `adiar_revisao` |
 | Ritual semanal | `domains/ritual.ts` | `consultar_ritual` |
 | Visões (análise e plano) | `domains/visoes.ts` | `analise_detalhada`, `relatorio_por_categoria`, `consultar_plano`, `listar_categorias` |
@@ -103,6 +103,8 @@ Na importação os itens do período não geram erro: `importar_lancamentos` tra
 **Possível duplicado.** Mesmo valor no dia com outra descrição, ou soma de lançamentos do dia: não é gravado. Para gravar, reenvie com `confirmarPossiveisDuplicados: ["identificador"]`, nas duas tools.
 
 **Reconhecimento (FC2-EX-20).** As duas tools respondem `foraPorPossivelDuplicado`, `possiveisDuplicados`, `transferenciasReconhecidas`, `transferenciasPossiveis`, `transferenciasSemPar`, `pagamentosDeFaturaReconhecidos`, `pagamentosDeFaturaPendentes` e `estornosVinculados`; `importar_arquivo` também `linhasDeixadasDeFora`, e `desfazer_importacao`, `voltaramAoQueEram`. Regras em [`../domain/imports.md`](../domain/imports.md).
+
+**Contraparte é o dono (FC2-EX-21).** `importar_arquivo` e `importar_lancamentos` aceitam `contasDasTransferencias: [{ identificador, conta }]` (opcional). Respostas ganham `saldoDivergenteDoBanco` (reais, soma em módulo de pagamentos pendentes e linhas de transferência não gravadas; itens barrados por período conferido ficam em `noPeriodoConferido`), `estornosPossiveis`, `origem` em `transferenciasReconhecidas`, `gravado` e `oQueFazer` em `transferenciasPossiveis`, `direcao`, `gravado`, `contasCandidatas`, `motivo` e `oQueFazer` em `transferenciasSemPar`, `aviso` e `oQueFazer` em `pagamentosDeFaturaPendentes` e `motivo` em `duplicados`. `situacao_dos_identificadores_do_dono` (leitura) devolve só `configurado`, `quantidadeDeNomes`, `quantidadeDeCnpjs` e a instrução; não há escrita pelo conector: o cadastro é preenchido só na tela ([`../domain/identificadores-do-dono.md`](../domain/identificadores-do-dono.md)).
 
 **Nada novo gravado.** `loteId` (em `importar_lancamentos`, `batchId`) vem `null`, com `aviso` (`notice`). Se o mesmo conteúdo já tinha lote não desfeito, `loteAnteriorId` (`previousBatchId`) o aponta, só como informação. `importar_lancamentos` não tem `clientRequestId`: a idempotência é `source` + `externalId`.
 

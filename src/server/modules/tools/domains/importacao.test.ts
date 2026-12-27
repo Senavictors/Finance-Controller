@@ -84,6 +84,7 @@ function setup(file = fileImport()) {
       { accountId: 'acc1', accountName: 'Conta Teste', mapping: {}, updatedAt: '2030-01-15' },
     ]),
     removeCsvMapping: vi.fn(async () => true),
+    ownerIdentifiers: async () => ({ names: [], cnpjs: [] }),
   }
   const call = (name: string, args: unknown) =>
     IMPORTACAO_TOOLS.find((tool) => tool.name === name)!.run(deps, { userId: 'u1' }, args)
@@ -95,6 +96,7 @@ describe('tools de importação', () => {
     const flags = IMPORTACAO_TOOLS.map((tool) => [tool.name, tool.write, !!tool.destructive])
     expect(flags).toEqual([
       ['importar_arquivo', true, false],
+      ['situacao_dos_identificadores_do_dono', false, false],
       ['listar_importacoes', false, false],
       ['desfazer_importacao', true, true],
       ['listar_mapeamentos_de_csv', false, false],

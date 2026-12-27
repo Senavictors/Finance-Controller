@@ -101,6 +101,7 @@ function parse(lines: readonly string[]): ParseResult {
       date,
       amountCents,
       description: safeDescription(description),
+      ...(safeDescription(description) !== rawDescription && { original: rawDescription }),
       ...(second !== undefined && { balanceCents: cents(second) }),
       hints,
     })

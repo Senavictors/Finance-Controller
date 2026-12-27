@@ -13,6 +13,13 @@ import {
   type ParseResult,
   type PdfImportKind,
 } from '../domain/file/types'
+import {
+  NO_IDENTIFIERS,
+  hasIdentifiers,
+  type OwnerIdentifiers,
+} from '@/server/modules/owner-identifiers/domain/identifiers'
+
+import { scrubOwner } from '../domain/owner-match'
 import { findSavedMapping, saveCsvMapping } from './csv-mappings'
 import {
   importEntries,
@@ -64,6 +71,8 @@ export interface ImportFileInput {
   forceDuplicates?: readonly string[]
   /** Identificadores de `possibleDuplicates` a gravar (FC2-EX-20). */
   confirmPossibleDuplicates?: readonly string[]
+  /** Conta da outra ponta escolhida pelo dono (ver `importEntries`). */
+  transferAccounts?: ReadonlyArray<{ externalId: string; account: string }>
 }
 
 /** O que a importação reconheceu além de gasto e renda (ver `ImportEntriesResult`). */
@@ -76,6 +85,8 @@ export type ImportSettlements = Pick<
   | 'recognizedCardPayments'
   | 'pendingCardPayments'
   | 'linkedRefunds'
+  | 'possibleRefunds'
+  | 'ownerConfigured'
 >
 
 export interface IgnoredLine {
@@ -182,6 +193,19 @@ async function parseFile(
 
 const brDay = (date: Date) => date.toISOString().slice(0, 10).split('-').reverse().join('/')
 
+/** A amostra de planilha do `MAPPING_REQUIRED` também não devolve o nome nem o CNPJ do dono. */
+function scrubSample(error: unknown, identifiers: OwnerIdentifiers): unknown {
+  if (!(error instanceof FileImportError) || !hasIdentifiers(identifiers)) return error
+  const details = error.details as { headers?: string[]; sampleRows?: string[][] } | undefined
+  if (!details) return error
+  const clean = (cell: string) => scrubOwner(cell, identifiers, { anywhere: true })
+  return new FileImportError(error.code, error.message, {
+    ...details,
+    headers: details.headers?.map(clean),
+    sampleRows: details.sampleRows?.map((row) => row.map(clean)),
+  })
+}
+
 /** Aviso de "arquivo já importado". Só avisa: a deduplicação linha a linha continua valendo. */
 async function previousImportWarning(
   deps: FileImportDeps,
@@ -271,7 +295,10 @@ export async function importFile(
   }
   const isCard = account.type === 'CREDIT_CARD'
 
-  const parsed = await parseFile(deps, input, ctx.userId)
+  const identifiers = (await deps.ownerIdentifiers?.(ctx.userId)) ?? NO_IDENTIFIERS
+  const parsed = await parseFile(deps, input, ctx.userId).catch((error: unknown) => {
+    throw scrubSample(error, identifiers)
+  })
   if (parsed.kind.endsWith('_FATURA') && !isCard) {
     throw new FileImportError(
       'ACCOUNT_KIND_MISMATCH',
@@ -310,7 +337,13 @@ export async function importFile(
     rows: aligned.rows,
     account: { id: account.id, name: account.name, type: account.type ?? 'CHECKING' },
     statement: parsed.statement,
+    ...(hasIdentifiers(identifiers) ? { identifiers } : {}),
   })
+  if (hasIdentifiers(identifiers)) {
+    for (const line of converted.skipped) {
+      line.description = scrubOwner(line.description, identifiers)
+    }
+  }
   const dryRun = input.dryRun ?? false
   const readErrors =
     (parsed.unparsedLines ?? 0) +
@@ -349,6 +382,8 @@ export async function importFile(
     recognizedCardPayments: [],
     pendingCardPayments: [],
     linkedRefunds: [],
+    possibleRefunds: [],
+    ownerConfigured: hasIdentifiers(identifiers),
     ignoredLines: converted.skipped.slice(0, MAX_IGNORED_LINES),
     warnings: capWarnings([
       ...savedWarnings,
@@ -382,6 +417,8 @@ export async function importFile(
     forceDuplicates: input.forceDuplicates,
     confirmPossibleDuplicates: input.confirmPossibleDuplicates,
     cardPaymentIds: converted.cardPayments.map((entry) => entry.externalId),
+    ownerMatches: converted.ownerMatches,
+    transferAccounts: input.transferAccounts,
     batch: { kind: parsed.kind, accountId: account.id, label: IMPORT_KIND_LABELS[parsed.kind] },
   })
   result.batchId = imported.batchId
@@ -409,6 +446,7 @@ export async function importFile(
   result.recognizedCardPayments = imported.recognizedCardPayments
   result.pendingCardPayments = imported.pendingCardPayments
   result.linkedRefunds = imported.linkedRefunds
+  result.possibleRefunds = imported.possibleRefunds
   reportIgnored(result, converted, imported)
 
   // Confirmado: guarda as colunas que o dono indicou. Falha aqui não desfaz a importação.

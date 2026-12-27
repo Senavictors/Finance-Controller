@@ -8,6 +8,8 @@ import { createCategory, createPrismaCategoryRepository } from '@/server/modules
 import { getLedgerService } from '@/server/modules/ledger/service'
 import type { MatchingDeps } from '@/server/modules/matching'
 import { getRulesService } from '@/server/modules/rules/service'
+import { getIncomeService } from '@/server/modules/income/infra/income-service'
+import { loadOwnerIdentifiers } from '@/server/modules/owner-identifiers/infra/service'
 
 import { matchIncomingTransaction } from '@/server/modules/recurring'
 import { getRecurringDeps } from '@/server/modules/recurring/infra/default-deps'
@@ -75,6 +77,11 @@ export function getImportDeps(): ImportDeps {
     createRefund: (userId, input) => getCardsService().createImportedRefund({ userId }, input),
     matchPlanned: (userId, id) => matchIncomingTransaction(userId, id, getRecurringDeps()),
     rules: getRulesService(),
+    ownerIdentifiers: loadOwnerIdentifiers,
+    async businessAccountIds(userId) {
+      const profile = await getIncomeService().getMeiProfile({ userId })
+      return profile?.businessAccountId ? [profile.businessAccountId] : []
+    },
     batches: createPrismaImportBatchRepository(prisma),
     accounts: {
       async list(userId) {

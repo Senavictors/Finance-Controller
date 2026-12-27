@@ -21,7 +21,13 @@ import { DIVIDAS_RENDA_TOOLS, type DividasRendaDeps } from './domains/dividas-re
 import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './domains/planejamento'
 import { REGRAS_TOOLS, type RegrasDeps } from './domains/regras'
 import { RELATORIOS_TOOLS, type RelatoriosDeps } from './domains/relatorios'
-import { CONFIRM_DUPLICATES_HELP, possibleDuplicate, settlementReport } from './import-report'
+import {
+  CONFIRM_DUPLICATES_HELP,
+  TRANSFER_ACCOUNTS_HELP,
+  duplicateReason,
+  possibleDuplicate,
+  settlementReport,
+} from './import-report'
 import { dateString, ToolError, type DomainTool, type ToolContext } from './kit'
 import { PERIOD_RETRY_HINT, withPeriodLock } from './period-lock'
 
@@ -115,6 +121,16 @@ const importSchema = z.object({
     .max(100)
     .optional()
     .describe(CONFIRM_DUPLICATES_HELP),
+  contasDasTransferencias: z
+    .array(
+      z.object({
+        identificador: z.string().min(1).max(300),
+        conta: z.string().min(1).max(60),
+      }),
+    )
+    .max(100)
+    .optional()
+    .describe(TRANSFER_ACCOUNTS_HELP),
 })
 
 const listSchema = periodSchema.extend({
@@ -382,13 +398,18 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
       'O que já entrou por importar_arquivo (mesma conta, data, valor e descrição) é reconhecido e vem em duplicateEntries. A simulação lista os duplicados: se algum for compra legítima repetida (confirme com o dono), reenvie o lote com forcarDuplicados contendo o externalId dele. Só vale para itens com forceable true; o mesmo source + externalId nunca é forçado.',
       'Se nada novo foi gravado, batchId vem null, notice explica e previousBatchId aponta a importação original: não a desfaça por causa disso.',
       'possiveisDuplicados (mesmo valor no dia com outra descrição, ou soma de lançamentos do dia) NÃO é gravado: mostre ao dono e reenvie com confirmarPossiveisDuplicados só o que for outro lançamento.',
+      'Contraparte que é o próprio dono (cadastro em Mais → Meus identificadores) nunca vira gasto nem renda: vira transferência ou fica em transferenciasSemPar; resolva com contasDasTransferencias.',
       'Regras: NÃO envie transferências entre contas próprias, pagamento de fatura de cartão nem reembolsos de terceiros. Se vierem, par sem ambiguidade vira transferência, pagamento com fatura certa é registrado e o resto vem listado (transferenciasPossiveis, transferenciasSemPar, pagamentosDeFaturaPendentes). Compras no cartão entram pela data da compra, na conta do cartão. Estorno entra como refund na categoria do gasto original.',
       'Fluxo: chame listar_contas_e_categorias, monte o lote, rode com dryRun true, confira o retorno e então rode sem dryRun.',
       'O campo issues do retorno também pode trazer avisos que não são erro (ex.: CARD_NOT_CONFIGURED, com index -1).',
     ].join(' '),
     write: true,
     schema: importSchema,
-    async run(deps, ctx, { forcarDuplicados, confirmarPossiveisDuplicados, ...args }) {
+    async run(
+      deps,
+      ctx,
+      { forcarDuplicados, confirmarPossiveisDuplicados, contasDasTransferencias, ...args },
+    ) {
       const {
         skippedByPossibleDuplicate,
         recognizedTransfers,
@@ -397,15 +418,25 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
         recognizedCardPayments,
         pendingCardPayments,
         linkedRefunds,
+        possibleRefunds,
+        ownerConfigured,
         possibleDuplicates,
         ...rest
       } = await deps.importEntries(ctx.userId, {
         ...args,
         forceDuplicates: forcarDuplicados,
         confirmPossibleDuplicates: confirmarPossiveisDuplicados,
+        transferAccounts: contasDasTransferencias?.map((item) => ({
+          externalId: item.identificador,
+          account: item.conta,
+        })),
       })
       const result = {
         ...rest,
+        duplicateEntries: rest.duplicateEntries.map((entry) => ({
+          ...entry,
+          ...duplicateReason(entry.reason),
+        })),
         possibleDuplicates,
         possiveisDuplicados: possibleDuplicates.map(possibleDuplicate),
         ...settlementReport({
@@ -416,6 +447,8 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
           recognizedCardPayments,
           pendingCardPayments,
           linkedRefunds,
+          possibleRefunds,
+          ownerConfigured,
         }),
       }
       if (!result.skippedByReconciledPeriod) return result

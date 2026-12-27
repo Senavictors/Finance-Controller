@@ -6,8 +6,12 @@ import {
   type CreateTransactionInput,
 } from '@/server/modules/ledger'
 import { MatchingError } from '@/server/modules/matching'
+import {
+  NO_IDENTIFIERS,
+  hasIdentifiers,
+} from '@/server/modules/owner-identifiers/domain/identifiers'
 
-import { isCardPaymentLine } from '../domain/card-payment'
+import { cardBrandOf, isCardPaymentLine } from '../domain/card-payment'
 import { findDaySum } from '../domain/day-sum'
 import { matchByContent, type ContentEntry } from '../domain/duplicates'
 import {
@@ -22,6 +26,7 @@ import {
   type PlannedEntry,
 } from '../domain/entries'
 import { ImportError } from '../domain/errors'
+import { matchOwner, scrubOwner, scrubResult, type OwnerMatch } from '../domain/owner-match'
 import { REFUND_WINDOW_DAYS, pairRefunds, type RefundSide } from '../domain/refund-pair'
 import type {
   ExistingEntry,
@@ -49,6 +54,14 @@ import {
   type TransferPair,
   type TransferPlans,
 } from './settle'
+import {
+  candidateAccounts,
+  eligibleAccounts,
+  planOwnTransfers,
+  type OwnItem,
+  type OwnPlan,
+  type UnpairedReason,
+} from './settle-own'
 
 export interface ImportEntriesInput {
   /** Rótulo estável da origem, em kebab-case (ex.: `fatura-cartao-2027-01`). */
@@ -74,6 +87,13 @@ export interface ImportEntriesInput {
   confirmPossibleDuplicates?: readonly string[]
   /** `externalId` das saídas que o arquivo marca como pagamento de fatura. */
   cardPaymentIds?: readonly string[]
+  /** Linhas cuja contraparte é o dono, já decididas sobre o texto original do arquivo. */
+  ownerMatches?: ReadonlyMap<string, OwnerMatch>
+  /**
+   * Conta da outra ponta escolhida pelo dono (nome ou id): grava a linha como transferência
+   * (FC2-EX-21).
+   */
+  transferAccounts?: ReadonlyArray<{ externalId: string; account: string }>
 }
 
 export interface ImportEntriesResult {
@@ -113,15 +133,24 @@ export interface ImportEntriesResult {
   /** Gravados (na simulação, serão) como transferência entre contas do dono. */
   recognizedTransfers: ImportedTransfer[]
   /** Pares que o dono confirma com `aplicar_sugestao_de_transferencia`. */
-  possibleTransfers: Array<ImportedTransfer & { reason: PossibleTransferReason }>
-  /** Falam em transferência, mas o outro lado ainda não existe. */
-  unpairedTransfers: ImportedLine[]
+  possibleTransfers: Array<
+    ImportedTransfer & { reason: PossibleTransferReason; written: boolean; amountSigned: number }
+  >
+  /**
+   * Falam em transferência sem par. `written: false`: contraparte é o dono e a outra conta não é
+   * certa, então ficaram de fora.
+   */
+  unpairedTransfers: UnpairedTransfer[]
   /** Gravados (na simulação, serão) como pagamento de fatura. */
   recognizedCardPayments: ImportedCardPayment[]
   /** Pagamento de cartão que não foi gravado: o dono usa `pagar_fatura`. */
   pendingCardPayments: PendingCardPayment[]
   /** Estornos vinculados à compra que desfazem. */
   linkedRefunds: LinkedRefund[]
+  /** Estornos cuja compra está conferida: não vinculados (FC2-EX-21). */
+  possibleRefunds: LinkedRefund[]
+  /** Há cadastro de identificadores do dono. */
+  ownerConfigured: boolean
   /**
    * Itens que mudam saldo já conferido (FC2-EX-19), gravados ou não; na simulação, também os
    * duplicados forçáveis que mudariam. No máximo 100.
@@ -155,9 +184,11 @@ export interface DuplicateEntry {
   transactionId: string | null
   /** `true`: reconhecido pelo conteúdo, pode ir em `forceDuplicates`. */
   forceable: boolean
+  /** Por que já existe, quando não é a mesma linha. */
+  reason?: 'TRANSFER_LEG' | 'CARD_PAYMENT'
 }
 
-export interface PossibleDuplicate extends DuplicateEntry {
+export interface PossibleDuplicate extends Omit<DuplicateEntry, 'reason'> {
   reason: 'SAME_AMOUNT' | 'DAY_SUM'
   /** O que motivou a suspeita; `transactionId` é o primeiro. */
   existing: Array<{ transactionId: string; date: string; amountCents: number; description: string }>
@@ -177,6 +208,15 @@ export interface ImportedTransfer extends TransferPair {
   /** Ids das pernas; `null` onde ainda não foi gravada. */
   outgoingId: string | null
   incomingId: string | null
+  /** `par`: os dois lados existiam; `identificador`: cadastro do dono; `escolha`: do dono. */
+  origin: 'par' | 'identificador' | 'escolha'
+}
+
+export interface UnpairedTransfer extends ImportedLine {
+  written: boolean
+  reason: UnpairedReason | null
+  /** Contas que podem ser a outra ponta. */
+  candidates: Array<{ id: string; accountName: string }>
 }
 
 export interface ImportedCardPayment extends ImportedLine {
@@ -277,6 +317,10 @@ async function findContentDuplicates(
   accountId: (entry: PlannedEntry) => string | undefined,
   fromFileBatch: boolean,
   paymentLike: ReadonlySet<number>,
+  /** Linhas que podem ser a perna de uma transferência já criada, com as contas aceitas. */
+  legLike: ReadonlyMap<number, ReadonlySet<string> | null>,
+  cashIds: readonly string[],
+  clean: (text: string) => string,
 ) {
   const incoming: Array<{ index: number; entry: ContentEntry }> = []
   planned.forEach((item, index) => {
@@ -288,7 +332,7 @@ async function findContentDuplicates(
         accountId: id,
         date: item.date,
         amount: signedAmount(item),
-        descriptions: [item.description],
+        descriptions: [clean(item.description)],
         notes: item.notes,
       },
     })
@@ -307,23 +351,59 @@ async function findContentDuplicates(
         })
       : []
 
-  // Pagamento de fatura já registrado (ex.: por `pagar_fatura`) é o mesmo movimento.
+  // Pagamento de fatura já registrado (ex.: por `pagar_fatura`) e perna de transferência já
+  // criada são o mesmo movimento, com até um dia de diferença.
   const claimed = new Set<string>()
-  for (const { index, entry } of incoming) {
-    if (!paymentLike.has(index)) continue
-    const found = rows.find(
-      (row) =>
+  const legs = new Map<number, ExistingEntry>()
+  const around = async (ids: readonly string[], wanted: boolean) =>
+    wanted && period && ids.length > 0
+      ? deps.batches.listEntries(userId, {
+          accountIds: ids,
+          from: new Date(period.from.getTime() - DAY_MS),
+          to: new Date(period.to.getTime() + DAY_MS),
+        })
+      : []
+  const paymentRows = await around(accountIds, paymentLike.size > 0)
+  const legRows = await around(cashIds, legLike.size > 0)
+  const apart = (a: Date, b: Date) => Math.abs(Date.parse(isoDay(a)) - Date.parse(isoDay(b)))
+  const otherAccount = (leg: ExistingEntry) =>
+    legRows.find((row) => row.transferId === leg.transferId && row.id !== leg.id)?.accountId
+  // Mesmo dia primeiro, depois a folga.
+  for (const slack of [0, DAY_MS]) {
+    for (const { index, entry } of incoming) {
+      const usable = (row: ExistingEntry) =>
         !claimed.has(row.id) &&
-        row.kind === 'CARD_PAYMENT' &&
         row.status !== 'PLANNED' &&
-        !(row.importHash && hashed.has(row.importHash)) &&
         row.accountId === entry.accountId &&
         row.amount === entry.amount &&
-        isoDay(row.date) === isoDay(entry.date),
-    )
-    if (!found) continue
-    claimed.add(found.id)
-    paid.set(index, found.id)
+        apart(row.date, entry.date) <= slack
+      if (paymentLike.has(index) && !paid.has(index)) {
+        const found = paymentRows.find(
+          (row) =>
+            row.kind === 'CARD_PAYMENT' &&
+            !(row.importHash && hashed.has(row.importHash)) &&
+            usable(row),
+        )
+        if (found) {
+          claimed.add(found.id)
+          paid.set(index, found.id)
+        }
+      }
+      const accepted = legLike.get(index)
+      if (accepted === undefined || legs.has(index) || paid.has(index)) continue
+      // Perna que um arquivo desta conta já confirmou não absorve outra linha.
+      const leg = legRows.find((row) => {
+        if (row.kind !== 'TRANSFER' || !row.transferId || row.importHash || !usable(row)) {
+          return false
+        }
+        const other = otherAccount(row)
+        return other !== undefined && (accepted === null || accepted.has(other))
+      })
+      if (leg) {
+        claimed.add(leg.id)
+        legs.set(index, leg)
+      }
+    }
   }
 
   const candidates = rows
@@ -342,10 +422,12 @@ async function findContentDuplicates(
     )
     .map((row) => ({
       ...row,
-      descriptions: [row.description, row.rawDescription],
+      descriptions: [row.description, row.rawDescription].map((text) =>
+        text === null ? null : clean(text),
+      ),
       onlyPossible: !fromFileBatch && !row.fromFile,
     }))
-  const open = incoming.filter(({ index }) => !paid.has(index))
+  const open = incoming.filter(({ index }) => !paid.has(index) && !legs.has(index))
   const content = matchByContent(open, candidates)
 
   // O que sobrou pode ser um valor lançado dividido no mesmo dia.
@@ -368,7 +450,7 @@ async function findContentDuplicates(
       parts.map((part) => part.id),
     )
   }
-  return { ...content, daySum, paid, rows }
+  return { ...content, daySum, paid, legs, rows }
 }
 
 const DAY_MS = 86_400_000
@@ -420,7 +502,9 @@ const transferNotice = (
   pair: TransferPair,
   legs: { outgoingId: string; incomingId: string } | null,
   createdId: string | null = null,
+  origin: ImportedTransfer['origin'] = 'par',
 ): ImportedTransfer => ({
+  origin,
   externalId: pair.externalId,
   outgoing: pair.outgoing,
   otherId: pair.otherId,
@@ -454,6 +538,9 @@ function pairImportedRefunds(
     ]
   }
   const refunded = new Set(rows.flatMap((row) => row.refundOfId ?? []))
+  const reconciled = new Set(
+    rows.filter((row) => row.status === 'RECONCILED').map((row) => `id:${row.id}`),
+  )
   const refunds = open.flatMap((entry) =>
     entry.ledgerKind === 'ADJUSTMENT' && entry.tags.includes(REFUND_TAG)
       ? sideOf(entry, entry.externalId)
@@ -475,13 +562,19 @@ function pairImportedRefunds(
   ]
   const found = new Map<
     string,
-    { purchase: LinkedRefund['purchase']; purchaseExternalId: string | null }
+    {
+      purchase: LinkedRefund['purchase']
+      purchaseExternalId: string | null
+      /** A compra está conferida: não vincular. */
+      reconciled: boolean
+    }
   >()
   for (const [refund, key] of pairRefunds(refunds, purchases)) {
     const purchase = purchases.find((item) => item.key === key)!
     const isNew = key.startsWith('new:')
     found.set(refund, {
       purchaseExternalId: isNew ? key.slice(4) : null,
+      reconciled: reconciled.has(key),
       purchase: {
         transactionId: isNew ? null : key.slice(3),
         date: isoDay(purchase.date),
@@ -600,6 +693,35 @@ export async function importEntries(
 
   const dryRun = input.dryRun ?? false
   const { planned, issues } = planEntries(source, input.entries)
+  const identifiers = (await deps.ownerIdentifiers?.(ctx.userId)) ?? NO_IDENTIFIERS
+  const ownerConfigured = hasIdentifiers(identifiers)
+  const clean = (text: string) => (ownerConfigured ? scrubOwner(text, identifiers) : text)
+  // Sobre o texto recebido, antes de qualquer corte; o arquivo já vem decidido.
+  const matches = new Map<string, OwnerMatch>(input.ownerMatches ?? [])
+  if (ownerConfigured) {
+    for (const entry of input.entries) {
+      const found = matchOwner(entry.description ?? '', identifiers)
+      const id = entry.externalId?.trim()
+      if (found && id && !matches.has(id)) matches.set(id, found)
+    }
+  }
+  for (const entry of planned) entry.description = clean(entry.description)
+  // Na resposta, o identificador de linha do dono não carrega a descrição.
+  // A chave de linha de arquivo traz um pedaço da descrição; a do lote é de quem a enviou.
+  const carriesName = (id: string) =>
+    input.batch !== undefined || scrubOwner(id, identifiers, { anywhere: true }) !== id
+  const alias = new Map<string, string>(
+    planned
+      .filter((entry) => matches.has(entry.externalId) && carriesName(entry.externalId))
+      .map((entry) => [entry.externalId, `proprio-${entry.importHash.slice(0, 20)}`] as const),
+  )
+  const byAlias = new Map([...alias].map(([id, name]) => [name, id] as const))
+  const internal = (id: string) => byAlias.get(id.trim()) ?? id.trim()
+  const respond = (value: ImportEntriesResult): ImportEntriesResult => {
+    const capped = capPeriodEntries(value)
+    if (ownerConfigured) scrubResult(capped, identifiers, alias)
+    return capped
+  }
   const period = periodOf(planned)
   const result: ImportEntriesResult = {
     dryRun,
@@ -627,6 +749,8 @@ export async function importEntries(
     recognizedCardPayments: [],
     pendingCardPayments: [],
     linkedRefunds: [],
+    possibleRefunds: [],
+    ownerConfigured,
     reconciledPeriodEntries: [],
     reconciledPeriodTotal: 0,
     skippedByReconciledPeriod: 0,
@@ -649,7 +773,34 @@ export async function importEntries(
   result.unknownAccounts = [...neededAccounts].filter(
     (key) => !accounts.has(key) && !accountsToCreate.has(key),
   )
-  if (result.unknownAccounts.length > 0) return result
+  if (result.unknownAccounts.length > 0) return respond(result)
+
+  // ---- conta escolhida pelo dono -------------------------------------------------------
+  const chosen = new Map<string, ImportAccountRef>()
+  for (const choice of input.transferAccounts ?? []) {
+    const id = internal(choice.externalId)
+    const entry = planned.find((item) => item.externalId === id)
+    const own = entry ? accounts.get(entry.accountKey) : undefined
+    const target =
+      own &&
+      eligibleAccounts(accounts.values(), own.id).find(
+        (account) =>
+          account.id === choice.account || nameKey(account.name) === nameKey(choice.account),
+      )
+    if (!entry || !own || own.type === 'CREDIT_CARD' || !target) {
+      throw new ImportError(
+        'IMPORT_INVALID_TRANSFER_ACCOUNT',
+        'Transferência: informe o identificador de uma linha de conta deste lote e outra conta sua, ativa e que não seja cartão.',
+      )
+    }
+    chosen.set(id, target)
+  }
+  const accountType = (entry: PlannedEntry) =>
+    accounts.get(entry.accountKey)?.type ?? accountsToCreate.get(entry.accountKey)?.type
+  /** Nunca vira gasto nem renda: transferência ou fica de fora. */
+  const isOwn = (entry: PlannedEntry) =>
+    chosen.has(entry.externalId) ||
+    (matches.has(entry.externalId) && accountType(entry) !== 'CREDIT_CARD')
 
   // ---- categorias ---------------------------------------------------------------------
   let categoryIndex = indexCategories(await deps.categories.list(ctx.userId))
@@ -683,10 +834,10 @@ export async function importEntries(
 
   // ---- pagamento de cartão: quais saídas são --------------------------------------------
   const cards = cardAccounts(accounts.values())
-  const marked = new Set(input.cardPaymentIds ?? [])
+  const marked = new Set((input.cardPaymentIds ?? []).map(internal))
   const paymentCards = new Map<number, ImportAccountRef[]>()
   planned.forEach((entry, index) => {
-    if (entry.ledgerKind !== 'EXPENSE' || !settleable(entry)) return
+    if (entry.ledgerKind !== 'EXPENSE' || !settleable(entry) || isOwn(entry)) return
     const isMarked =
       marked.has(entry.externalId) ||
       (deps.conciliation !== undefined && isCardPaymentLine(entry.description))
@@ -694,6 +845,37 @@ export async function importEntries(
       isMarked || deps.conciliation ? payableCards(entry.description, isMarked, cards) : null
     if (found) paymentCards.set(index, found)
   })
+
+  // ---- quais linhas podem ser uma perna já criada ---------------------------------------
+  const business = new Set<string>()
+  if (planned.some(isOwn)) {
+    for (const account of accounts.values()) {
+      if (account.type === 'BUSINESS') business.add(account.id)
+    }
+    for (const id of (await deps.businessAccountIds?.(ctx.userId)) ?? []) business.add(id)
+  }
+  const legLike = new Map<number, ReadonlySet<string> | null>()
+  planned.forEach((entry, index) => {
+    const account = accountOf(entry)
+    if (!account || account.type === 'CREDIT_CARD' || !isOwn(entry)) return
+    const target = chosen.get(entry.externalId)
+    const match = matches.get(entry.externalId)!
+    // A perna já existe: conta sem marca não é descartada pela instituição que a linha cita.
+    const candidates = target
+      ? [target]
+      : [
+          ...candidateAccounts(match, account, accounts.values(), business),
+          ...candidateAccounts(
+            { ...match, institution: null },
+            account,
+            accounts.values(),
+            business,
+          ).filter((candidate) => !cardBrandOf(candidate)),
+        ]
+    // Sem candidata (ex.: banco que não reconhecemos), a perna já criada vale por si.
+    legLike.set(index, candidates.length > 0 ? new Set(candidates.map((c) => c.id)) : null)
+  })
+  const cashIds = [...accounts.values()].filter((a) => a.type !== 'CREDIT_CARD').map((a) => a.id)
 
   const content = await findContentDuplicates(
     deps,
@@ -703,13 +885,13 @@ export async function importEntries(
     (entry) => accountOf(entry)?.id,
     input.batch !== undefined,
     new Set(paymentCards.keys()),
+    legLike,
+    cashIds,
+    clean,
   )
   const existing = new Set(hashed)
-  const force = new Set((input.forceDuplicates ?? []).map((id) => id.trim()))
-  const confirm = new Set([
-    ...force,
-    ...(input.confirmPossibleDuplicates ?? []).map((id) => id.trim()),
-  ])
+  const force = new Set((input.forceDuplicates ?? []).map(internal))
+  const confirm = new Set([...force, ...(input.confirmPossibleDuplicates ?? []).map(internal)])
   const forced: string[] = []
   /** Possíveis duplicados sem confirmação: não entram. */
   const held = new Set<string>()
@@ -742,9 +924,14 @@ export async function importEntries(
         existing.add(entry.importHash)
       }
     }
-    if (paid !== undefined) existing.add(entry.importHash)
+    const leg = content.legs.get(index)
+    if (paid !== undefined || leg) existing.add(entry.importHash)
     if (existing.has(entry.importHash)) {
-      result.duplicateEntries.push(describe(entry, same ?? paid ?? null, same !== undefined))
+      result.duplicateEntries.push({
+        ...describe(entry, same ?? paid ?? leg?.id ?? null, same !== undefined),
+        ...(paid !== undefined ? { reason: 'CARD_PAYMENT' as const } : {}),
+        ...(leg ? { reason: 'TRANSFER_LEG' as const } : {}),
+      })
     }
     if (!suspects) return
     needsConfirm.add(entry.importHash)
@@ -827,30 +1014,173 @@ export async function importEntries(
     if (!plan.pay) pend(item, plan)
   }
 
+  /** Linhas do dono que ficam de fora. */
+  const left = new Set<string>()
   const skipped = (entry: PlannedEntry) =>
-    !isOpen(entry) || withheld.has(entry.importHash) || pending.has(entry.importHash)
+    !isOpen(entry) ||
+    withheld.has(entry.importHash) ||
+    pending.has(entry.importHash) ||
+    left.has(entry.importHash)
   const paymentOf = (entry: PlannedEntry) => {
     const plan = payments.get(entry.externalId)
     return plan?.pay && !skipped(entry) ? plan : null
   }
 
+  // ---- transferência com o próprio dono (FC2-EX-21) -------------------------------------
+  const ownItems: OwnItem[] = []
+  const notEligible: PlannedEntry[] = []
+  for (const entry of planned) {
+    if (!isOwn(entry) || skipped(entry)) continue
+    const item = settleable(entry)
+    if (item && deps.conciliation) {
+      ownItems.push({
+        ...item,
+        match: matches.get(entry.externalId) ?? null,
+        chosen: chosen.get(entry.externalId) ?? null,
+      })
+    } else notEligible.push(entry)
+  }
+  const others = planned.flatMap((entry) => {
+    const item = settleable(entry)
+    return item && !isOwn(entry) && !skipped(entry) && !paymentOf(entry) ? [item] : []
+  })
+  const conciliation = deps.conciliation && { ...deps.conciliation, scrub: clean }
+  const own = conciliation
+    ? await planOwnTransfers(conciliation, ctx.userId, {
+        items: ownItems,
+        others,
+        accounts: [...accounts.values()],
+        business,
+        reconciledUntil: limits,
+        isOwnerText: (text) => ownerConfigured && matchOwner(text, identifiers) !== null,
+      })
+    : { plans: new Map<string, OwnPlan>(), taken: new Set<string>() }
+  /** Segundo item do lote: gravado junto com o primeiro. */
+  const partners = new Set<string>()
+  const unpaired = (entry: PlannedEntry, reason: UnpairedReason) => {
+    left.add(entry.importHash)
+    const account = accountOf(entry)
+    result.unpairedTransfers.push({
+      externalId: entry.externalId,
+      date: isoDay(entry.date),
+      amountCents: signedAmount(entry),
+      description: entry.description,
+      account: account?.name ?? accountsToCreate.get(entry.accountKey)!.name,
+      written: false,
+      reason,
+      candidates: eligibleAccounts(accounts.values(), account?.id ?? '').map((c) => ({
+        id: c.id,
+        accountName: c.name,
+      })),
+    })
+  }
+  for (const entry of notEligible) unpaired(entry, 'NOT_ELIGIBLE')
+  for (const entry of planned) {
+    const plan = own.plans.get(entry.externalId)
+    if (!plan) continue
+    if (plan.type === 'UNPAIRED') unpaired(entry, plan.reason)
+    else if (plan.type === 'PERIOD') {
+      left.add(entry.importHash)
+      result.reconciledPeriodEntries.push(periodEntry(entry, plan.account.name, plan.until, false))
+      result.skippedByReconciledPeriod += 1
+    } else if (plan.type === 'POSSIBLE') {
+      left.add(entry.importHash)
+      result.possibleTransfers.push(
+        ...plan.pairs.map((pair) => ({
+          ...transferNotice(pair, null, null, 'identificador'),
+          reason: pair.reason,
+          written: false,
+          amountSigned: signedAmount(entry),
+        })),
+      )
+    } else if (plan.type === 'PARTNER') partners.add(entry.importHash)
+  }
+
   // ---- transferência entre contas próprias ---------------------------------------------
   const movements = planned.flatMap((entry) => {
     const item = settleable(entry)
-    return item && !skipped(entry) && !paymentOf(entry) && entry.ledgerKind !== 'ADJUSTMENT'
+    return item &&
+      !isOwn(entry) &&
+      !skipped(entry) &&
+      !paymentOf(entry) &&
+      entry.ledgerKind !== 'ADJUSTMENT'
       ? [item]
       : []
   })
-  const transfers: TransferPlans = deps.conciliation
-    ? await planTransfers(deps.conciliation, ctx.userId, movements, [...accounts.values()], limits)
+  // Linha já usada como outra perna de uma transferência do dono não entra sozinha.
+  const paired = new Set(
+    [...own.plans.values()].flatMap((plan) =>
+      plan.type === 'CREATE' && plan.partner ? [plan.partner.entry.externalId] : [],
+    ),
+  )
+  const transfers: TransferPlans = conciliation
+    ? await planTransfers(
+        conciliation,
+        ctx.userId,
+        movements.filter((item) => !paired.has(item.entry.externalId)),
+        [...accounts.values()],
+        limits,
+        own.taken,
+      )
     : { convert: new Map(), possible: [], unpaired: [] }
+  const origins = new Map<string, ImportedTransfer['origin']>()
+  for (const [id, plan] of own.plans) {
+    if (plan.type !== 'CONVERT') continue
+    transfers.convert.set(id, plan.pair)
+    origins.set(id, plan.origin)
+  }
+  const creating = (entry: PlannedEntry) => {
+    const plan = own.plans.get(entry.externalId)
+    return plan?.type === 'CREATE' ? plan : null
+  }
+  /** Itens já resolvidos pela criação de uma transferência. */
+  const settledOwn = (entry: PlannedEntry) =>
+    creating(entry) !== null || partners.has(entry.importHash)
 
   // ---- compra e estorno -----------------------------------------------------------------
   const refunds = pairImportedRefunds(
-    planned.filter((entry) => !skipped(entry) && !transfers.convert.has(entry.externalId)),
+    planned.filter(
+      (entry) => !isOwn(entry) && !skipped(entry) && !transfers.convert.has(entry.externalId),
+    ),
     content.rows,
     accounts,
   )
+  for (const [id, refund] of refunds) {
+    if (!refund.reconciled) continue
+    refunds.delete(id)
+    const entry = planned.find((item) => item.externalId === id)!
+    result.possibleRefunds.push({
+      ...lineOf({ entry, account: accountOf(entry)! }),
+      purchase: refund.purchase,
+    })
+  }
+  const unpairedLines = transfers.unpaired.map((item) => ({
+    ...lineOf(item),
+    written: true,
+    reason: null,
+    candidates: eligibleAccounts(accounts.values(), item.account.id).map((c) => ({
+      id: c.id,
+      accountName: c.name,
+    })),
+  }))
+  const possibleWritten = () =>
+    transfers.possible.map((pair) => ({
+      pair,
+      amountSigned: signedAmount(planned.find((item) => item.externalId === pair.externalId)!),
+    }))
+  /** Carimba a perna reconhecida com a chave da linha: ela não absorve outra depois. */
+  const stampLegs = async () => {
+    for (const [index, leg] of content.legs) {
+      if (leg.status === 'RECONCILED' || !deps.ledger.setTransactionLinks) continue
+      try {
+        await deps.ledger.setTransactionLinks({ userId: ctx.userId }, leg.id, {
+          importHash: planned[index]!.importHash,
+        })
+      } catch (error) {
+        console.error('[imports] perna não marcada', (error as Error).name)
+      }
+    }
+  }
 
   const count = (hashesToCount: ReadonlySet<string>) =>
     planned.filter((entry) => hashesToCount.has(entry.importHash)).length
@@ -858,7 +1188,7 @@ export async function importEntries(
   if (dryRun) {
     result.duplicates = count(existing)
     result.imported =
-      planned.length - result.duplicates - withheld.size - count(held) - pending.size
+      planned.length - result.duplicates - withheld.size - count(held) - pending.size - count(left)
     // Prévia do que entraria sem categoria: o mesmo critério da gravação (ausente ou
     // desconhecida, e nenhuma regra que categorize).
     const uncategorized = planned.filter(
@@ -866,6 +1196,7 @@ export async function importEntries(
         !skipped(entry) &&
         !paymentOf(entry) &&
         !transfers.convert.has(entry.externalId) &&
+        !settledOwn(entry) &&
         !refunds.has(entry.externalId) &&
         (entry.categoryRef === null ||
           (!categoryIndex.byKey.has(entry.categoryRef) &&
@@ -891,7 +1222,15 @@ export async function importEntries(
         result.recognizedCardPayments.push(paymentNotice(settleable(entry)!, payment, null))
       }
       const pair = skipped(entry) ? undefined : transfers.convert.get(entry.externalId)
-      if (pair) result.recognizedTransfers.push(transferNotice(pair, null))
+      if (pair) {
+        result.recognizedTransfers.push(
+          transferNotice(pair, null, null, origins.get(entry.externalId)),
+        )
+      }
+      const created = skipped(entry) ? null : creating(entry)
+      if (created) {
+        result.recognizedTransfers.push(transferNotice(created.pair, null, null, created.origin))
+      }
       const refund = refunds.get(entry.externalId)
       if (refund) {
         result.linkedRefunds.push({
@@ -900,16 +1239,22 @@ export async function importEntries(
         })
       }
     }
-    result.possibleTransfers = transfers.possible.map((pair) => ({
-      ...transferNotice(pair, null),
-      reason: pair.reason,
-    }))
-    result.unpairedTransfers = transfers.unpaired.map(lineOf)
-    return capPeriodEntries(result)
+    result.possibleTransfers.push(
+      ...possibleWritten().map(({ pair, amountSigned }) => ({
+        ...transferNotice(pair, null),
+        reason: pair.reason,
+        written: true,
+        amountSigned,
+      })),
+    )
+    result.unpairedTransfers.push(...unpairedLines)
+    return respond(result)
   }
 
   // Nada a gravar por falta de decisão do dono: não cria contas, categorias nem lote vazio.
-  if (withheld.size + held.size + pending.size > 0 && planned.every(skipped)) {
+  if (withheld.size + held.size + pending.size + left.size > 0 && planned.every(skipped)) {
+    await stampLegs()
+    result.unpairedTransfers.push(...unpairedLines)
     result.duplicates = count(existing)
     const reasons = [
       result.skippedByReconciledPeriod > 0 ? 'cai em período já conferido' : null,
@@ -917,9 +1262,10 @@ export async function importEntries(
       result.pendingCardPayments.some((item) => item.reason !== 'RECONCILED_PERIOD')
         ? 'é pagamento de fatura pendente'
         : null,
+      left.size > 0 ? 'é transferência sem a outra conta definida' : null,
     ].filter(Boolean)
     result.notice = `Nada novo foi gravado: o que falta ${reasons.join(' ou ')}.`
-    return capPeriodEntries(result)
+    return respond(result)
   }
 
   for (const [key, account] of accountsToCreate) {
@@ -957,8 +1303,9 @@ export async function importEntries(
   let fingerprint = batchFingerprint(source, input.entries)
   let previous = await deps.batches.findByFingerprint(ctx.userId, fingerprint)
   // Forçado depois da primeira gravação: lote próprio, para o desfazer não levar o original.
-  if (previous && forced.length > 0) {
-    fingerprint = batchFingerprint(source, input.entries, forced)
+  const extra = [...forced, ...chosen.keys()]
+  if (previous && extra.length > 0) {
+    fingerprint = batchFingerprint(source, input.entries, extra)
     previous = await deps.batches.findByFingerprint(ctx.userId, fingerprint)
   }
   const batch =
@@ -982,7 +1329,11 @@ export async function importEntries(
         )
       : null
   const fresh = planned.filter(
-    (entry) => !skipped(entry) && !paymentOf(entry) && !transfers.convert.has(entry.externalId),
+    (entry) =>
+      !skipped(entry) &&
+      !paymentOf(entry) &&
+      !settledOwn(entry) &&
+      !transfers.convert.has(entry.externalId),
   )
   const outcomes = await classifyEntries(
     deps,
@@ -1015,7 +1366,7 @@ export async function importEntries(
       result.duplicates += 1
       continue
     }
-    if (skipped(entry)) continue
+    if (skipped(entry) || partners.has(entry.importHash)) continue
     const account = accounts.get(entry.accountKey)!
     const category = categoryOf(entry)
     const rule = byHash.get(entry.importHash)
@@ -1093,18 +1444,67 @@ export async function importEntries(
         }
         continue
       }
+      const created = creating(entry)
+      if (created) {
+        const { other, partner, origin } = created
+        const outgoing = signedAmount(entry) < 0
+        const mine = { importHash: entry.importHash, importBatchId: batch.id }
+        const theirs = {
+          importBatchId: batch.id,
+          ...(partner ? { importHash: partner.entry.importHash } : {}),
+        }
+        const done = await gated(() =>
+          deps.conciliation!.ledger.createTransfer(
+            { userId: ctx.userId },
+            {
+              sourceAccountId: outgoing ? account.id : other.id,
+              destinationAccountId: outgoing ? other.id : account.id,
+              amount: Math.abs(entry.ledgerAmount),
+              date: new Date(`${created.pair.from.date}T12:00:00.000Z`),
+              description: entry.description,
+              notes: entry.notes,
+              tags: entry.tags.filter((tag) => tag !== REFUND_TAG),
+              status: entry.status,
+              source: 'IMPORT',
+              outgoing: outgoing ? mine : theirs,
+              incoming: outgoing ? theirs : mine,
+            },
+          ),
+        )
+        result.imported += partner ? 2 : 1
+        result.recognizedTransfers.push(
+          transferNotice(
+            created.pair,
+            { outgoingId: done.outgoing.id, incomingId: done.incoming.id },
+            null,
+            origin,
+          ),
+        )
+        log.push(
+          { type: 'TRANSFER_CREATED', transactionId: done.outgoing.id },
+          { type: 'TRANSFER_CREATED', transactionId: done.incoming.id },
+        )
+        continue
+      }
       const pair = transfers.convert.get(entry.externalId)
       if (pair) {
         try {
-          const done = await gated(() =>
-            createAsTransfer(deps.conciliation!, ctx.userId, pair, data),
-          )
+          const done = await gated(() => createAsTransfer(conciliation!, ctx.userId, pair, data))
           result.imported += 1
-          result.recognizedTransfers.push(transferNotice(pair, done))
+          result.recognizedTransfers.push(
+            transferNotice(pair, done, null, origins.get(entry.externalId)),
+          )
           log.push({
             type: 'TRANSFER_CONVERTED',
             transactionId: done.createdId,
-            original: done.original,
+            // O histórico do lote não guarda o nome nem o CNPJ do dono.
+            original: {
+              ...done.original,
+              description: clean(done.original.description),
+              rawDescription:
+                done.original.rawDescription === null ? null : clean(done.original.rawDescription),
+              notes: done.original.notes === null ? null : clean(done.original.notes),
+            },
           })
           continue
         } catch (error) {
@@ -1115,6 +1515,16 @@ export async function importEntries(
                 error.code === 'LEDGER_RECONCILED_LOCKED' ||
                 error.code === 'LEDGER_TXN_NOT_FOUND'))
           if (!refused) throw error
+          // Linha do dono nunca entra sozinha como gasto ou renda.
+          if (isOwn(entry)) {
+            result.possibleTransfers.push({
+              ...transferNotice(pair, null, null, origins.get(entry.externalId)),
+              reason: 'REFUSED',
+              written: false,
+              amountSigned: signedAmount(entry),
+            })
+            continue
+          }
           // O lançamento entra sozinho e o par fica para o dono decidir.
           transfers.possible.push({ ...pair, reason: 'REFUSED' })
         }
@@ -1153,11 +1563,16 @@ export async function importEntries(
       })
     }
   }
-  result.possibleTransfers = transfers.possible.map((pair) => ({
-    ...transferNotice(pair, null, createdByExternalId.get(pair.externalId) ?? null),
-    reason: pair.reason,
-  }))
-  result.unpairedTransfers = transfers.unpaired.map(lineOf)
+  result.possibleTransfers.push(
+    ...possibleWritten().map(({ pair, amountSigned }) => ({
+      ...transferNotice(pair, null, createdByExternalId.get(pair.externalId) ?? null),
+      reason: pair.reason,
+      written: true,
+      amountSigned,
+    })),
+  )
+  result.unpairedTransfers.push(...unpairedLines)
+  await stampLegs()
 
   const merged = await matchCreated(deps, ctx.userId, createdIds, result)
   // O previsto que absorveu a compra herda o estorno dela.
@@ -1188,7 +1603,7 @@ export async function importEntries(
       result.issues.length > 0
         ? result.issues
             .slice(0, 50)
-            .map((issue) => ({ index: issue.index, message: issue.message }))
+            .map((issue) => ({ index: issue.index, message: clean(issue.message) }))
         : null,
     ...(merged.length > 0 ? { mergedManualCount: merged.length } : {}),
     ...(merged.length + log.length > 0
@@ -1216,5 +1631,5 @@ export async function importEntries(
   } else if (earlier) {
     result.notice = `O lote ${batch.id} já tinha lançamentos de um envio anterior: desfazê-lo apaga também aqueles.`
   }
-  return capPeriodEntries(result)
+  return respond(result)
 }

@@ -137,7 +137,13 @@ function parse(lines: readonly string[]): ParseResult {
     const amountCents = known.sign * Math.abs(cents(value)) || 0
     if (amountCents > 0) day.in += amountCents
     else day.out -= amountCents
-    report.rows.push({ date: day.date, amountCents, description, hints })
+    report.rows.push({
+      date: day.date,
+      amountCents,
+      description,
+      hints,
+      ...(description !== full && { original: full }),
+    })
   })
 
   for (const { date, line, declaredIn, declaredOut, ...sum } of days) {

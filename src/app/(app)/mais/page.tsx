@@ -18,6 +18,8 @@ import { Chip, GlassCard, ListRow } from '@/components/fc'
 import { PreferenceSettings } from '@/components/fc/privacy/preference-settings'
 import { ScreenHeader } from '@/components/shell'
 
+import { OwnerIdentifiersCard } from './owner-identifiers-card'
+
 export const metadata: Metadata = { title: 'Mais' }
 
 /** Destinos do Mais; sem `href` ainda não existe a tela (aparece como "Em breve"). */
@@ -67,6 +69,7 @@ export default function MaisPage() {
         })}
       </GlassCard>
       <PreferenceSettings />
+      <OwnerIdentifiersCard />
     </>
   )
 }

@@ -1,6 +1,6 @@
 ---
 estado: real
-fonte: src/server/modules/imports/, scripts/import-batch.ts (tasks FC2-EX-01, FC2-F4-01, FC2-EX-20); decisão em ADR-033
+fonte: src/server/modules/imports/, scripts/import-batch.ts (tasks FC2-EX-01, FC2-F4-01, FC2-EX-20, FC2-EX-21); decisão em ADR-033
 ultima-revisao: 2026-12-27
 ---
 
@@ -53,7 +53,7 @@ bytes (até 4 MB, nunca em disco)
 ### Regras
 - **Chave de dedupe**: `source = arquivo-<id da conta>` e `externalId = AAAA-MM-DD:centavos:DESCRICAO[:pNdeM]:ocorrencia`. A descrição é normalizada (maiúsculas, sem acento, sem pontuação, 40 caracteres); a parcela entra à parte para a parcela do mês seguinte não virar duplicata; a ocorrência separa compras idênticas no mesmo dia. Arquivos diferentes com período sobreposto deduplicam linha a linha. `normalizeForHash` não pode mudar depois que houver dados importados.
 - **Sinal**: negativo vira `expense`; positivo vira `income`, ou `refund` quando a conta é cartão, o parser marca estorno ou a descrição começa com "Estorno".
-- **Fora da importação** (contados em `ignored`, detalhados em `ignoredLines`/`linhasDeixadasDeFora`, aviso `NON_SPENDING_IGNORED`): pagamento de fatura (na conta, a saída segue as regras de pagamento de fatura abaixo), transferência entre contas próprias, dinheiro de empréstimo e linhas de valor zero. O reconhecimento é pela descrição (`domain/file/classify.ts`), em qualquer formato: na conta, "FATURA PAGA" no começo e "PAGAMENTO/PAGTO FATURA" seguido do fim do texto, de um número, de "cartão", de uma bandeira ou de um emissor de cartão; na fatura, "PAGAMENTO/PAGTO/PGTO" no começo, sozinho ou seguido de "recebido", "efetuado", "obrigado", "fatura", "débito", "boleto", "on line" ou "com saldo"; e "MESMA TITULARIDADE", "ENTRE CONTAS", aplicação e resgate de investimento. "PAGTO FATURA" de luz, telefone ou internet é gasto e entra. Transferência para outra conta do dono descrita só com o nome do titular **não** é reconhecida e entra como gasto ou renda.
+- **Fora da importação** (contados em `ignored`, detalhados em `ignoredLines`/`linhasDeixadasDeFora`, aviso `NON_SPENDING_IGNORED`): pagamento de fatura (na conta, a saída segue as regras de pagamento de fatura abaixo), transferência entre contas próprias, dinheiro de empréstimo e linhas de valor zero. O reconhecimento é pela descrição (`domain/file/classify.ts`), em qualquer formato: na conta, "FATURA PAGA" no começo e "PAGAMENTO/PAGTO FATURA" seguido do fim do texto, de um número, de "cartão", de uma bandeira ou de um emissor de cartão; na fatura, "PAGAMENTO/PAGTO/PGTO" no começo, sozinho ou seguido de "recebido", "efetuado", "obrigado", "fatura", "débito", "boleto", "on line" ou "com saldo"; e "MESMA TITULARIDADE", "ENTRE CONTAS", aplicação e resgate de investimento. "PAGTO FATURA" de luz, telefone ou internet é gasto e entra. Transferência para outra conta do dono descrita só com o nome do titular só é reconhecida com o cadastro preenchido (ver "Contraparte que é o próprio dono"); sem ele, entra como gasto ou renda.
 - **Descrição**: CPF e CNPJ (mascarados ou não), agência, conta, final de cartão, chave Pix e e-mail são removidos antes de gravar e de montar a chave, em todos os formatos.
 - **Parcela**: vem do parser ou do rótulo "Parcela N/M" na descrição. Em fatura com ciclo conhecido (PDF), a parcela N listada com a data da compra é gravada N-1 meses depois, sempre dentro do ciclo do documento (do dia seguinte ao fechamento anterior até o fechamento). Fatura Nubank sem a linha de período fica sem ciclo, e a data não muda. Com fechamento nos dias 29 a 31 o começo calculado do ciclo pode errar em até 3 dias; a chave guarda a data do arquivo. Em OFX e CSV a data fica como veio.
 - **Planilha de cartão com compra positiva**: quando a maioria das linhas é positiva e o dono não enviou mapeamento, o sinal do arquivo é invertido (aviso `SIGN_INVERTED`), e a compra entra como despesa. Empate entre positivas e negativas não inverte.
@@ -94,12 +94,36 @@ Não é gravado: vem com os lançamentos que motivaram a suspeita, e `skippedByP
 
 **Transferência entre contas próprias.** Usa o motor de sugestões (`matching`: mesmo valor, contas diferentes fora cartão, até 1 dia). Converte na mesma transação quando o par é único (`ambiguous: false`) com um lançamento já gravado, **as duas** descrições indicam transferência (termo de Pix/TED/DOC/transferência ou o nome da outra conta), o outro lado não está conciliado nem tem vínculo e nenhum saldo conferido mudaria (`recognizedTransfers`). Havendo sinal em algum lado mas faltando uma condição, o item entra como gasto ou renda e o par vai para `possibleTransfers`, com o motivo. Item sem par que fala em transferência vai para `unpairedTransfers`. Com datas diferentes, as duas pernas ficam na data da saída. Linhas com "mesma titularidade" ou "entre contas" continuam fora, como antes.
 
-**Pagamento de fatura.** É a saída de conta com "pagamento de fatura" ou um Pix, TED ou boleto cuja contraparte (o trecho logo depois do primeiro " - ") é a própria instituição de um cartão do dono (marca do emissor ou do nome da conta, `lib/brands`). Nunca é gravada como gasto. Vira pagamento de verdade quando o motor de sugestões aponta uma fatura sem ambiguidade e o valor é o total em aberto, ou todas as possíveis são do mesmo cartão (parcial). Senão fica em `pendingCardPayments` com os cartões e faturas candidatos; use `pagar_fatura`. Pagamento já registrado (mesma conta, dia e valor) é reconhecido como já existente. Cartão com o dia conferido: fica pendente sem a liberação.
+**Pagamento de fatura.** É a saída de conta com "pagamento de fatura" ou um Pix, TED ou boleto cuja contraparte (o trecho logo depois do primeiro " - ") é a própria instituição de um cartão do dono (marca do emissor ou do nome da conta, `lib/brands`). Nunca é gravada como gasto. Vira pagamento de verdade quando o motor de sugestões aponta uma fatura sem ambiguidade e o valor é o total em aberto, ou todas as possíveis são do mesmo cartão (parcial). Senão fica em `pendingCardPayments` com os cartões e faturas candidatos; use `pagar_fatura`. Pagamento já registrado (mesma conta e valor, até 1 dia de diferença; por `pagar_fatura`, tela ou importação) é reconhecido como já existente (`reason: CARD_PAYMENT`). O pendente traz o aviso de que o saldo da conta fica diferente do banco até usar `pagar_fatura`. Cartão com o dia conferido: fica pendente sem a liberação.
 
 **Compra e estorno** (conta, não cartão). O estorno ganha `refundOfId` quando há uma só compra da mesma conta, de mesmo valor, no dia ou até 7 dias antes, cuja descrição ele contém, e essa compra não tem outro estorno possível (`domain/refund-pair.ts`; `linkedRefunds`). Sem categoria própria, ele acompanha a da compra nos relatórios e no orçamento, mesmo categorizada depois. Estorno importado antes da compra não é vinculado.
 - Estorno em conta de cartão vira ajuste e não é vinculado a nenhuma fatura (comportamento do `importEntries`): o total da fatura no app fica maior que o do banco.
 - OFX de cartão enviado para conta corrente é aceito (o OFX não chega ao use-case com o tipo da conta de origem).
 - A conta de destino é resolvida pelo nome dentro do `importEntries`; duas contas que só diferem por maiúsculas se confundem.
+
+## Contraparte que é o próprio dono (FC2-EX-21)
+
+Vale para os três caminhos quando o [cadastro de identificadores](identificadores-do-dono.md) está preenchido; a regra de "bate" está lá. Linha que bate, em conta que não é cartão, **nunca** é gravada como gasto ou renda.
+
+**Outra conta certa.** Candidatas: contas ativas do dono, fora cartões e a própria; se casou por CNPJ, só as PJ (tipo `BUSINESS` ou a de faturamento do perfil MEI); se casou por nome e a conta do arquivo é PJ, só as não PJ; se a linha cita um banco, a marca da conta (emissor ou nome) tem de ser a mesma. Banco citado e não reconhecido não casa com conta nenhuma. Ordem de decisão (`application/settle-own.ts`):
+
+1. Perna de transferência já criada na conta (mesmo valor com sinal, até 1 dia, sem chave de importação, outra ponta aceita): a linha é "já existente" (`reason: TRANSFER_LEG`), sem confirmação e sem forçar. A perna recebe a chave da linha e não absorve outra.
+2. O outro lado já existe como gasto ou renda com cara de transferência: converte (um único par, outra conta candidata, sem conciliado, sem vínculo, sem mudar saldo conferido); senão lista em `possibleTransfers` (`written: false`) e a linha fica de fora.
+3. Outra ponta no mesmo lote: um par só, com as duas chaves.
+4. Uma única candidata sem lançamento de mesmo valor no período: cria as duas pernas (`origin: identificador`).
+5. Senão: `unpairedTransfers` com `written: false` e as contas; nada é gravado.
+
+`transferAccounts` (tools: `contasDasTransferencias`) define a conta de uma linha sem par (`origin: escolha`); recusa cartão, a própria conta e conta de outro (`IMPORT_INVALID_TRANSFER_ACCOUNT`).
+
+**Período conferido.** Perna que entraria até a última conferência de qualquer das duas contas não é gravada sem a liberação.
+
+**Sigilo.** Nas linhas que batem, o nome e o CNPJ viram "conta própria" no que é gravado e respondido (descrições, notas, `merge_log`, amostra de CSV). Em linha de arquivo, o identificador respondido é um apelido `proprio-...`; a chave de dedupe não muda. Sem cadastro, nada disso se aplica.
+
+**Desfazer** o lote apaga as duas pernas que ele criou (`merge_log`: `TRANSFER_CREATED`).
+
+**Conferidos (casos 3, 4 e 5).** Outro lado conciliado não é convertido; cartão conferido não recebe pagamento; estorno de compra conciliada não é vinculado (`possibleRefunds` / `estornosPossiveis`).
+
+**Limites.** Cartão fica fora da regra (Pix no crédito segue como antes). Nome cortado pelo banco não casa. Uma transferência real repetida, de mesmo valor e em até 1 dia de outra ainda não confirmada pelo arquivo desta conta, é absorvida por ela.
 
 ## Período conferido (FC2-EX-19)
 

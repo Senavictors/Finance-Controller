@@ -40,6 +40,7 @@ export {
   createReconciliationService,
   type ReconciliationService,
 } from './application/reconciliation-service'
+export { comparableBalance } from './domain/reconciliation'
 export type { BalanceAsOf } from './application/get-balance-as-of'
 export type { FindSuspectsInput, SuspectsResult } from './application/find-suspects'
 export type {

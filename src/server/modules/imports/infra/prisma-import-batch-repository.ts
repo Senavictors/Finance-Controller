@@ -105,6 +105,7 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
         kind: row.kind,
         tags: row.tags,
         refundOfId: row.refundOfId,
+        transferId: row.transferId,
       }))
     },
 

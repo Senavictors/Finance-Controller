@@ -15,4 +15,6 @@ export interface MatchingDeps {
   >
   /** Parcela de cartão/empréstimo ou conciliação ligada ao lançamento. */
   hasDependents: SeriesRepository['hasDependents']
+  /** Tira o nome e o CNPJ do dono do que a conversão grava (FC2-EX-21). */
+  scrub?: (text: string) => string
 }

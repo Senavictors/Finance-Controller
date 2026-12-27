@@ -48,6 +48,11 @@ export interface ParsedRowHints {
 }
 
 export interface ParsedRow {
+  /**
+   * Texto da linha antes da remoção de dados sensíveis, só quando difere. Vive em memória, para
+   * reconhecer o próprio dono (FC2-EX-21): nunca é gravado, registrado nem devolvido.
+   */
+  original?: string
   /** Dia do lançamento ao meio-dia UTC (ADR-002). */
   date: Date
   /** Centavos inteiros com sinal: saída < 0, entrada > 0. Em fatura, compra é negativa. */

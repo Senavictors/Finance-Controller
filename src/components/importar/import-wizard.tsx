@@ -125,6 +125,11 @@ export function ImportWizard({ accounts }: { accounts: ImportAccountOption[] }) 
           preview={state.preview}
           forced={state.forced}
           onToggleForced={flow.toggleForced}
+          transferOptions={accounts.filter(
+            (item) => item.type !== 'CREDIT_CARD' && item.id !== state.accountId,
+          )}
+          transferAccounts={state.transferAccounts}
+          onChooseTransferAccount={flow.setTransferAccount}
           allowReconciled={state.allowReconciled}
           onToggleReconciled={flow.toggleReconciled}
           committing={state.status === 'committing'}

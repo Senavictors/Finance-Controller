@@ -6,6 +6,7 @@ import type {
   TxnSource,
 } from '@/server/modules/ledger'
 import type { MatchingDeps } from '@/server/modules/matching'
+import type { OwnerIdentifiers } from '@/server/modules/owner-identifiers/domain/identifiers'
 import type { MatchIncomingResult } from '@/server/modules/recurring'
 import type { RulesService } from '@/server/modules/rules'
 
@@ -137,6 +138,11 @@ export type MergeLogEntry =
       original: ConvertedOriginal
     }
   | {
+      /** Transferência que o lote criou do zero (FC2-EX-21): uma entrada por perna. */
+      type: 'TRANSFER_CREATED'
+      transactionId: string
+    }
+  | {
       type: 'CARD_PAYMENT_CREATED'
       /** Perna de saída, na conta. */
       transactionId: string
@@ -186,6 +192,7 @@ export interface ExistingEntry {
   kind?: TxnKind
   tags?: string[]
   refundOfId?: string | null
+  transferId?: string | null
 }
 
 export interface ImportBatchRepository {
@@ -256,6 +263,10 @@ export interface ImportDeps {
   ) => Promise<ReadonlyMap<string, Date>>
   /** Matching com previstos (ADR-020); ausente desliga. */
   matchPlanned?: (userId: string, transactionId: string) => Promise<MatchIncomingResult>
+  /** Cadastro do dono (FC2-EX-21); ausente ou vazio mantém o comportamento sem cadastro. */
+  ownerIdentifiers?: (userId: string) => Promise<OwnerIdentifiers>
+  /** Contas PJ além das do tipo `BUSINESS` (a de faturamento do perfil MEI). */
+  businessAccountIds?: (userId: string) => Promise<readonly string[]>
   /** Regras de categorização (FC2-F4-03); sem elas o lançamento entra como veio. */
   rules?: Pick<RulesService, 'classify'>
 }

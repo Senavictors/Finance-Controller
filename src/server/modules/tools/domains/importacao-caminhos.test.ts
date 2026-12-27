@@ -104,6 +104,7 @@ function setup() {
     undoBatch: (userId, input) => undoImportBatch(undoDeps, userId, input),
     listCsvMappings: async () => [],
     removeCsvMapping: async () => true,
+    ownerIdentifiers: async () => ({ names: [], cnpjs: [] }),
   }
   const call = (name: string, args: unknown) =>
     IMPORTACAO_TOOLS.find((tool) => tool.name === name)!.run(

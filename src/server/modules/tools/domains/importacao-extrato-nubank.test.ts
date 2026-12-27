@@ -167,6 +167,7 @@ function setup() {
     undoBatch: (userId, input) => undoImportBatch(undoDeps, userId, input),
     listCsvMappings: async () => [],
     removeCsvMapping: async () => true,
+    ownerIdentifiers: async () => ({ names: [], cnpjs: [] }),
   }
   const run = (name: string, args: unknown) =>
     withPeriodLock(

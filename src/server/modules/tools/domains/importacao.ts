@@ -18,7 +18,13 @@ import type {
 } from '@/server/modules/imports/application/ports'
 import type { UndoImportResult, UndoItem } from '@/server/modules/imports/application/undo-batch'
 
-import { CONFIRM_DUPLICATES_HELP, possibleDuplicate, settlementReport } from '../import-report'
+import {
+  CONFIRM_DUPLICATES_HELP,
+  TRANSFER_ACCOUNTS_HELP,
+  duplicateReason,
+  possibleDuplicate,
+  settlementReport,
+} from '../import-report'
 import { ToolError, defineTool, norm, reais } from '../kit'
 import type { DomainTool } from '../kit'
 
@@ -30,6 +36,8 @@ export interface ImportacaoDeps {
   undoBatch(userId: string, input: { batchId: string; dryRun: boolean }): Promise<UndoImportResult>
   listCsvMappings(userId: string): Promise<SavedCsvMapping[]>
   removeCsvMapping(userId: string, accountId: string): Promise<boolean>
+  /** Só para contar: os valores não saem em resposta nenhuma. */
+  ownerIdentifiers(userId: string): Promise<{ names: string[]; cnpjs: string[] }>
 }
 
 const item = ({ transactionId, date, amountCents, description }: UndoItem) => ({
@@ -45,6 +53,7 @@ const duplicate = (entry: ImportFileResult['duplicateEntries'][number]) => ({
   valor: reais(entry.amountCents),
   descricao: entry.description,
   lancamentoId: entry.transactionId,
+  ...duplicateReason(entry.reason),
 })
 
 const discarded = (entry: ImportFileResult['duplicateEntries'][number]) => ({
@@ -108,6 +117,16 @@ const importFileSchema = z.object({
     .max(100)
     .optional()
     .describe(CONFIRM_DUPLICATES_HELP),
+  contasDasTransferencias: z
+    .array(
+      z.object({
+        identificador: z.string().min(1).max(300),
+        conta: z.string().min(1).max(60),
+      }),
+    )
+    .max(100)
+    .optional()
+    .describe(TRANSFER_ACCOUNTS_HELP),
   dryRun: z.boolean().default(true).describe('true: só a prévia, nada é gravado.'),
 })
 
@@ -119,6 +138,8 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
     'Reenviar o mesmo arquivo não duplica. Também é reconhecido o que já entrou por importar_lancamentos, pela tela ou por tool com a mesma conta, data, valor e descrição: aparece em duplicados e não é gravado.',
     'possiveisDuplicados (outra descrição, ou a soma de lançamentos do dia) NÃO é gravado: mostre ao dono e reenvie com confirmarPossiveisDuplicados só o que for outro lançamento.',
     'Na prévia, as listas abaixo dizem o que SERÁ feito. transferenciasReconhecidas: par sem ambiguidade com outra conta, vira transferência (converte o lado existente). transferenciasPossiveis: confirme com o dono e use aplicar_sugestao_de_transferencia. transferenciasSemPar: falta importar o outro lado. pagamentosDeFaturaReconhecidos: saída na conta e crédito no cartão. pagamentosDeFaturaPendentes: não gravado, use pagar_fatura. estornosVinculados: estorno ligado à compra, sai da categoria dela.',
+    'Contraparte que é o próprio dono (situacao_dos_identificadores_do_dono) nunca vira gasto nem renda: vira transferência ou fica em transferenciasSemPar (gravado=false); resolva com contasDasTransferencias.',
+    'Diga ao dono o saldoDivergenteDoBanco e siga o oQueFazer de cada item.',
     'A simulação lista os duplicados: se algum for compra legítima repetida (confirme com o dono), reenvie o mesmo arquivo com forcarDuplicados contendo o identificador dele. Reenvio do mesmo item nunca é forçado (podeForcar false), e repetir a chamada não grava de novo.',
     'A resposta da gravação traz loteId; desfazer_importacao desfaz o lote. Se nada novo foi gravado, loteId vem null, aviso explica e loteAnteriorId aponta a importação original: não a desfaça por causa disso.',
     'CSV com colunas não reconhecidas devolve precisaDeMapeamento com os cabeçalhos: repita com mapping. PDF protegido por senha só pela tela: não peça a senha.',
@@ -139,6 +160,10 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
         saveMapping: args.saveMapping,
         forceDuplicates: args.forcarDuplicados,
         confirmPossibleDuplicates: args.confirmarPossiveisDuplicados,
+        transferAccounts: args.contasDasTransferencias?.map((choice) => ({
+          externalId: choice.identificador,
+          account: choice.conta,
+        })),
         dryRun: args.dryRun,
       })
       return {
@@ -218,6 +243,24 @@ const importFileTool = defineTool<ImportacaoDeps, typeof importFileSchema>({
 
 export const IMPORTACAO_TOOLS: DomainTool<ImportacaoDeps>[] = [
   importFileTool,
+
+  defineTool<ImportacaoDeps, z.ZodObject<Record<string, never>>>({
+    name: 'situacao_dos_identificadores_do_dono',
+    title: 'Situação dos identificadores do dono',
+    description:
+      'Diz só se o cadastro (nome e CNPJ do MEI) está preenchido e quantos itens tem. Ele serve para a importação reconhecer transferências entre contas do dono. Só o dono preenche, na tela; não peça os valores na conversa.',
+    write: false,
+    schema: z.object({}),
+    async run(deps, ctx) {
+      const { names, cnpjs } = await deps.ownerIdentifiers(ctx.userId)
+      return {
+        configurado: names.length + cnpjs.length > 0,
+        quantidadeDeNomes: names.length,
+        quantidadeDeCnpjs: cnpjs.length,
+        instrucao: 'Preencha no app, em Mais → Meus identificadores.',
+      }
+    },
+  }),
 
   defineTool<ImportacaoDeps, z.ZodObject<{ limite: z.ZodOptional<z.ZodNumber> }>>({
     name: 'listar_importacoes',

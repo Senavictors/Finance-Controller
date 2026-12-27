@@ -5,6 +5,7 @@ export const IMPORT_ERROR_CODES = [
   'IMPORT_INVALID_CATEGORY',
   'IMPORT_BATCH_NOT_FOUND',
   'IMPORT_NOT_UNDOABLE',
+  'IMPORT_INVALID_TRANSFER_ACCOUNT',
 ] as const
 export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number]
 

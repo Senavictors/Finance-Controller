@@ -14,6 +14,13 @@ export function ImportDone({ result, onReset }: { result: ImportResult; onReset:
   const { uncategorized, error } = result.counts
   // O servidor responde 200 mesmo quando o ledger recusa lançamentos: isso não é sucesso.
   const nothingImported = result.counts.new === 0
+  const leftOut = new Set(
+    [
+      ...(result.unpairedTransfers ?? []).filter((item) => !item.written),
+      ...(result.possibleTransfers ?? []).filter((item) => !item.written),
+      ...(result.pendingCardPayments ?? []),
+    ].map((item) => item.externalId),
+  ).size
 
   return (
     <GlassCard padding="lg" className="flex flex-col items-center gap-3 text-center">
@@ -37,6 +44,12 @@ export function ImportDone({ result, onReset }: { result: ImportResult; onReset:
         <Banner
           tone="pend"
           title={`${plural(result.skippedByReconciledPeriod, 'lançamento ficou', 'lançamentos ficaram')} de fora por cair em período já conferido.`}
+        />
+      ) : null}
+      {leftOut > 0 ? (
+        <Banner
+          tone="pend"
+          title={`${plural(leftOut, 'linha ficou', 'linhas ficaram')} de fora (transferência sem par ou fatura pendente): o saldo difere do banco até resolver.`}
         />
       ) : null}
       {uncategorized > 0 ? (

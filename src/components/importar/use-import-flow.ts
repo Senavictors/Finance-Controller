@@ -47,6 +47,8 @@ export interface FlowState {
   preview: ImportResult | null
   /** Duplicados da prévia que o dono marcou para gravar mesmo assim. */
   forced: string[]
+  /** Conta escolhida (id) para cada linha de transferência que ficou de fora. */
+  transferAccounts: Record<string, string>
   /** O dono mandou gravar também o que cai em período conferido. */
   allowReconciled: boolean
   result: ImportResult | null
@@ -69,6 +71,7 @@ export type FlowAction =
   | { type: 'FAILED'; requestId: number; code: string; message?: string; details?: unknown }
   | { type: 'TOGGLE_FORCED'; externalId: string }
   | { type: 'TOGGLE_RECONCILED' }
+  | { type: 'SET_TRANSFER_ACCOUNT'; externalId: string; accountId: string }
   | { type: 'RESET' }
 
 export const initialFlowState: FlowState = {
@@ -83,6 +86,7 @@ export const initialFlowState: FlowState = {
   mappingError: null,
   preview: null,
   forced: [],
+  transferAccounts: {},
   allowReconciled: false,
   result: null,
   error: null,
@@ -114,6 +118,8 @@ export function importableCount(
   preview: ImportResult | null,
   forced: readonly string[],
   allowReconciled: boolean,
+  /** Linhas de fora que ganharam conta. */
+  chosenTransfers = 0,
 ): number {
   // Forçado em período conferido não entra sem a liberação.
   const held = allowReconciled
@@ -125,6 +131,7 @@ export function importableCount(
     (preview?.counts.new ?? 0) +
     forced.length -
     held +
+    chosenTransfers +
     (allowReconciled ? (preview?.skippedByReconciledPeriod ?? 0) : 0)
   )
 }
@@ -135,7 +142,12 @@ export function canCommit(state: FlowState): boolean {
     (state.status === 'previewReady' || retrying) &&
     state.file !== null &&
     state.accountId !== null &&
-    importableCount(state.preview, state.forced, state.allowReconciled) > 0
+    importableCount(
+      state.preview,
+      state.forced,
+      state.allowReconciled,
+      Object.keys(state.transferAccounts).length,
+    ) > 0
   )
 }
 
@@ -218,6 +230,7 @@ export function importFlowReducer(state: FlowState, action: FlowAction): FlowSta
         requestId: action.requestId,
         preview: null,
         forced: [],
+        transferAccounts: {},
         allowReconciled: false,
         error: null,
         passwordError: null,
@@ -231,6 +244,13 @@ export function importFlowReducer(state: FlowState, action: FlowAction): FlowSta
           ? state.forced.filter((id) => id !== action.externalId)
           : [...state.forced, action.externalId],
       }
+    case 'SET_TRANSFER_ACCOUNT': {
+      if (committing || !state.preview) return state
+      const transferAccounts = { ...state.transferAccounts }
+      if (action.accountId) transferAccounts[action.externalId] = action.accountId
+      else delete transferAccounts[action.externalId]
+      return { ...state, transferAccounts }
+    }
     case 'TOGGLE_RECONCILED':
       if (committing || !state.preview) return state
       return { ...state, allowReconciled: !state.allowReconciled }
@@ -260,6 +280,14 @@ function requestFrom(state: FlowState, dryRun: boolean): ImportRequest | null {
     password: state.password,
     mapping: state.mapping,
     forceDuplicates: dryRun ? [] : state.forced,
+    ...(!dryRun && Object.keys(state.transferAccounts).length > 0
+      ? {
+          transferAccounts: Object.entries(state.transferAccounts).map(([externalId, account]) => ({
+            externalId,
+            account,
+          })),
+        }
+      : {}),
     ...(!dryRun && state.allowReconciled ? { allowReconciledPeriod: true } : {}),
   }
 }
@@ -323,6 +351,8 @@ export function useImportFlow({ onImported }: { onImported: () => void }) {
     submitMapping: (mapping: CsvMapping) => changeAndPreview({ type: 'SET_MAPPING', mapping }),
     toggleForced: (externalId: string) => dispatch({ type: 'TOGGLE_FORCED', externalId }),
     toggleReconciled: () => dispatch({ type: 'TOGGLE_RECONCILED' }),
+    setTransferAccount: (externalId: string, accountId: string) =>
+      dispatch({ type: 'SET_TRANSFER_ACCOUNT', externalId, accountId }),
     editMapping: () => dispatch({ type: 'EDIT_MAPPING' }),
     commit: () => void send(state, 'commit'),
     retry: () => void send(state, state.error?.stage ?? 'preview'),

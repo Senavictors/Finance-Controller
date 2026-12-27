@@ -227,14 +227,14 @@ export interface TransferPlans {
   unpaired: SettleItem[]
 }
 
-const sideOf = (movement: CashMovement): TransferSide => ({
+export const sideOf = (movement: CashMovement): TransferSide => ({
   accountName: movement.accountName,
   date: movement.date,
   description: movement.description,
 })
 
 /** Lançamentos das contas (fora cartões) que ainda podem virar perna, e os conciliados. */
-async function existingMovements(
+export async function existingMovements(
   conc: MatchingDeps,
   userId: string,
   accounts: ReadonlyMap<string, string>,
@@ -268,7 +268,7 @@ async function existingMovements(
 }
 
 /** Tem estorno, parcela ou aporte: o ledger recusaria a conversão. */
-function hasLinks(conc: MatchingDeps, userId: string, id: string): Promise<boolean> {
+export function hasLinks(conc: MatchingDeps, userId: string, id: string): Promise<boolean> {
   return conc.ledger.runInTransaction({ userId }, async (uow) => {
     const refunds = await uow.listTransactions({ refundOfId: id, limit: 1 })
     return refunds.items.length > 0 || (await conc.hasDependents([id], uow.tx))
@@ -276,7 +276,7 @@ function hasLinks(conc: MatchingDeps, userId: string, id: string): Promise<boole
 }
 
 /** Converter move o lado existente para a data da saída: muda algum saldo conferido? */
-function changesConferred(
+export function changesConferred(
   sides: ReadonlyArray<{
     account: ImportAccountRef
     before: { date: Date; status: TxnStatus }
@@ -300,6 +300,8 @@ export async function planTransfers(
   items: readonly SettleItem[],
   accounts: readonly ImportAccountRef[],
   reconciledUntil: (accountIds: string[]) => Promise<ReadonlyMap<string, Date>>,
+  /** Lançamentos já tomados pelas transferências com o dono (FC2-EX-21). */
+  taken: ReadonlySet<string> = new Set(),
 ): Promise<TransferPlans> {
   const plans: TransferPlans = { convert: new Map(), possible: [], unpaired: [] }
   if (items.length === 0) return plans
@@ -333,7 +335,7 @@ export async function planTransfers(
   )
   const suggestions = suggestTransfers([
     ...[...fresh.values()].map((item) => item.movement),
-    ...existing,
+    ...existing.filter((movement) => !taken.has(movement.id)),
   ])
   const byId = new Map(existing.map((movement) => [movement.id, movement]))
   const limits = await reconciledUntil([...cash.keys()])

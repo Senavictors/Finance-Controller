@@ -8,6 +8,8 @@ import {
   runUndoImport,
 } from '@/server/modules/imports/service'
 
+import { loadOwnerIdentifiers } from '@/server/modules/owner-identifiers/infra/service'
+
 import type { ImportacaoDeps } from './importacao'
 
 export function getImportacaoDeps(): ImportacaoDeps {
@@ -21,5 +23,6 @@ export function getImportacaoDeps(): ImportacaoDeps {
     undoBatch: runUndoImport,
     listCsvMappings: listSavedCsvMappings,
     removeCsvMapping: removeSavedCsvMapping,
+    ownerIdentifiers: loadOwnerIdentifiers,
   }
 }

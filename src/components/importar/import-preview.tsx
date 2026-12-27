@@ -1,6 +1,6 @@
 import { AmountText, Banner, Button, GlassCard } from '@/components/fc'
 
-import type { ImportResult } from './api-types'
+import type { ImportAccountOption, ImportResult } from './api-types'
 import { ImportDuplicates } from './import-duplicates'
 import { ImportReconciled } from './import-reconciled'
 import { ImportSettlements } from './import-settlements'
@@ -29,6 +29,9 @@ export function ImportPreview({
   preview,
   forced,
   onToggleForced,
+  transferOptions = [],
+  transferAccounts = {},
+  onChooseTransferAccount,
   allowReconciled = false,
   onToggleReconciled,
   committing,
@@ -41,6 +44,9 @@ export function ImportPreview({
   /** Duplicados marcados para gravar mesmo assim. */
   forced: string[]
   onToggleForced: (externalId: string) => void
+  transferOptions?: ImportAccountOption[]
+  transferAccounts?: Record<string, string>
+  onChooseTransferAccount?: (externalId: string, accountId: string) => void
   allowReconciled?: boolean
   onToggleReconciled?: () => void
   committing: boolean
@@ -54,7 +60,12 @@ export function ImportPreview({
   const warnings = groupWarnings(preview.warnings)
   const strong = warnings.filter((warning) => warning.strong)
   const notes = warnings.filter((warning) => !warning.strong)
-  const toImport = importableCount(preview, forced, allowReconciled)
+  const toImport = importableCount(
+    preview,
+    forced,
+    allowReconciled,
+    Object.keys(transferAccounts).length,
+  )
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -96,7 +107,13 @@ export function ImportPreview({
         ) : null}
       </GlassCard>
 
-      <ImportSettlements preview={preview} />
+      <ImportSettlements
+        preview={preview}
+        accounts={transferOptions}
+        chosen={transferAccounts}
+        disabled={committing}
+        onChoose={(externalId, accountId) => onChooseTransferAccount?.(externalId, accountId)}
+      />
 
       <ImportReconciled
         entries={preview.reconciledPeriodEntries ?? []}

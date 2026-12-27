@@ -69,6 +69,27 @@ export interface ImportTransfer {
   amountCents: number
 }
 
+export interface ImportUnpairedTransfer {
+  externalId: string
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  /** `false`: ficou de fora; o dono escolhe a outra conta. */
+  written: boolean
+}
+
+export interface ImportPossibleTransfer {
+  /** A da linha do arquivo. */
+  externalId: string
+  from: { accountName: string; date: string; description: string }
+  to: { accountName: string; date: string; description: string }
+  outgoing: boolean
+  written: boolean
+  /** Centavos, assinado, da linha do arquivo. */
+  amountSigned: number
+}
+
 export interface ImportCardPaymentLine {
   externalId: string
   date: string
@@ -100,6 +121,8 @@ export interface ImportResult {
   duplicateEntries: ImportDuplicate[]
   possibleDuplicates: ImportPossibleDuplicate[]
   recognizedTransfers?: ImportTransfer[]
+  unpairedTransfers?: ImportUnpairedTransfer[]
+  possibleTransfers?: ImportPossibleTransfer[]
   recognizedCardPayments?: ImportCardPaymentLine[]
   /** Pagamentos de fatura que não serão gravados. */
   pendingCardPayments?: ImportCardPaymentLine[]

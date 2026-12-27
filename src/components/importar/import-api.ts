@@ -13,6 +13,8 @@ export interface ImportRequest {
   password?: string
   mapping?: CsvMapping | null
   forceDuplicates?: string[]
+  /** Conta da outra ponta escolhida para linhas sem par. */
+  transferAccounts?: Array<{ externalId: string; account: string }>
   /** Grava também o que cai em período já conferido. */
   allowReconciledPeriod?: boolean
 }
@@ -37,6 +39,9 @@ export function buildImportForm(request: ImportRequest): FormData {
   if (request.mapping) form.append('mapping', JSON.stringify(request.mapping))
   if (request.forceDuplicates?.length) {
     form.append('forceDuplicates', JSON.stringify(request.forceDuplicates))
+  }
+  if (request.transferAccounts?.length) {
+    form.append('transferAccounts', JSON.stringify(request.transferAccounts))
   }
   return form
 }
