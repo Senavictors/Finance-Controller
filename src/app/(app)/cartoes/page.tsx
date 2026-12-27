@@ -6,6 +6,7 @@ import { validateSession } from '@/server/auth'
 import { getAccountsService } from '@/server/modules/accounts/service'
 import { isCardConfigured, isCardsError, type CardOverview } from '@/server/modules/cards'
 import { getCardsService } from '@/server/modules/cards/service'
+import { getLedgerService } from '@/server/modules/ledger/service'
 
 import { CardNotConfigured, CardOverviewView, CardStrip, NoCards } from './_components/cards-view'
 import { buildActionsData, type ActionsData } from './actions-ui'
@@ -51,6 +52,14 @@ export default async function CartoesPage({
   }
 
   let actions: ActionsData | undefined
+  const refunds = overview
+    ? Object.fromEntries(
+        await getLedgerService().summarizeRefunds(
+          { userId: session.userId },
+          overview.selected.items.map((item) => item.txn),
+        ),
+      )
+    : {}
   if (overview) {
     // O serviço de cartões não lista compras; a composição das tools já faz essa leitura.
     const { getCartoesDeps } = await import('@/server/modules/tools/domains/cartoes-deps')
@@ -64,7 +73,7 @@ export default async function CartoesPage({
       <div className="flex min-w-0 flex-col gap-6">
         <CardStrip cards={cards} selectedId={card.id} />
         {overview ? (
-          <CardOverviewView overview={overview} actions={actions} />
+          <CardOverviewView overview={overview} actions={actions} refunds={refunds} />
         ) : (
           <CardNotConfigured name={card.name} />
         )}

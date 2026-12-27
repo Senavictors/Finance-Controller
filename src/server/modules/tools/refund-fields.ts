@@ -30,11 +30,33 @@ export function refundedFields(amount: number, refunds: readonly LinkedRefundLin
   }
 }
 
+/** As partes de um reembolso: cada gasto e o valor dele, o ligado e o que falta. */
+export function partFields(
+  parts: ReadonlyArray<{
+    amountCents: number
+    expense: { id: string; date: Date; description: string; accountName: string }
+  }>,
+  missing: number,
+) {
+  return {
+    partes: parts.map(({ expense, amountCents }) => ({
+      gastoId: expense.id,
+      data: toDay(expense.date),
+      descricao: expense.description,
+      conta: expense.accountName,
+      valor: reais(amountCents),
+    })),
+    valorLigado: reais(parts.reduce((sum, part) => sum + part.amountCents, 0)),
+    faltaLigar: reais(missing),
+  }
+}
+
 export function refundFields(txn: ReportTxn) {
   const role = refundRole(txn)
   return {
     ...(role ? { papel: role } : {}),
     ...(txn.refundOf ? { estornoDe: expenseRef(txn.refundOf) } : {}),
+    ...(txn.missingCents !== undefined ? partFields(txn.parts ?? [], txn.missingCents) : {}),
     ...refundedFields(txn.amount, txn.refunds ?? []),
   }
 }

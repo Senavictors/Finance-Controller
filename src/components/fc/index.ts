@@ -19,7 +19,7 @@ export type { ChipProps, ChipTone } from './chip'
 export { Segmented } from './segmented'
 export type { SegmentedProps, SegmentedOption } from './segmented'
 
-export { RefundTag } from './refund-tag'
+export { RefundTag, ReturnedDetail, REFUND_SITUATION_LABEL } from './refund-tag'
 export type { RefundTagLabel } from './refund-tag'
 
 export { ListRow } from './list-row'

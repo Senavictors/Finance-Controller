@@ -69,6 +69,32 @@ describe('tela Cartões (SSR)', () => {
     expect(html).toContain('Estorno')
   })
 
+  it('compra com estorno ganha o selo, o valor riscado e voltou/ficou (FC2-EX-22)', async () => {
+    const env = makeCardsEnv()
+    const purchase = await env.svc.createCardPurchase(ctx, {
+      accountId: 'card',
+      amount: 10_000,
+      date: day('2026-10-03'),
+      description: 'sintetico-compra',
+    })
+    const overview = await env.svc.getCardOverview(ctx, 'card')
+    const id = purchase.installments[0]!.transactionId
+    const view = (situation: 'estornado' | 'estornado-em-parte') =>
+      render(
+        createElement(CardOverviewView, {
+          overview,
+          refunds: { [id]: { situation, returnedCents: 4_000, remainingCents: 6_000 } },
+        }),
+      )
+    const part = view('estornado-em-parte')
+    for (const text of ['Estornado em parte', 'line-through', 'voltou', 'ficou', '60,00']) {
+      expect(part).toContain(text)
+    }
+    const full = view('estornado')
+    expect(full).toContain('>Estornado<')
+    expect(full).not.toContain('voltou')
+  })
+
   it('estados vazio, não configurado e faixa de cartões', () => {
     expect(render(createElement(NoCards))).toContain('href="/mais/contas"')
     expect(render(createElement(CardNotConfigured, { name: 'Cartão Exemplo' }))).toContain(

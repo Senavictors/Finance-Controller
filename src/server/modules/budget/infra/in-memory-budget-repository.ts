@@ -142,7 +142,8 @@ export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore
             !row.seriesId &&
             !row.refundOfSeriesId &&
             (row.kind === 'EXPENSE' ||
-              (row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE') ||
+              (row.kind === 'INCOME' &&
+                (row.refundOf?.kind === 'EXPENSE' || Boolean(row.allocations?.length))) ||
               (row.kind === 'ADJUSTMENT' && row.tags?.includes(REFUND_TAG) === true)),
         )
         .map((row) => {

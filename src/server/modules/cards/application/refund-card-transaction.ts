@@ -80,9 +80,15 @@ export async function refundCardTransaction(
     if (!current)
       throw new CardsError('TRANSACTION_NOT_FOUND', 'Lançamento original não encontrado.')
     // Tudo o que já voltou desta compra, inclusive o vinculado por fora (FC2-EX-22).
-    const previous = (await listAllTransactions(uow, { refundOfId: current.id })).filter(
-      (txn) => txn.amount > 0,
-    )
+    const previous = [
+      ...(await listAllTransactions(uow, { refundOfId: current.id })).filter(
+        (txn) => txn.amount > 0,
+      ),
+      // Partes de reembolso também ocupam o teto da compra.
+      ...(await uow.listRefundAllocations({ expenseIds: [current.id] })).map((part) => ({
+        amount: part.amountCents,
+      })),
+    ]
     const { refundableAfter } = validateRefund({
       original: current,
       previousRefunds: previous,

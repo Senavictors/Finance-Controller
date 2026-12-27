@@ -21,7 +21,12 @@ import {
   unlinkRefund,
   type ApplyRefundsInput,
   type SuggestRefundsInput,
+  setRefundParts,
+  summarizeRefunds,
 } from './refund-links'
+import type { RefundPart } from '@/server/modules/reports/domain/refund'
+import type { LedgerTxn } from '../domain/types'
+import type { RefundAllocationFilter } from './ports'
 import { setTransactionLinks, type SetTransactionLinksOptions } from './set-links'
 import { setReviewState } from './set-review-state'
 import { runInTransaction, type LedgerUnitOfWork } from './unit-of-work'
@@ -74,10 +79,18 @@ export function createLedgerService(deps: LedgerDeps) {
     setReviewState: (ctx: LedgerContext, id: string, patch: ReviewStatePatch) =>
       setReviewState(deps, ctx, id, patch),
     getRefundLinks: (ctx: LedgerContext, id: string) => getRefundLinks(deps, ctx, id),
-    /** Liga um estorno ou reembolso ao gasto (só o `refundOfId` muda). */
-    linkRefund: (ctx: LedgerContext, refundId: string, expenseId: string) =>
-      linkRefund(deps, ctx, refundId, expenseId),
-    unlinkRefund: (ctx: LedgerContext, refundId: string) => unlinkRefund(deps, ctx, refundId),
+    /** Liga um estorno ou reembolso ao gasto; só o vínculo muda. */
+    linkRefund: (ctx: LedgerContext, refundId: string, expenseId: string, amountCents?: number) =>
+      linkRefund(deps, ctx, refundId, expenseId, amountCents),
+    /** Substitui as partes de um reembolso dividido. */
+    setRefundParts: (ctx: LedgerContext, refundId: string, parts: readonly RefundPart[]) =>
+      setRefundParts(deps, ctx, refundId, parts),
+    unlinkRefund: (ctx: LedgerContext, refundId: string, expenseId?: string) =>
+      unlinkRefund(deps, ctx, refundId, expenseId),
+    summarizeRefunds: (ctx: LedgerContext, txns: readonly LedgerTxn[]) =>
+      summarizeRefunds(deps, ctx, txns),
+    listRefundAllocations: (ctx: LedgerContext, filter: RefundAllocationFilter) =>
+      deps.repo.listRefundAllocations(ctx.userId, filter),
     listRefundTargets: (
       ctx: LedgerContext,
       refundId: string,

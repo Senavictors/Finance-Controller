@@ -72,14 +72,23 @@ Removido: `atualizar_lancamento` não aceita mais `status: "RECONCILED"`. Confer
 
 ### Estornos e reembolsos (FC2-EX-22)
 
-Regra e validações em [`../domain/ledger.md`](../domain/ledger.md). Para ligar antigos: `sugerir_vinculos_de_estorno`, mostrar a lista ao dono e só então `aplicar_vinculos_de_estorno` com `dryRun: false` (o padrão é `true`). `pares` limita a gravação a `[{ estornoId, gastoId }]`; a resposta lista o que foi ligado e o recusado, com o motivo. Reembolso de outra pessoa nunca passa pela rotina: o dono escolhe o gasto e a ligação é `vincular_estorno`.
+Regra e validações em [`../domain/ledger.md`](../domain/ledger.md). Para ligar antigos: `sugerir_vinculos_de_estorno`, mostrar a lista ao dono e só então `aplicar_vinculos_de_estorno` com `dryRun: false` (o padrão é `true`). `pares` limita a gravação a `[{ estornoId, gastoId }]`; a resposta lista o que foi ligado e o recusado, com o motivo. Reembolso de outra pessoa nunca passa pela rotina: o dono escolhe o gasto e a ligação é `vincular_estorno`. A sugestão e a simulação listam em `reembolsosALigar` (`reembolso`, `valorLigado`, `faltaLigar`) os que ainda têm sobra; é só informativo.
+
+Reembolso dividido. Valores de entrada em centavos; respostas em reais.
+
+| Tool | Argumentos | Resposta |
+| --- | --- | --- |
+| `vincular_estorno` | `estornoId` e um dos dois: `partes: [{ gastoId, valorCents }]` (só reembolso; substitui o conjunto) ou `gastoId` com `valorCents` opcional (cria ou altera só a parte dele; sem valor, o máximo que cabe) | com `gastoId`: `ok`, `estornoId`, `gastoId`, `jaExistia`, `valorDaParte`, `faltaLigar`, `aindaCabeNoGasto`; com `partes`: `ok`, `estornoId`, `jaExistia`, `partes` (`gastoId`, `valor`), `valorLigado`, `faltaLigar` |
+| `desvincular_estorno` | `estornoId`, `gastoId` opcional (só a parte dele; sem ele, tudo) | `ok`, `estornoId`, `gastoIdAnterior`, `gastosDesligados` |
+
+No estorno comum vale `gastoId`, pelo valor inteiro; `valorCents` diferente ou mais de uma parte são recusados.
 
 Campos acrescentados (nenhum foi removido):
 
 | Tool | Campos |
 | --- | --- |
-| `listar_lancamentos` | por linha: `papel` (`estorno` ou `reembolso`), `estornoDe` (`id`, `data`, `descricao`, `valor` do gasto), `estornos` (`id`, `data`, `valor`, `papel`), `situacaoDeEstorno` (`estornado` ou `estornado-em-parte`), `valorDevolvido`, `valorQueFicou`; na resposta: `totalRenda`, `totalEstornosEReembolsos`; argumento `tipoDeEntrada` (`renda` ou `estornos-e-reembolsos`) |
-| `detalhar_lancamento` | `papel`, `gastoOriginal`, `estornos`, `situacaoDeEstorno`, `valorDevolvido`, `valorQueFicou`; `estornoDe` continua sendo o id (texto) |
+| `listar_lancamentos` | por linha: `papel` (`estorno` ou `reembolso`), `estornoDe` (`id`, `data`, `descricao`, `valor` do gasto; no dividido, o gasto mais antigo, ou ausente sem parte), no reembolso `partes` (`gastoId`, `data`, `descricao`, `conta`, `valor` da parte), `valorLigado` e `faltaLigar`, no gasto `estornos` (`id`, `data`, `valor` da parte, `papel`), `situacaoDeEstorno` (`estornado` ou `estornado-em-parte`), `valorDevolvido`, `valorQueFicou`; na resposta: `totalRenda`, `totalEstornosEReembolsos`; argumento `tipoDeEntrada` (`renda` ou `estornos-e-reembolsos`) |
+| `detalhar_lancamento` | `papel`, `gastoOriginal`, no reembolso `partes`, `valorLigado`, `faltaLigar`, `estornos`, `situacaoDeEstorno`, `valorDevolvido`, `valorQueFicou`; `estornoDe` continua sendo o id (texto; no dividido, o gasto mais antigo, ou nulo) |
 | `resumo_financeiro` | `estornosEReembolsos` nos totais |
 | `relatorio_fluxo_de_caixa` | `renda` e `estornosEReembolsos` (totais e meses); `entrou` não mudou |
 | `listar_para_revisao` | `papel` |

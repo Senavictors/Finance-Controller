@@ -80,6 +80,9 @@ export function emptySummary(): SyncSummary {
 }
 
 type ListFn = (input: ListTransactionsInput) => Promise<TxnPage>
+type AllocationsFn = (filter: {
+  refundIds: readonly string[]
+}) => Promise<Array<{ refundId: string; expenseId: string; amountCents: number }>>
 
 /** Percorre todas as páginas de uma listagem. */
 export async function listAll(list: ListFn, filter: ListTransactionsInput): Promise<LedgerTxn[]> {
@@ -241,6 +244,7 @@ export async function syncDasPlanned(
  */
 export async function loadMeiRows(
   list: ListFn,
+  allocationsOf: AllocationsFn,
   accountIds: readonly string[],
   year: number,
 ): Promise<MeiLedgerRow[]> {
@@ -255,8 +259,10 @@ export async function loadMeiRows(
       from,
       to,
     })
+    const parts = await allocationsOf({ refundIds: txns.map((t) => t.id) })
     for (const t of txns) {
       rows.push({
+        allocations: parts.filter((part) => part.refundId === t.id),
         accountId: t.accountId,
         kind: t.kind,
         status: t.status,
@@ -282,12 +288,13 @@ export async function meiAccountIds(
 export async function computeMeiByMonth(
   deps: Pick<IncomeDeps, 'repo'>,
   list: ListFn,
+  allocationsOf: AllocationsFn,
   userId: string,
   profile: MeiProfileRecord,
   year: number,
 ): Promise<{ byMonth: number[]; accountIds: string[] }> {
   const accountIds = await meiAccountIds(deps, userId, profile)
-  const rows = await loadMeiRows(list, accountIds, year)
+  const rows = await loadMeiRows(list, allocationsOf, accountIds, year)
   return { byMonth: sumMeiByMonth(rows, year, new Set(accountIds)), accountIds }
 }
 

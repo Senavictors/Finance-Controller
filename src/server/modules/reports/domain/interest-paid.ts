@@ -5,7 +5,7 @@
  */
 import { monthsBetween } from './analyze'
 import { classifyCharge } from './charge-description'
-import { deltaPct, isRefund, isSettled, isWithin, shareOf } from './shared'
+import { abatementEntries, deltaPct, isRefund, isSettled, isWithin, shareOf } from './shared'
 import type { ReportTxn } from './types'
 
 export type InterestOrigin = 'loan' | 'card' | 'account' | 'iof' | 'fees' | 'penalties'
@@ -66,7 +66,7 @@ export function buildInterestReport(
   previousPeriod: { from: string; to: string },
 ): InterestReport {
   const entries: Array<{ date: Date; origin: InterestOrigin; cents: number }> = []
-  for (const txn of txns) {
+  for (const txn of txns.flatMap(abatementEntries)) {
     const origin = isCharged(txn) ? originOf(txn) : null
     if (origin) entries.push({ date: txn.date, origin, cents: -txn.amount })
   }

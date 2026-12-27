@@ -1,5 +1,5 @@
 /** Consumo por natureza (obrigatório, necessário, desejo) da categoria; a filha herda da raiz. */
-import { consumptionOf, isWithin, shareOf } from './shared'
+import { abatementEntries, consumptionOf, isWithin, shareOf } from './shared'
 import type { ReportNature, ReportTxn } from './types'
 
 export type NatureKey = ReportNature | 'NONE'
@@ -23,12 +23,15 @@ export function buildNatureSplit(
   period: { from: string; to: string },
 ): NatureSplit {
   const sums = new Map(NATURE_ORDER.map((key) => [key, { total: 0, count: 0 }]))
-  for (const txn of txns) {
+  const counted = new Set<string>()
+  for (const txn of txns.flatMap(abatementEntries)) {
     const spent = consumptionOf(txn)
     if (spent === 0 || !isWithin(txn.date, period)) continue
-    const entry = sums.get(txn.category?.nature ?? txn.rootCategory?.nature ?? 'NONE')!
+    const nature = txn.category?.nature ?? txn.rootCategory?.nature ?? 'NONE'
+    const entry = sums.get(nature)!
     entry.total += spent
-    entry.count += 1
+    if (!counted.has(`${nature}|${txn.id}`)) entry.count += 1
+    counted.add(`${nature}|${txn.id}`)
   }
   const values = [...sums.values()].map((entry) => entry.total)
   return {

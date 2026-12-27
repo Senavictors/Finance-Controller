@@ -14,6 +14,6 @@ export async function POST(request: Request, { params }: RouteContext) {
   return postRefundLink(request, (await params).id)
 }
 
-export async function DELETE(_request: Request, { params }: RouteContext) {
-  return deleteRefundLink((await params).id)
+export async function DELETE(request: Request, { params }: RouteContext) {
+  return deleteRefundLink(request, (await params).id)
 }

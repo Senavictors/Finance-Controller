@@ -10,13 +10,20 @@ export {
 export {
   PIX_TAG,
   REFUNDABLE_EXPENSE_KINDS,
+  hasRefundLink,
   isCardPaymentCredit,
   isRefund,
+  linkedCents,
+  missingCents,
+  refundParts,
+  splitRefund,
+  type RefundPart,
   refundRole,
   refundSummary,
   type RefundRole,
   type RefundSituation,
 } from './domain/refund'
+export { abatementEntries } from './domain/shared'
 export { buildInsights, monthName } from './domain/insights'
 export { merchantKey, merchantName } from './domain/merchant'
 export type {
@@ -24,6 +31,7 @@ export type {
   FinancialReport,
   Insight,
   InsightTone,
+  LinkedPart,
   MerchantTotal,
   MonthPoint,
   NamedTotal,

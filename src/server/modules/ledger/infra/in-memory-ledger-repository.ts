@@ -12,6 +12,8 @@ import type {
   LedgerAccount,
   LedgerRepository,
   LedgerTx,
+  RefundAllocationFilter,
+  RefundAllocationRow,
   ReviewStatePatch,
   TransactionHandle,
   TxnListFilter,
@@ -110,6 +112,19 @@ export class InMemoryLedgerRepository implements LedgerRepository {
   readonly accounts = new Map<string, LedgerAccount>()
   readonly balances = new Map<string, BalanceRow>()
   readonly txns = new Map<string, LedgerTxn>()
+  /** `refund_allocations`, por `refundId|expenseId`. */
+  readonly allocations = new Map<string, RefundAllocationRow & { userId: string }>()
+
+  async listRefundAllocations(
+    userId: string,
+    filter: RefundAllocationFilter,
+  ): Promise<RefundAllocationRow[]> {
+    return [...this.allocations.values()]
+      .filter((item) => item.userId === userId)
+      .filter((item) => !filter.refundIds || filter.refundIds.includes(item.refundId))
+      .filter((item) => !filter.expenseIds || filter.expenseIds.includes(item.expenseId))
+      .map(({ refundId, expenseId, amountCents }) => ({ refundId, expenseId, amountCents }))
+  }
 
   /** Ligado por `InMemoryReconciliationRepository`; sem ele não há período conferido. */
   reconciledUntil: (userId: string, accountId: string) => Date | null = () => null
@@ -333,6 +348,12 @@ export class InMemoryLedgerRepository implements LedgerRepository {
       .filter((t) => !filter.statementId || t.statementId === filter.statementId)
       .filter((t) => !filter.seriesId || t.seriesId === filter.seriesId)
       .filter((t) => !filter.refundOfId || t.refundOfId === filter.refundOfId)
+      .filter((t) => !filter.ids || filter.ids.includes(t.id))
+      .filter(
+        (t) =>
+          !filter.refundOfIds ||
+          (t.refundOfId !== null && filter.refundOfIds.includes(t.refundOfId)),
+      )
       .filter((t) => !filter.from || t.date.getTime() >= filter.from.getTime())
       .filter((t) => !filter.to || t.date.getTime() <= filter.to.getTime())
       .filter((t) => !q || t.description.toLowerCase().includes(q))
@@ -388,6 +409,41 @@ class InMemoryTx implements LedgerTx {
       if (previous) this.repo.txns.set(id, previous)
       else this.repo.txns.delete(id)
     })
+  }
+
+  private rememberAllocation(key: string): void {
+    const previous = this.repo.allocations.get(key)
+    this.remember(`r:${key}`, () => {
+      if (previous) this.repo.allocations.set(key, previous)
+      else this.repo.allocations.delete(key)
+    })
+  }
+
+  private dropAllocation(key: string): void {
+    this.rememberAllocation(key)
+    this.repo.allocations.delete(key)
+  }
+
+  listRefundAllocations(userId: string, filter: RefundAllocationFilter) {
+    return this.repo.listRefundAllocations(userId, filter)
+  }
+
+  async saveRefundAllocation(userId: string, row: RefundAllocationRow): Promise<void> {
+    if (row.amountCents <= 0) throw new Error('CHECK refund_allocations.amount_cents violado')
+    const key = `${row.refundId}|${row.expenseId}`
+    this.rememberAllocation(key)
+    this.repo.allocations.set(key, { ...row, userId })
+  }
+
+  async deleteRefundAllocations(
+    userId: string,
+    refundId: string,
+    expenseIds: readonly string[],
+  ): Promise<void> {
+    for (const expenseId of expenseIds) {
+      const key = `${refundId}|${expenseId}`
+      if (this.repo.allocations.get(key)?.userId === userId) this.dropAllocation(key)
+    }
   }
 
   private rememberBalance(accountId: string): void {
@@ -547,6 +603,10 @@ class InMemoryTx implements LedgerTx {
       if (txn && txn.userId === userId) {
         this.rememberTxn(id)
         this.repo.txns.delete(id)
+        // `ON DELETE CASCADE` das partes.
+        for (const [key, item] of this.repo.allocations) {
+          if (item.refundId === id || item.expenseId === id) this.dropAllocation(key)
+        }
         count += 1
       }
     }

@@ -5,6 +5,8 @@ import type {
   LedgerReader,
   LedgerRepository,
   LedgerTx,
+  RefundAllocationFilter,
+  RefundAllocationRow,
   ReviewStatePatch,
   TransactionHandle,
   TransactionOptions,
@@ -253,6 +255,19 @@ class PrismaLedgerReader implements LedgerReader {
     return new Map(rows.map((row) => [row.id, row.reviewSnoozedUntil!]))
   }
 
+  async listRefundAllocations(userId: string, filter: RefundAllocationFilter) {
+    if (filter.refundIds?.length === 0 || filter.expenseIds?.length === 0) return []
+    return this.db.refundAllocation.findMany({
+      where: {
+        userId,
+        ...(filter.refundIds ? { refundId: { in: [...filter.refundIds] } } : {}),
+        ...(filter.expenseIds ? { expenseId: { in: [...filter.expenseIds] } } : {}),
+      },
+      select: { refundId: true, expenseId: true, amountCents: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    })
+  }
+
   async listTransactions(userId: string, filter: TxnListFilter): Promise<TxnPage> {
     const q = filter.q?.trim()
     const rows = await this.db.transaction.findMany({
@@ -277,6 +292,10 @@ class PrismaLedgerReader implements LedgerReader {
         ...(filter.statementId ? { statementId: filter.statementId } : {}),
         ...(filter.seriesId ? { seriesId: filter.seriesId } : {}),
         ...(filter.refundOfId ? { refundOfId: filter.refundOfId } : {}),
+        ...(filter.ids ? { id: { in: [...filter.ids] } } : {}),
+        ...(filter.refundOfIds && !filter.refundOfId
+          ? { refundOfId: { in: [...filter.refundOfIds] } }
+          : {}),
         ...(filter.from || filter.to
           ? {
               date: {
@@ -342,6 +361,25 @@ class PrismaLedgerTx extends PrismaLedgerReader implements LedgerTx {
       orderBy: { id: 'asc' },
     })
     return rows.map(toLedgerTxn)
+  }
+
+  async saveRefundAllocation(userId: string, row: RefundAllocationRow): Promise<void> {
+    const { refundId, expenseId, amountCents } = row
+    await this.db.refundAllocation.upsert({
+      where: { refundId_expenseId: { refundId, expenseId }, userId },
+      create: { userId, refundId, expenseId, amountCents },
+      update: { amountCents },
+    })
+  }
+
+  async deleteRefundAllocations(
+    userId: string,
+    refundId: string,
+    expenseIds: readonly string[],
+  ): Promise<void> {
+    await this.db.refundAllocation.deleteMany({
+      where: { userId, refundId, expenseId: { in: [...expenseIds] } },
+    })
   }
 
   async insertTxns(rows: NewLedgerTxn[]): Promise<LedgerTxn[]> {

@@ -16,10 +16,14 @@ import {
   GlassCard,
   ListRow,
   ProgressBar,
+  REFUND_SITUATION_LABEL,
+  RefundTag,
+  ReturnedDetail,
 } from '@/components/fc'
 import { Section, Stat } from '@/components/insights'
 import { cn } from '@/lib/utils'
 import type { CardOverview, OverviewStatement } from '@/server/modules/cards'
+import type { ExpenseRefundSummary } from '@/server/modules/ledger'
 
 import type { ActionsData } from '../actions-ui'
 import {
@@ -445,7 +449,18 @@ function Installments({ overview }: { overview: CardOverview }) {
   )
 }
 
-function Entries({ overview, actions }: { overview: CardOverview; actions?: ActionsData }) {
+/** Situação de estorno das compras, por id do lançamento. */
+export type EntryRefunds = Readonly<Record<string, ExpenseRefundSummary>>
+
+function Entries({
+  overview,
+  actions,
+  refunds,
+}: {
+  overview: CardOverview
+  actions?: ActionsData
+  refunds?: EntryRefunds
+}) {
   const { statement, items, totals } = overview.selected
   const isCurrent = statement.statementKey === overview.current.statementKey
   const badge = statementBadge(statement)
@@ -463,19 +478,33 @@ function Entries({ overview, actions }: { overview: CardOverview; actions?: Acti
           <GlassCard padding="none" className="px-4 py-1">
             {items.map(({ txn, installment }) => {
               const entry = entryView(txn, installment)
+              const returned = refunds?.[txn.id]
               return (
                 <ActionRow
                   key={entry.id}
                   target={actions?.entries[txn.id] ? { type: 'entry', id: txn.id } : null}
                   title={entry.title}
                   subtitle={entry.subtitle}
+                  tag={
+                    returned ? (
+                      <RefundTag label={REFUND_SITUATION_LABEL[returned.situation]} />
+                    ) : null
+                  }
+                  detail={
+                    returned?.situation === 'estornado-em-parte' ? (
+                      <ReturnedDetail summary={returned} />
+                    ) : null
+                  }
                   trailing={
-                    <AmountText
-                      cents={entry.cents}
-                      tone={entry.tone}
-                      showSign={entry.showSign}
-                      className="fc-text-label"
-                    />
+                    <>
+                      {returned ? <span className="sr-only">Valor estornado: </span> : null}
+                      <AmountText
+                        cents={entry.cents}
+                        tone={entry.tone}
+                        showSign={entry.showSign}
+                        className={returned ? 'fc-text-label line-through' : 'fc-text-label'}
+                      />
+                    </>
                   }
                 />
               )
@@ -546,9 +575,11 @@ function Past({ overview }: { overview: CardOverview }) {
 export function CardOverviewView({
   overview,
   actions,
+  refunds,
 }: {
   overview: CardOverview
   actions?: ActionsData
+  refunds?: EntryRefunds
 }) {
   const content = (
     <div className="grid gap-6 lg:block lg:columns-2 lg:[&>*]:mb-6 lg:[&>*]:break-inside-avoid">
@@ -557,7 +588,7 @@ export function CardOverviewView({
       <LimitCard overview={overview} />
       <Upcoming overview={overview} selectedKey={overview.selected.statement.statementKey} />
       <Installments overview={overview} />
-      <Entries overview={overview} actions={actions} />
+      <Entries overview={overview} actions={actions} refunds={refunds} />
       <Past overview={overview} />
     </div>
   )

@@ -3,7 +3,7 @@
  * números prontos para tela e para as tools. Dinheiro em centavos inteiros.
  */
 
-import type { RefundRole, RefundSituation } from './refund'
+import type { RefundPart, RefundRole, RefundSituation } from './refund'
 
 export type ReportNature = 'MUST' | 'NEED' | 'WANT'
 
@@ -35,9 +35,33 @@ export interface ReportTxn {
   occurrenceKey?: string | null
   /** Gasto que este estorno desfaz. */
   refundOfId?: string | null
+  /** O gasto ligado; no reembolso dividido, o mais antigo. */
   refundOf?: LinkedExpense | null
-  /** Estornos e reembolsos ligados a este gasto, de qualquer período. */
+  /** Partes gravadas do reembolso dividido (ver `refundParts`). */
+  allocations?: RefundPart[]
+  /** Gastos ligados a este estorno ou reembolso, com o valor de cada parte. */
+  parts?: LinkedPart[]
+  /** Só no reembolso efetivado ou pendente: quanto falta ligar. */
+  missingCents?: number
+  /**
+   * Como o lançamento se divide nos totais, quando uma linha não basta: cada parte na categoria do
+   * gasto dela, mais a sobra. Some por `abatementEntries`, nunca as duas coisas.
+   */
+  shares?: RefundShare[]
+  /** Estornos e reembolsos ligados a este gasto, de qualquer período; `amount` é o da parte. */
   refunds?: LinkedRefundLine[]
+}
+
+export interface RefundShare {
+  amount: number
+  category: ReportCategoryRef | null
+  rootCategory: ReportCategoryRef | null
+  excludeFromBudget: boolean
+}
+
+export interface LinkedPart {
+  amountCents: number
+  expense: LinkedExpense & { accountName: string }
 }
 
 export interface LinkedExpense {
@@ -103,6 +127,8 @@ export interface TxnLine {
   refund?: boolean
   /** É renda. */
   income?: boolean
+  /** Só no reembolso com sobra: quanto falta ligar a gastos. */
+  missingCents?: number
   /** Só no gasto com estorno ou reembolso vinculado. */
   refundStatus?: {
     situation: RefundSituation

@@ -61,3 +61,24 @@ describe('contraste WCAG AA dos tokens de texto (texto normal, 4,5:1)', () => {
     }
   })
 })
+
+/** Selos de estorno (FC2-EX-22): `RefundTag` é texto `--fc-info` sobre `--fc-glass` na linha. */
+describe('contraste dos selos de estorno e do valor riscado (4,5:1)', () => {
+  const lowest = (name: string, layer?: string) =>
+    Math.min(
+      ...surfaces.map(([, surface]) => {
+        const background = layer ? over(color(layer), surface) : surface
+        return contrast(over(color(name), background), background)
+      }),
+    )
+
+  it.each([
+    ['selo', '--fc-info', '--fc-glass'],
+    ['selo com a linha pressionada', '--fc-info', '--fc-glass-strong'],
+    ['valor riscado do gasto', '--fc-text', undefined],
+    ['valor riscado a confirmar', '--fc-pend', undefined],
+  ] as const)('%s', (label, name, layer) => {
+    const ratio = lowest(name, layer)
+    expect(ratio, `${label}: ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5)
+  })
+})

@@ -45,6 +45,20 @@ describe('TxnRow: selos de estorno (FC2-EX-22)', () => {
     }
   })
 
+  it('reembolso com sobra diz quanto falta ligar, sem valor no modo privacidade', () => {
+    const open = {
+      amount: 55_000,
+      role: 'reembolso' as const,
+      refund: true,
+      missingCents: 13_850,
+    }
+    expect(render(open)).toContain('falta ligar')
+    expect(render(open)).toContain('138,50')
+    expect(render(open, true)).toContain('falta ligar')
+    expect(render(open, true)).not.toContain('138,50')
+    expect(render({ ...open, missingCents: undefined })).not.toContain('falta ligar')
+  })
+
   it('renda comum não ganha selo', () => {
     const html = render({ amount: 100_000, income: true, refund: false, role: null })
     expect(html).not.toContain('refund-tag')

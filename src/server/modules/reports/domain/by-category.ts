@@ -1,5 +1,5 @@
 /** Consumo por categoria raiz: 9 maiores, "Outros" e "Sem categoria", contra o período anterior. */
-import { consumptionOf, deltaPct, isWithin, shareOf } from './shared'
+import { abatementEntries, consumptionOf, deltaPct, isWithin, shareOf } from './shared'
 import type { ReportTxn } from './types'
 
 export const TOP_CATEGORIES = 9
@@ -40,7 +40,7 @@ export function buildCategoryBreakdown(
   const sums = new Map<string, Sum>()
   let total = 0
   let previousTotal = 0
-  for (const txn of txns) {
+  for (const txn of txns.flatMap(abatementEntries)) {
     const spent = consumptionOf(txn)
     if (spent === 0) continue
     const current = isWithin(txn.date, period)

@@ -70,7 +70,11 @@ function setup() {
     getRefundLinks: vi.fn(async () => ({
       role: null,
       expense: false,
+      divisible: false,
       refundOf: null,
+      parts: [],
+      linkedCents: 0,
+      missingCents: 0,
       refunds: [],
       situation: null,
       returnedCents: 0,

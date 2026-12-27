@@ -74,6 +74,10 @@ export interface TxnListFilter {
   seriesId?: string
   /** Estornos de um lançamento. */
   refundOfId?: string
+  /** Estornos de vários lançamentos. Array vazio não casa com nenhum. */
+  refundOfIds?: readonly string[]
+  /** Só estes ids. Array vazio não casa com nenhum. */
+  ids?: readonly string[]
   kind?: TxnKind
   review?: ReviewState
   /** Só os lançamentos destes dias (meio-dia UTC). Array vazio não casa com nenhum. */
@@ -116,6 +120,19 @@ export interface ReviewStatePatch {
   snoozedUntil?: Date | null
 }
 
+/** Parte de um reembolso ligada a um gasto (`refund_allocations`, FC2-EX-22). */
+export interface RefundAllocationRow {
+  refundId: string
+  expenseId: string
+  /** Centavos, > 0. */
+  amountCents: number
+}
+
+export interface RefundAllocationFilter {
+  refundIds?: readonly string[]
+  expenseIds?: readonly string[]
+}
+
 /** Leituras (dentro ou fora de transação). Todas filtram por `userId` (RN-08). */
 export interface LedgerReader {
   findAccount(userId: string, accountId: string): Promise<LedgerAccount | null>
@@ -133,6 +150,11 @@ export interface LedgerReader {
     refs: { categoryId?: string | null; merchantId?: string | null },
   ): Promise<{ category: boolean; merchant: boolean }>
   listTransactions(userId: string, filter: TxnListFilter): Promise<TxnPage>
+  /** Partes de reembolso pelos filtros informados (juntos valem como E). */
+  listRefundAllocations(
+    userId: string,
+    filter: RefundAllocationFilter,
+  ): Promise<RefundAllocationRow[]>
   /** Adiamentos dos lançamentos `NEEDS_REVIEW`: id -> data até a qual ficam fora da fila. */
   listReviewSnoozes(userId: string): Promise<Map<string, Date>>
   /** Lançamento pela chave de idempotência (`occurrenceKey`, única por usuário). */
@@ -169,6 +191,13 @@ export interface LedgerTx extends LedgerReader {
    * O lock vale até o fim da transação.
    */
   lockTxns(userId: string, ids: string[]): Promise<LedgerTxn[]>
+  /** Cria a parte ou troca o valor dela (única por reembolso e gasto). Lançamentos já travados. */
+  saveRefundAllocation(userId: string, row: RefundAllocationRow): Promise<void>
+  deleteRefundAllocations(
+    userId: string,
+    refundId: string,
+    expenseIds: readonly string[],
+  ): Promise<void>
   insertTxns(rows: NewLedgerTxn[]): Promise<LedgerTxn[]>
   updateTxn(userId: string, id: string, patch: TxnPatch): Promise<LedgerTxn>
   /** Grava o estado de revisão e o adiamento de um lançamento já travado por `lockTxns`. */

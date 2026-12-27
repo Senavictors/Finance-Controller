@@ -627,7 +627,12 @@ function pairImportedRefunds(
       },
     ]
   }
-  const refunded = new Set(rows.flatMap((row) => row.refundOfId ?? []))
+  const refunded = new Set(
+    rows.flatMap((row) => [
+      ...(row.refundOfId ? [row.refundOfId] : []),
+      ...(row.hasRefundPart ? [row.id] : []),
+    ]),
+  )
   const reconciled = new Set(
     rows.filter((row) => row.status === 'RECONCILED').map((row) => `id:${row.id}`),
   )

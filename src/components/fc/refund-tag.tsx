@@ -1,6 +1,32 @@
 import { Undo2 } from 'lucide-react'
 
+import { Money } from './privacy/sensitive'
+
 export type RefundTagLabel = 'Estorno' | 'Reembolso' | 'Estornado' | 'Estornado em parte'
+
+export const REFUND_SITUATION_LABEL = {
+  estornado: 'Estornado',
+  'estornado-em-parte': 'Estornado em parte',
+} as const
+
+/** Quanto do gasto voltou e quanto ficou, quando voltou só uma parte. */
+export function ReturnedDetail({
+  summary,
+}: {
+  summary: {
+    situation: keyof typeof REFUND_SITUATION_LABEL
+    returnedCents: number
+    remainingCents: number
+  }
+}) {
+  if (summary.situation !== 'estornado-em-parte') return null
+  return (
+    <>
+      voltou <Money cents={summary.returnedCents} /> · ficou{' '}
+      <Money cents={summary.remainingCents} />
+    </>
+  )
+}
 
 /**
  * Selo de estorno (FC2-EX-22): texto e ícone de devolução, em `--fc-info`, para não se confundir

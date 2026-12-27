@@ -26,7 +26,7 @@ O estorno aparecia em verde com "+", como renda, e o gasto devolvido aparecia co
 - [x] Rotina sugere pares, simula antes de gravar e não liga reembolso.
 - [x] Mesmo vínculo da FC2-EX-20 (`refundOfId`), sem migration.
 - [x] Em lançamento conferido grava só o vínculo.
-- [ ] Selo "Estornado" na tela Cartões (ver limites).
+- [x] Selo "Estornado" na tela Cartões (segunda etapa).
 
 ## Registro de execução
 
@@ -53,3 +53,31 @@ O estorno aparecia em verde com "+", como renda, e o gasto devolvido aparecia co
 - `npm run lint`: sem erros nem avisos.
 - `npm run guard:data`: 4 arquivos, 195 testes passaram.
 - `format:check` e `next build` não foram rodados.
+
+## Segunda etapa: reembolso dividido entre gastos
+
+Pedido do dono: reembolso pode ser dividido entre vários gastos, com um valor para cada, mostrando quanto falta ligar; o lançamento continua um só e o abatimento acontece uma vez. Estorno comum segue em um gasto.
+
+### Execução
+
+- Tabela `refund_allocations` (commit `cd437cd`, sem mudança de schema aqui).
+- Leitura única `refundParts` em `reports/domain/refund.ts`; escrita e tetos em `ledger/application/refund-links.ts` e `refund-linked.ts`.
+- Totais somam por `abatementEntries` (relatórios) e `toFlexTxs` (Flex).
+- Tools `vincular_estorno` e `desvincular_estorno` ampliadas; continuam 111 tools.
+- Telas: partes no detalhe, "falta ligar" na linha, selo na tela Cartões.
+- Fechadas as pendências: redução de valor abaixo do ligado é recusada; estorno de gasto fora do orçamento continua na lista.
+- Teste antigo ajustado: ligar sem valor um reembolso que não cabe inteiro agora liga o que cabe; a recusa vale com valor informado. A lista de candidatos do reembolso inclui gasto com qualquer espaço.
+- Contraste (mínimo nas superfícies de `tokens.css`): selo `--fc-info` sobre `--fc-glass` 7,27:1 (6,65:1 sobre `--fc-glass-strong`); valor riscado `--fc-text` 13,47:1 e `--fc-pend` 10,05:1. Sem token novo.
+
+### Limites
+
+- Não verificado em navegador, celular nem Postgres real (os repositórios Prisma só passaram por typecheck).
+- Estorno de gasto fora do orçamento aparece na lista e entra no total do dia, com o gasto oculto.
+
+### Validação
+
+- `npm run test -- --maxWorkers=4`: 276 arquivos passaram e 11 pulados; 3738 testes passaram e 104 pulados.
+- `npm run typecheck`: sem erros.
+- `npm run lint`: sem erros nem avisos.
+- `npm run guard:data`: 4 arquivos, 195 testes passaram.
+- `next build` não foi rodado.

@@ -6,6 +6,7 @@
 import { isCardConfigured } from '@/server/modules/cards'
 import {
   countsInPeriodLock,
+  hasRefundAllocations,
   periodAllowed,
   type CreateTransactionInput,
   type LedgerTxn,
@@ -273,7 +274,11 @@ export async function existingMovements(
 export function hasLinks(conc: MatchingDeps, userId: string, id: string): Promise<boolean> {
   return conc.ledger.runInTransaction({ userId }, async (uow) => {
     const refunds = await uow.listTransactions({ refundOfId: id, limit: 1 })
-    return refunds.items.length > 0 || (await conc.hasDependents([id], uow.tx))
+    return (
+      refunds.items.length > 0 ||
+      (await hasRefundAllocations(uow, id)) ||
+      (await conc.hasDependents([id], uow.tx))
+    )
   })
 }
 

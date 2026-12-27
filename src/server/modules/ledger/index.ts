@@ -28,13 +28,22 @@ export type {
 export type {
   ApplyRefundsInput,
   ApplyRefundsResult,
+  ExpenseRefundSummary,
   LinkRefundResult,
   LinkedRefundEntry,
+  OpenReimbursement,
   RefundLine,
   RefundLinks,
+  RefundPartLine,
   RefundSuggestions,
+  RefundTargetLine,
+  SetRefundPartsResult,
   SuggestRefundsInput,
+  UnlinkRefundResult,
 } from './application/refund-links'
+export { hasRefundAllocations } from './application/refund-linked'
+export type { RefundAllocationFilter, RefundAllocationRow } from './application/ports'
+export type { RefundPart } from '@/server/modules/reports/domain/refund'
 export { REFUND_MATCH_WINDOW_DAYS } from '@/server/modules/reports/domain/refund-match'
 
 // ---- trava por período conferido (FC2-EX-19) -------------------------------------------

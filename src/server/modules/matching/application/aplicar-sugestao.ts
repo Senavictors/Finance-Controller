@@ -3,7 +3,12 @@
  * ledger e dos cartões, numa única transação. Os originais são substituídos pelo par, que herda
  * `importHash` (reimportar não duplica), lote, chave de pedido e descrições.
  */
-import { isRequestKey, type LedgerTxn, type LedgerUnitOfWork } from '@/server/modules/ledger'
+import {
+  hasRefundAllocations,
+  isRequestKey,
+  type LedgerTxn,
+  type LedgerUnitOfWork,
+} from '@/server/modules/ledger'
 import { payStatement } from '@/server/modules/cards'
 import { MatchingError } from '../domain/errors'
 import { TRANSFER_DAY_WINDOW } from '../domain/detect'
@@ -30,6 +35,7 @@ async function requireConvertible(
     !isConvertible(txn) ||
     (txn.occurrenceKey !== null && !isRequestKey(txn.occurrenceKey)) ||
     refunds.items.length > 0 ||
+    (await hasRefundAllocations(uow, id)) ||
     (await deps.hasDependents([id], uow.tx))
   ) {
     throw new MatchingError(

@@ -1,7 +1,7 @@
 import { categoryBuckets, watchlistsFromLines } from '../domain/buckets'
 import type { CycleMode, ResolvedCycle } from '../domain/cycle'
 import { computeFlex } from '../domain/flex'
-import { toFlexTx } from '../domain/ledger-rows'
+import { toFlexTxs } from '../domain/ledger-rows'
 import type { BudgetBucket, FlexResult } from '../domain/types'
 import { getBudgetCycle } from './get-budget-cycle'
 import type { BudgetCategory, BudgetDeps } from './ports'
@@ -46,12 +46,11 @@ export async function getFlex(
       .map((category) => category.id),
     watchlists: watchlistsFromLines(categories, budget.lines),
     // Categoria apagada ou que não é de despesa conta como "Sem categoria" (RN-05).
-    transactions: rows.map((row) => {
-      const tx = toFlexTx(row)
-      return tx.categoryId !== null && !buckets.has(tx.categoryId)
-        ? { ...tx, categoryId: null }
-        : tx
-    }),
+    transactions: rows
+      .flatMap(toFlexTxs)
+      .map((tx) =>
+        tx.categoryId !== null && !buckets.has(tx.categoryId) ? { ...tx, categoryId: null } : tx,
+      ),
   })
 
   const shown = new Set<string | null>([

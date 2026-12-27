@@ -108,7 +108,10 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
       const rows = await db.transaction.findMany({
         where: { userId, accountId: { in: [...accountIds] }, date: { gte: from, lte: to } },
         orderBy: [{ date: 'asc' }, { id: 'asc' }],
-        include: { importBatch: { select: { accountId: true } } },
+        include: {
+          importBatch: { select: { accountId: true } },
+          expenseAllocations: { select: { id: true }, take: 1 },
+        },
       })
       return rows.map((row) => ({
         id: row.id,
@@ -127,6 +130,7 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
         kind: row.kind,
         tags: row.tags,
         refundOfId: row.refundOfId,
+        hasRefundPart: row.expenseAllocations.length > 0,
         transferId: row.transferId,
       }))
     },

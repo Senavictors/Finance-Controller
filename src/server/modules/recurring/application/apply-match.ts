@@ -1,4 +1,5 @@
 import {
+  hasRefundAllocations,
   isRequestKey,
   requestAlias,
   type LedgerTxn,
@@ -35,7 +36,7 @@ export async function hasDependents(
 ): Promise<boolean> {
   for (const leg of legs) {
     const refunds = await uow.listTransactions({ refundOfId: leg.id, limit: 1 })
-    if (refunds.items.length > 0) return true
+    if (refunds.items.length > 0 || (await hasRefundAllocations(uow, leg.id))) return true
   }
   return deps.repo.hasDependents(
     legs.map((l) => l.id),

@@ -19,8 +19,17 @@ export interface RefundRuleTxn {
   description: string
   tags?: readonly string[]
   refundOfId?: string | null
+  /** Partes gravadas em `refund_allocations` (reembolso dividido). */
+  allocations?: readonly RefundPart[]
   occurrenceKey?: string | null
   account: { type: string }
+}
+
+/** Quanto de um estorno ou reembolso está ligado a um gasto. */
+export interface RefundPart {
+  expenseId: string
+  /** Centavos. */
+  amountCents: number
 }
 
 export type RefundRole = 'estorno' | 'reembolso'
@@ -38,16 +47,54 @@ export const isCardPaymentCredit = (
   txn.amount > 0 &&
   inferNonSpendingKind(txn.description, true) === 'CARD_PAYMENT'
 
+export const hasRefundLink = (txn: Pick<RefundRuleTxn, 'refundOfId' | 'allocations'>) =>
+  Boolean(txn.refundOfId) || (txn.allocations?.length ?? 0) > 0
+
+/**
+ * A ÚNICA leitura das partes de um estorno ou reembolso: as linhas de `refund_allocations`; sem
+ * elas, o `refundOfId` vira uma parte com o valor inteiro (limitado ao gasto, quando informado);
+ * sem os dois, nenhuma. Ninguém lê um dos dois por conta própria para abater.
+ */
+export function refundParts(
+  refund: Pick<RefundRuleTxn, 'amount' | 'refundOfId' | 'allocations'>,
+  expenseAmount?: number,
+): RefundPart[] {
+  if (refund.allocations?.length) {
+    return refund.allocations.map(({ expenseId, amountCents }) => ({ expenseId, amountCents }))
+  }
+  if (!refund.refundOfId) return []
+  const amountCents =
+    expenseAmount === undefined ? refund.amount : Math.min(refund.amount, Math.abs(expenseAmount))
+  return amountCents === 0 ? [] : [{ expenseId: refund.refundOfId, amountCents }]
+}
+
+export const linkedCents = (parts: ReadonlyArray<{ amountCents: number }>) =>
+  parts.reduce((sum, part) => sum + part.amountCents, 0)
+
+/** Quanto do reembolso ainda não está ligado a gasto nenhum. */
+export const missingCents = (amount: number, parts: ReadonlyArray<{ amountCents: number }>) =>
+  Math.max(0, amount - linkedCents(parts))
+
+/** As partes mais a sobra (`expenseId` nulo), somando o valor do lançamento. */
+export function splitRefund(
+  amount: number,
+  parts: readonly RefundPart[],
+): Array<{ expenseId: string | null; amountCents: number }> {
+  if (parts.length === 0) return [{ expenseId: null, amountCents: amount }]
+  const rest = amount - linkedCents(parts)
+  return rest > 0 ? [...parts, { expenseId: null, amountCents: rest }] : [...parts]
+}
+
 /**
  * Estorno: ajuste com a tag, ou entrada `INCOME` positiva no cartão ou vinculada a um gasto
- * (`refundOfId`). Pagamento de fatura e transferência não entram.
+ * (`refundOfId` ou partes). Pagamento de fatura e transferência não entram.
  */
 export const isRefund = (txn: RefundRuleTxn) =>
   !isCardPaymentCredit(txn) &&
   ((txn.kind === 'ADJUSTMENT' && (txn.tags?.includes(REFUND_TAG) ?? false)) ||
     (txn.kind === 'INCOME' &&
       txn.amount > 0 &&
-      (txn.account.type === 'CREDIT_CARD' || Boolean(txn.refundOfId))))
+      (txn.account.type === 'CREDIT_CARD' || hasRefundLink(txn))))
 
 /**
  * O que a tela e as tools chamam o lançamento. Reembolso é o estorno que entrou com as tags

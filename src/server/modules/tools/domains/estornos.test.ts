@@ -32,8 +32,10 @@ async function setup() {
     listAccounts: async () => [{ id: 'acc-a', name: 'sintetico-conta' }],
     suggest: (userId, input) => env.svc.suggestRefundLinks({ userId }, input),
     apply: (userId, input) => env.svc.applyRefundLinks({ userId }, input),
-    link: (userId, refundId, expenseId) => env.svc.linkRefund({ userId }, refundId, expenseId),
-    unlink: (userId, refundId) => env.svc.unlinkRefund({ userId }, refundId),
+    link: (userId, refundId, expenseId, amountCents) =>
+      env.svc.linkRefund({ userId }, refundId, expenseId, amountCents),
+    setParts: (userId, refundId, parts) => env.svc.setRefundParts({ userId }, refundId, parts),
+    unlink: (userId, refundId, expenseId) => env.svc.unlinkRefund({ userId }, refundId, expenseId),
   }
   // Como o leitor de relatórios monta: cada linha com o gasto ligado e os estornos dela.
   const listTxns = async () => {

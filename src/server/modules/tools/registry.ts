@@ -8,6 +8,7 @@ import { z } from 'zod'
 import type { ImportEntriesInput, ImportEntriesResult } from '@/server/modules/imports'
 import { isLedgerError, isReservedTag, type UpdateTransactionInput } from '@/server/modules/ledger'
 import {
+  abatementEntries,
   isCardPaymentCredit,
   isRefund,
   type FinancialReport,
@@ -256,6 +257,10 @@ function define<S extends z.ZodType>(tool: {
 
 const reais = (cents: number) => Math.round(cents) / 100
 const sumOf = (txns: readonly ReportTxn[]) => txns.reduce((sum, txn) => sum + txn.amount, 0)
+const inCategory = (txn: ReportTxn, category: string) =>
+  [txn.category, txn.rootCategory].some(
+    (ref) => ref && (ref.key === category || norm(ref.name) === category),
+  )
 const isRefundEntry = (txn: ReportTxn) => txn.amount > 0 && isRefund(txn)
 const isIncomeEntry = (txn: ReportTxn) =>
   txn.kind === 'INCOME' && txn.amount > 0 && !isRefund(txn) && !isCardPaymentCredit(txn)
@@ -334,7 +339,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
     name: 'listar_lancamentos',
     title: 'Listar lançamentos',
     description:
-      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria, texto e situação. Valor em reais, assinado (negativo = saída). Sem incluirForaDoOrcamento, transferências e ajustes não aparecem. papel marca estorno e reembolso (nunca são renda); no gasto, situacaoDeEstorno, valorDevolvido e valorQueFicou. Detalhes em detalhar_lancamento.',
+      'Lançamentos do período, do mais recente ao mais antigo, com filtros por conta, categoria, texto e situação. Valor em reais, assinado (negativo = saída). Sem incluirForaDoOrcamento, transferências e ajustes não aparecem. papel marca estorno e reembolso (nunca são renda); no reembolso, partes, valorLigado e faltaLigar; no gasto, situacaoDeEstorno, valorDevolvido e valorQueFicou. Detalhes em detalhar_lancamento.',
     write: false,
     schema: listSchema,
     async run(deps, ctx, args) {
@@ -347,11 +352,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
         .filter((txn) => !args.status || txn.status === args.status)
         .filter((txn) => !account || norm(txn.account.name) === account)
         .filter(
-          (txn) =>
-            !category ||
-            [txn.category, txn.rootCategory].some(
-              (ref) => ref && (ref.key === category || norm(ref.name) === category),
-            ),
+          (txn) => !category || abatementEntries(txn).some((entry) => inCategory(entry, category)),
         )
         .filter((txn) => !search || norm(txn.description).includes(search))
         .filter(
@@ -368,11 +369,17 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
         start = at + 1
       }
       const page = matches.slice(start, start + limit)
+      // O reembolso dividido soma por parte: só as da categoria pedida e, sem
+      // `incluirForaDoOrcamento`, só as que contam no orçamento.
+      const entries = matches
+        .flatMap(abatementEntries)
+        .filter((entry) => args.incluirForaDoOrcamento || !entry.excludeFromBudget)
+        .filter((entry) => !category || inCategory(entry, category))
       return {
         total: matches.length,
-        soma: reais(matches.reduce((sum, txn) => sum + txn.amount, 0)),
-        totalRenda: reais(sumOf(matches.filter(isIncomeEntry))),
-        totalEstornosEReembolsos: reais(sumOf(matches.filter(isRefundEntry))),
+        soma: reais(sumOf(entries)),
+        totalRenda: reais(sumOf(entries.filter(isIncomeEntry))),
+        totalEstornosEReembolsos: reais(sumOf(entries.filter(isRefundEntry))),
         ...(start + limit < matches.length ? { proximoCursor: page[page.length - 1]!.id } : {}),
         lancamentos: page.map((txn) => ({
           id: txn.id,

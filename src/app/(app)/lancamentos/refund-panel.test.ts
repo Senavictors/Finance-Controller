@@ -10,7 +10,11 @@ import { RefundPanelView } from './refund-panel'
 
 const base: RefundLinkDto = {
   role: null,
+  divisible: false,
   refundOf: null,
+  parts: [],
+  linkedCents: 0,
+  missingCents: 0,
   refunds: [],
   situation: null,
   returnedCents: 0,
@@ -65,5 +69,27 @@ describe('detalhe: vínculos de estorno (FC2-EX-22)', () => {
     expect(alone).toContain('>Estorno<')
     expect(alone).toContain('Vincular a um gasto')
     expect(alone).not.toContain('Gasto original')
+  })
+
+  it('reembolso lista as partes, o que falta ligar, edição e remoção com alvo de toque', () => {
+    const open = {
+      role: 'reembolso' as const,
+      divisible: true,
+      refundOf: { ...line, amount: -31_150 },
+      parts: [{ expense: { ...line, amount: -31_150 }, amountCents: 31_150 }],
+      linkedCents: 31_150,
+      missingCents: 23_850,
+    }
+    const html = render(open)
+    for (const text of ['Gastos ligados', 'falta ligar', '238,50', '311,50', 'Editar valor']) {
+      expect(html).toContain(text)
+    }
+    expect(html).toContain('Remover')
+    expect(html).toContain('Adicionar gasto')
+    expect(html).toContain('min-h-fc-touch')
+
+    const full = render({ ...open, missingCents: 0 })
+    expect(full).not.toContain('falta ligar')
+    expect(full).not.toContain('Adicionar gasto')
   })
 })

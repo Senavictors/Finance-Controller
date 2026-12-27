@@ -193,6 +193,8 @@ export interface ExistingEntry {
   kind?: TxnKind
   tags?: string[]
   refundOfId?: string | null
+  /** Gasto com parte de reembolso ligada (FC2-EX-22): já não está inteiro em aberto. */
+  hasRefundPart?: boolean
   transferId?: string | null
 }
 

@@ -1,4 +1,5 @@
 import type { AccountType } from '@/server/modules/accounts'
+import { refundParts, splitRefund } from '@/server/modules/reports/domain/refund'
 import { isCardPaymentCredit, REFUND_TAG } from '@/server/modules/reports/domain/shared'
 import type { FlexInputTx } from './types'
 
@@ -17,7 +18,19 @@ export interface BudgetLedgerRow {
     kind: FlexInputTx['kind']
     excludeFromBudget: boolean
     categoryId?: string | null
+    amount?: number
   } | null
+  /** Partes do reembolso dividido; `seriesId` é do gasto (ocorrência fixa não abate o flex). */
+  allocations?: ReadonlyArray<{
+    expenseId: string
+    amountCents: number
+    expense: {
+      kind: FlexInputTx['kind']
+      excludeFromBudget: boolean
+      categoryId?: string | null
+      seriesId?: string | null
+    }
+  }>
   /** Tags, descrição e tipo da conta identificam o estorno importado, que não tem `refundOfId`. */
   tags?: readonly string[]
   description?: string
@@ -67,4 +80,28 @@ export function toFlexTx(row: BudgetLedgerRow): FlexInputTx {
     excludeFromBudget:
       row.excludeFromBudget || (refund && row.refundOf?.excludeFromBudget === true),
   }
+}
+
+/** Marcador do gasto ligado por `refundOfId`: esta leitura não precisa do id dele. */
+const DIRECT = 'direto'
+
+/**
+ * As linhas do flex de um lançamento: uma só ou, no reembolso dividido, uma por parte (na
+ * categoria e exclusão do gasto dela) mais a sobra, tratada como reembolso sem vínculo.
+ */
+export function toFlexTxs({ allocations, ...row }: BudgetLedgerRow): FlexInputTx[] {
+  const parts = refundParts(
+    { amount: row.amount, refundOfId: row.refundOf ? DIRECT : null, allocations },
+    row.refundOf?.amount,
+  )
+  return splitRefund(row.amount, parts).map((piece) => {
+    const part = allocations?.find((item) => item.expenseId === piece.expenseId)
+    const tx = toFlexTx({
+      ...row,
+      id: part ? `${row.id}:${part.expenseId}` : row.id,
+      amount: piece.amountCents,
+      refundOf: piece.expenseId === DIRECT ? row.refundOf : (part?.expense ?? null),
+    })
+    return part?.expense.seriesId ? { ...tx, excludeFromBudget: true } : tx
+  })
 }

@@ -190,6 +190,8 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
               OR: [
                 { kind: 'EXPENSE', seriesId: null },
                 { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
+                // Entrada dividida em partes (FC2-EX-22): a exclusão é decidida por parte.
+                { kind: 'INCOME', seriesId: null, refundAllocations: { some: {} } },
                 // Estorno importado, reconhecido pela tag; vinculado a uma ocorrência de série,
                 // sai junto com ela.
                 {
@@ -210,15 +212,27 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
           kind: true,
           status: true,
           excludeFromBudget: true,
-          refundOf: { select: { kind: true, excludeFromBudget: true, categoryId: true } },
+          refundOf: {
+            select: { kind: true, excludeFromBudget: true, categoryId: true, amount: true },
+          },
+          refundAllocations: {
+            select: {
+              expenseId: true,
+              amountCents: true,
+              expense: {
+                select: { kind: true, excludeFromBudget: true, categoryId: true, seriesId: true },
+              },
+            },
+          },
           tags: true,
           description: true,
           account: { select: { type: true } },
         },
       })
       // O filtro acima só deixa passar `PLANNED` de parcela vencida: já é gasto.
-      return rows.map(({ account, ...row }) => ({
+      return rows.map(({ account, refundAllocations, ...row }) => ({
         ...row,
+        ...(refundAllocations?.length ? { allocations: refundAllocations } : {}),
         accountType: account.type,
         status: row.status === 'PLANNED' ? ('PENDING' as const) : row.status,
         date: toIso(row.date),

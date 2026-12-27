@@ -288,16 +288,24 @@ await ledger.runInTransaction(ctx, async (uow) => {
 
 Regra única em `src/server/modules/reports/domain/refund.ts`.
 
-- **Estorno**: entrada que `isRefund` reconhece (ajuste com a tag `estorno`, crédito `INCOME` em cartão ou qualquer `INCOME` com `refundOfId`). Crédito de pagamento de fatura não é.
+- **Estorno**: entrada que `isRefund` reconhece (ajuste com a tag `estorno`, crédito `INCOME` em cartão ou qualquer `INCOME` ligado a um gasto). Crédito de pagamento de fatura não é.
 - **Reembolso**: estorno com as tags `estorno` e `pix`. A decisão é só pelas tags; Pix gravado como renda comum não é reconhecido.
 - **Nunca é renda**: abate o gasto uma única vez.
 - Desconto de antecipação de parcela (`occurrenceKey` `advance:`) não tem papel, selo nem vínculo manual.
 
-**Vínculo** (`Transaction.refundOfId`, o mesmo da importação): grava só o vínculo, inclusive em lançamento ou período conferido. Exige mesmo dono; alvo `EXPENSE`, `FEE` ou `INTEREST`, negativo, fora de transferência e não previsto; um gasto por estorno; soma dos estornos até o valor do gasto; estorno na mesma conta (reembolso pode vir de outra). Não muda fatura nem limite do cartão. Estorno ligado a tarifa ou juros não abate o Flex, que não conta o gasto original.
+**Vínculo**: grava só o vínculo, inclusive em lançamento ou período conferido (não exige `permitirPeriodoConferido`). Exige mesmo dono; alvo `EXPENSE`, `FEE` ou `INTEREST`, negativo, fora de transferência e não previsto. Não muda valor, data, conta, tipo, situação, saldo, fatura nem limite do cartão. Ligado a tarifa ou juros não abate o Flex, que não conta o gasto original.
+
+- **Estorno comum**: um gasto, valor inteiro, na mesma conta, por `Transaction.refundOfId` (o mesmo da importação). Não se divide.
+- **Reembolso**: uma ou várias partes em `refund_allocations` (`refundId`, `expenseId`, `amountCents > 0`), com `refundOfId` nulo; os gastos podem ser de contas diferentes entre si e da conta do reembolso. Reembolso ligado por `refundOfId` antes das partes continua valendo e passa para a tabela na primeira edição (repetir o que já está ligado não grava).
+- **Tetos**: a soma das partes não passa do valor do reembolso; para cada gasto, partes de reembolsos mais estornos por `refundOfId` não passam do valor dele. Vale também para o estorno de compra no cartão e para o desconto de antecipação.
+- **Valor não encolhe**: reduzir o gasto abaixo do que está ligado, ou o reembolso abaixo da soma das partes, é recusado (`LEDGER_INVALID_LINK`).
+- Excluir o reembolso ou o gasto apaga as partes (`ON DELETE CASCADE`). Lançamento com parte, de qualquer lado, não é convertido em transferência nem absorvido por previsto.
+
+**Leitura única** (`refundParts` em `reports/domain/refund.ts`): havendo linhas em `refund_allocations`, são elas; senão, `refundOfId` vira uma parte com o valor inteiro (limitado ao valor do gasto); senão, nenhuma. Flex, relatórios, teto, tools e telas passam por ela.
+
+**Como soma**: cada parte abate na categoria do gasto dela e segue a exclusão do orçamento dele (no Flex, parte de ocorrência de série fica fora). A sobra (`faltaLigar` = valor menos a soma das partes) é um reembolso sem vínculo: nunca é renda, abate na categoria própria do lançamento (em geral "Sem categoria") e entra uma vez em "Estornos e reembolsos". Esse total é a soma das partes mais a sobra, menos as partes de gastos fora do orçamento. No Flex, a sobra de um crédito `INCOME` não entra, como o `INCOME` sem vínculo. O lançamento conta uma vez nas contagens. No fluxo de caixa entra inteiro, na data e conta dele. Estorno de gasto fora do orçamento continua na lista de lançamentos, sem entrar nos totais.
 
 **Rotina de pares** (`refund-match.ts`): mesma conta, mesmo valor, estorno no dia ou até 10 dias depois, gasto com espaço. Descrição: 2 quando o nome normalizado é o mesmo, 1 quando um contém o outro (5 letras ou mais), 0 caso contrário. Só a melhor nota liga. É dúvida quando há mais cobranças que estornos sem nada que as distinga (`varias-cobrancas`) ou quando as candidatas têm nota 0 (`descricao-diferente`). Reembolso fica fora. A simulação vem primeiro.
-
-Limite conhecido: reduzir depois o valor de um gasto para menos que a soma dos estornos ligados não é bloqueado.
 
 ## Códigos de erro (contrato público)
 

@@ -16,6 +16,28 @@ const CATEGORY_WITH_PARENT = {
   select: { ...CATEGORY_SELECT, parent: { select: CATEGORY_SELECT } },
 } as const
 
+const EXPENSE_SELECT = {
+  id: true,
+  date: true,
+  amount: true,
+  description: true,
+  excludeFromBudget: true,
+  category: CATEGORY_WITH_PARENT,
+  account: { select: { name: true } },
+} as const
+
+const REFUND_SELECT = {
+  id: true,
+  date: true,
+  amount: true,
+  description: true,
+  kind: true,
+  status: true,
+  tags: true,
+  occurrenceKey: true,
+  account: { select: { type: true } },
+} as const
+
 export interface ReportReader {
   /** Lançamentos do usuário entre dois dias (`AAAA-MM-DD`, inclusive), do mais antigo ao mais novo. */
   listTxns(userId: string, from: string, to: string): Promise<ReportTxn[]>
@@ -46,29 +68,16 @@ export function createPrismaReportReader(db: PrismaClient): ReportReader {
           refundOfId: true,
           account: { select: { id: true, name: true, type: true } },
           category: CATEGORY_WITH_PARENT,
-          refundOf: {
-            select: {
-              id: true,
-              date: true,
-              amount: true,
-              description: true,
-              excludeFromBudget: true,
-              category: CATEGORY_WITH_PARENT,
-            },
+          refundOf: { select: EXPENSE_SELECT },
+          refundAllocations: {
+            select: { expenseId: true, amountCents: true, expense: { select: EXPENSE_SELECT } },
           },
           // Sem recorte de período: o estorno pode cair em outro mês.
           refunds: {
-            select: {
-              id: true,
-              date: true,
-              amount: true,
-              description: true,
-              kind: true,
-              status: true,
-              tags: true,
-              occurrenceKey: true,
-              account: { select: { type: true } },
-            },
+            select: { ...REFUND_SELECT, refundAllocations: { select: { id: true }, take: 1 } },
+          },
+          expenseAllocations: {
+            select: { amountCents: true, refund: { select: REFUND_SELECT } },
           },
         },
       })

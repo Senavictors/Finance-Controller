@@ -1,7 +1,7 @@
 import { buildInsights, median } from './insights'
 import { merchantKey, merchantName } from './merchant'
 import { refundRole, refundSummary } from './refund'
-import { isCardPaymentCredit, isRefund, REFUND_TAG } from './shared'
+import { abatementEntries, isCardPaymentCredit, isRefund, REFUND_TAG } from './shared'
 import type {
   CategorySlice,
   FinancialReport,
@@ -83,6 +83,7 @@ export function toTxnLine(txn: ReportTxn): TxnLine {
     refund: isRefund(txn),
     income: txn.kind === 'INCOME' && !isRefund(txn) && !isCardPaymentCredit(txn),
     refundStatus: refundSummary(txn.amount, txn.refunds ?? []),
+    ...(txn.missingCents ? { missingCents: txn.missingCents } : {}),
     category: txn.category?.name ?? null,
     colorKey: txn.rootCategory?.colorKey ?? txn.category?.colorKey ?? null,
     icon: txn.category?.icon ?? txn.rootCategory?.icon ?? null,
@@ -111,10 +112,11 @@ function bump(
   key: string,
   name: string,
   amount: number,
+  counts = true,
 ) {
   const current = map.get(key) ?? { name, total: 0, count: 0 }
   current.total += amount
-  current.count += 1
+  if (counts) current.count += 1
   map.set(key, current)
 }
 
@@ -154,13 +156,20 @@ export function analyze(txns: readonly ReportTxn[], opts: AnalyzeOptions): Finan
   let refunds = 0
   let count = 0
 
-  for (const txn of realized) {
+  // As partes de um reembolso somam separadas, mas o lançamento conta uma vez.
+  const seen = new Set<string>()
+  const firstTime = (key: string) => !seen.has(key) && Boolean(seen.add(key))
+
+  for (const txn of realized.flatMap(abatementEntries)) {
     const point = byMonth[monthIndex.get(monthOf(txn.date)) ?? -1]
     const earned = incomeOf(txn)
     const spent = expenseOf(txn)
     if (earned === 0 && spent === 0) continue
-    count += 1
-    if (point) point.count += 1
+    const counts = firstTime(txn.id)
+    if (counts) {
+      count += 1
+      if (point) point.count += 1
+    }
 
     if (earned !== 0) {
       income += earned
@@ -200,7 +209,7 @@ export function analyze(txns: readonly ReportTxn[], opts: AnalyzeOptions): Finan
       categories.set(rootKey, slice)
     }
     slice.total += spent
-    slice.count += 1
+    if (firstTime(`${rootKey}|${txn.id}`)) slice.count += 1
     const index = monthIndex.get(monthOf(txn.date))
     if (index !== undefined) slice.monthly[index]! += spent
     if (txn.category && root && txn.category.id !== root.id) {
@@ -212,17 +221,17 @@ export function analyze(txns: readonly ReportTxn[], opts: AnalyzeOptions): Finan
         share: 0,
       }
       child.total += spent
-      child.count += 1
+      if (firstTime(`${txn.category.key}>${txn.id}`)) child.count += 1
       slice.childMap.set(txn.category.key, child)
     }
 
-    bump(accounts, txn.account.id, txn.account.name, spent)
+    bump(accounts, txn.account.id, txn.account.name, spent, counts)
     const method = txn.tags.find((tag) => tag in METHOD_LABELS) ?? 'outros'
-    bump(methods, method, METHOD_LABELS[method] ?? 'Outros', spent)
+    bump(methods, method, METHOD_LABELS[method] ?? 'Outros', spent, counts)
     const nature = txn.category?.nature ?? root?.nature ?? 'NONE'
-    bump(natures, nature, NATURE_LABELS[nature]!, spent)
+    bump(natures, nature, NATURE_LABELS[nature]!, spent, firstTime(`${nature}~${txn.id}`))
     const weekday = txn.date.getUTCDay()
-    bump(weekdays, String(weekday), WEEKDAYS[weekday]!, spent)
+    bump(weekdays, String(weekday), WEEKDAYS[weekday]!, spent, counts)
 
     const key = merchantKey(txn.description)
     const merchant = merchants.get(key) ?? {
@@ -232,7 +241,7 @@ export function analyze(txns: readonly ReportTxn[], opts: AnalyzeOptions): Finan
       cat: root?.name ?? null,
     }
     merchant.total += spent
-    merchant.count += 1
+    if (counts) merchant.count += 1
     merchants.set(key, merchant)
   }
 

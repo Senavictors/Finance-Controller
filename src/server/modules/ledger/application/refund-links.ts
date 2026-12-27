@@ -1,12 +1,17 @@
 /**
- * Vínculo de estorno e reembolso com o gasto (FC2-EX-22): o mesmo `refundOfId` da importação
- * (FC2-EX-20), gravado por `setTransactionLinks`. Só o vínculo muda: valor, data, conta, tipo,
+ * Vínculo de estorno e reembolso com o gasto (FC2-EX-22). Estorno comum: um gasto, pelo mesmo
+ * `refundOfId` da importação (FC2-EX-20). Reembolso: uma ou várias partes em
+ * `refund_allocations`, com `refundOfId` nulo. Só o vínculo muda: valor, data, conta, tipo,
  * situação e saldo ficam como estão, inclusive em lançamento ou período conferido.
  */
 import {
   REFUNDABLE_EXPENSE_KINDS,
+  linkedCents,
+  missingCents,
+  refundParts,
   refundRole,
   refundSummary,
+  type RefundPart,
   type RefundRole,
 } from '@/server/modules/reports/domain/refund'
 
@@ -17,9 +22,10 @@ import {
   type MatchExpense,
 } from '@/server/modules/reports/domain/refund-match'
 import { LedgerError, type LedgerTxn } from '../domain/types'
-import type { LedgerContext, LedgerDeps, LedgerReader, TxnListFilter } from './ports'
+import type { LedgerContext, LedgerDeps, LedgerReader, LedgerTx } from './ports'
+import { linkedCentsOf, linkedToExpenses, listAll, occupiedCents } from './refund-linked'
 import { loadTxn } from './shared'
-import { runInTransactionWithTx } from './unit-of-work'
+import { runInTransactionWithTx, type LedgerUnitOfWork } from './unit-of-work'
 
 const DAY_MS = 86_400_000
 /** Janela da lista de gastos para escolher na tela e no conector. */
@@ -36,8 +42,22 @@ export interface RefundLine {
   accountName: string
 }
 
+export interface RefundTargetLine extends RefundLine {
+  /** Quanto ainda cabe no gasto. */
+  roomCents: number
+  /** Valor sugerido para a parte. */
+  suggestedCents: number
+}
+
+export interface RefundPartLine {
+  expense: RefundLine
+  amountCents: number
+}
+
+/** No gasto: `amount` é o valor da parte, não o do lançamento. */
 export interface LinkedRefundEntry extends RefundLine {
   role: RefundRole
+  totalCents: number
 }
 
 export interface RefundLinks {
@@ -45,7 +65,14 @@ export interface RefundLinks {
   role: RefundRole | null
   /** É um gasto que aceita vínculo. */
   expense: boolean
+  /** Reembolso: aceita várias partes. */
+  divisible: boolean
+  /** O gasto ligado; no reembolso dividido, o mais antigo. */
   refundOf: RefundLine | null
+  parts: RefundPartLine[]
+  linkedCents: number
+  /** Quanto do reembolso falta ligar; 0 nos demais. */
+  missingCents: number
   refunds: LinkedRefundEntry[]
   situation: 'estornado' | 'estornado-em-parte' | null
   returnedCents: number
@@ -57,7 +84,27 @@ export interface LinkRefundResult {
   expenseId: string
   /** O vínculo já existia: nada foi gravado. */
   alreadyLinked: boolean
+  /** Quanto ainda cabe no gasto. */
   remainingCents: number
+  /** Valor ligado a este gasto. */
+  amountCents: number
+  /** Quanto do reembolso falta ligar. */
+  missingCents: number
+}
+
+export interface SetRefundPartsResult {
+  refundId: string
+  alreadyLinked: boolean
+  parts: RefundPart[]
+  linkedCents: number
+  missingCents: number
+}
+
+export interface UnlinkRefundResult {
+  refundId: string
+  /** Primeiro gasto desligado; `null` se não havia o que desligar. */
+  expenseId: string | null
+  expenseIds: string[]
 }
 
 export interface SuggestRefundsInput {
@@ -66,10 +113,18 @@ export interface SuggestRefundsInput {
   accountId?: string
 }
 
+/** Reembolso com sobra: a rotina não liga, só informa. */
+export interface OpenReimbursement {
+  refund: RefundLine
+  linkedCents: number
+  missingCents: number
+}
+
 export interface RefundSuggestions {
   pairs: Array<{ refund: RefundLine; expense: RefundLine }>
   doubtful: Array<{ refund: RefundLine; candidates: RefundLine[]; reason: DoubtReason }>
   unpaired: RefundLine[]
+  openReimbursements: OpenReimbursement[]
 }
 
 export interface ApplyRefundsInput extends SuggestRefundsInput {
@@ -82,31 +137,14 @@ export interface ApplyRefundsResult {
   dryRun: boolean
   linked: Array<{ refund: RefundLine; expense: RefundLine }>
   refused: Array<{ refundId: string; expenseId: string; message: string }>
+  /** Só na simulação. */
+  openReimbursements?: OpenReimbursement[]
 }
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 const brl = (cents: number) => money.format(cents / 100)
 const invalid = (message: string, field: string) =>
   new LedgerError('LEDGER_INVALID_LINK', message, { field })
-
-async function listAll(
-  reader: LedgerReader,
-  userId: string,
-  filter: Omit<TxnListFilter, 'limit' | 'cursor'>,
-): Promise<LedgerTxn[]> {
-  const items: LedgerTxn[] = []
-  let cursor: string | undefined
-  do {
-    const page = await reader.listTransactions(userId, {
-      ...filter,
-      limit: 500,
-      ...(cursor ? { cursor } : {}),
-    })
-    items.push(...page.items)
-    cursor = page.nextCursor ?? undefined
-  } while (cursor)
-  return items
-}
 
 /** Contas lidas uma vez por operação. */
 function accountsOf(reader: LedgerReader, userId: string) {
@@ -124,8 +162,8 @@ function accountsOf(reader: LedgerReader, userId: string) {
 
 type Accounts = ReturnType<typeof accountsOf>
 
-const roleOf = async (accounts: Accounts, txn: LedgerTxn) =>
-  refundRole({ ...txn, account: { type: (await accounts(txn.accountId)).type } })
+const roleOf = async (accounts: Accounts, txn: LedgerTxn, allocations: RefundPart[] = []) =>
+  refundRole({ ...txn, allocations, account: { type: (await accounts(txn.accountId)).type } })
 
 const lineOf = async (accounts: Accounts, txn: LedgerTxn): Promise<RefundLine> => ({
   id: txn.id,
@@ -139,31 +177,30 @@ const lineOf = async (accounts: Accounts, txn: LedgerTxn): Promise<RefundLine> =
 const isExpense = (txn: LedgerTxn) =>
   REFUNDABLE_EXPENSE_KINDS.includes(txn.kind) && txn.amount < 0 && txn.transferId === null
 
-/** Estornos e reembolsos efetivados ligados ao gasto. */
-async function linkedTo(
-  reader: LedgerReader,
-  accounts: Accounts,
-  userId: string,
-  expenseId: string,
-): Promise<LinkedRefundEntry[]> {
-  const entries: LinkedRefundEntry[] = []
-  for (const txn of await listAll(reader, userId, { refundOfId: expenseId })) {
-    const role = await roleOf(accounts, txn)
-    if (role && txn.status !== 'PLANNED') {
-      entries.push({ ...(await lineOf(accounts, txn)), role })
-    }
+function assertTarget(expense: LedgerTxn): void {
+  if (!isExpense(expense) || expense.status === 'PLANNED') {
+    throw invalid('Escolha um gasto já feito: compra, tarifa ou juros.', 'expenseId')
   }
-  return entries.sort((a, b) => a.date.getTime() - b.date.getTime())
 }
 
-/** Tudo o que já voltou, inclusive desconto de antecipação: é o que conta para o teto. */
-async function returnedOf(
-  reader: LedgerReader,
-  userId: string,
-  expenseId: string,
-): Promise<number> {
-  const rows = await listAll(reader, userId, { refundOfId: expenseId })
-  return rows.reduce((sum, txn) => sum + Math.max(0, txn.amount), 0)
+function assertRefund(refund: LedgerTxn, role: RefundRole | null): void {
+  if (!role || refund.amount <= 0 || refund.status === 'PLANNED') {
+    throw invalid(
+      'Só um estorno ou reembolso já recebido pode ser vinculado a um gasto.',
+      'refundId',
+    )
+  }
+}
+
+/** As partes atuais de um lançamento, lidas do banco e passadas pela leitura única. */
+async function loadParts(reader: LedgerReader, userId: string, refund: LedgerTxn) {
+  const allocations = await reader.listRefundAllocations(userId, { refundIds: [refund.id] })
+  const original = refund.refundOfId ? await reader.findTxn(userId, refund.refundOfId) : null
+  return {
+    allocations,
+    original,
+    parts: refundParts({ ...refund, allocations }, original?.amount),
+  }
 }
 
 export async function getRefundLinks(
@@ -174,13 +211,49 @@ export async function getRefundLinks(
   const txn = await loadTxn(deps.repo, ctx.userId, id)
   const accounts = accountsOf(deps.repo, ctx.userId)
   const expense = isExpense(txn)
-  const refunds = expense ? await linkedTo(deps.repo, accounts, ctx.userId, id) : []
-  const original = txn.refundOfId ? await deps.repo.findTxn(ctx.userId, txn.refundOfId) : null
+  const { allocations, original, parts } = await loadParts(deps.repo, ctx.userId, txn)
+  const role = await roleOf(accounts, txn, allocations)
+
+  const refunds: LinkedRefundEntry[] = []
+  if (expense) {
+    const linked = (await linkedToExpenses(deps.repo, ctx.userId, [txn])).get(id) ?? []
+    for (const { txn: refund, amountCents } of linked) {
+      const itemRole = await roleOf(accounts, refund, [{ expenseId: id, amountCents }])
+      if (itemRole && refund.status !== 'PLANNED') {
+        refunds.push({
+          ...(await lineOf(accounts, refund)),
+          amount: amountCents,
+          totalCents: refund.amount,
+          role: itemRole,
+        })
+      }
+    }
+    refunds.sort((a, b) => a.date.getTime() - b.date.getTime())
+  }
+
+  const lines: RefundPartLine[] = []
+  for (const part of parts) {
+    const target = await deps.repo.findTxn(ctx.userId, part.expenseId)
+    if (target) {
+      lines.push({ expense: await lineOf(accounts, target), amountCents: part.amountCents })
+    }
+  }
+  lines.sort(
+    (a, b) =>
+      a.expense.date.getTime() - b.expense.date.getTime() ||
+      a.expense.id.localeCompare(b.expense.id),
+  )
+
+  const divisible = role === 'reembolso' || allocations.length > 0
   const summary = expense ? refundSummary(txn.amount, refunds) : null
   return {
-    role: await roleOf(accounts, txn),
+    role,
     expense,
-    refundOf: original ? await lineOf(accounts, original) : null,
+    divisible,
+    refundOf: lines[0]?.expense ?? (original ? await lineOf(accounts, original) : null),
+    parts: lines,
+    linkedCents: linkedCents(parts),
+    missingCents: divisible && txn.status !== 'PLANNED' ? missingCents(txn.amount, parts) : 0,
     refunds,
     situation: summary?.situation ?? null,
     returnedCents: summary?.returnedCents ?? 0,
@@ -188,113 +261,366 @@ export async function getRefundLinks(
   }
 }
 
-/** Liga um estorno ou reembolso a um gasto. Repetir a mesma ligação não faz nada. */
+/**
+ * Trava o estorno e todos os gastos envolvidos de uma vez (ordem única, sem deadlock): a soma
+ * ligada a cada gasto não muda enquanto conferimos. Devolve o estado relido depois da trava.
+ */
+async function lockRefund(
+  tx: LedgerTx,
+  userId: string,
+  refundId: string,
+  targetIds: readonly string[],
+) {
+  const peek = await loadTxn(tx, userId, refundId)
+  const before = await tx.listRefundAllocations(userId, { refundIds: [refundId] })
+  await tx.lockTxns(userId, [
+    refundId,
+    ...targetIds,
+    ...before.map((item) => item.expenseId),
+    ...(peek.refundOfId ? [peek.refundOfId] : []),
+  ])
+  const refund = await loadTxn(tx, userId, refundId)
+  return { refund, ...(await loadParts(tx, userId, refund)) }
+}
+
+type Locked = Awaited<ReturnType<typeof lockRefund>>
+
+/** Quanto cabe no gasto sem contar o que este mesmo reembolso já pôs nele. */
+async function roomFor(tx: LedgerTx, userId: string, expense: LedgerTxn, refundId: string) {
+  const linked = (await linkedToExpenses(tx, userId, [expense])).get(expense.id) ?? []
+  const others = linked.filter((item) => item.txn.id !== refundId)
+  return Math.max(0, Math.abs(expense.amount) - occupiedCents(others))
+}
+
+/** Grava o conjunto final de partes; o vínculo antigo por `refundOfId` passa para a tabela. */
+async function writeParts(
+  uow: LedgerUnitOfWork,
+  tx: LedgerTx,
+  userId: string,
+  locked: Locked,
+  next: readonly RefundPart[],
+): Promise<void> {
+  const { refund, allocations } = locked
+  const stored = new Map(allocations.map((item) => [item.expenseId, item.amountCents]))
+  const gone = allocations
+    .filter((item) => !next.some((part) => part.expenseId === item.expenseId))
+    .map((item) => item.expenseId)
+  if (refund.refundOfId) await uow.setTransactionLinks(refund.id, { refundOfId: null })
+  if (gone.length > 0) await tx.deleteRefundAllocations(userId, refund.id, gone)
+  for (const part of next) {
+    if (stored.get(part.expenseId) === part.amountCents) continue
+    await tx.saveRefundAllocation(userId, { refundId: refund.id, ...part })
+  }
+}
+
+/** Confere só o que muda: repetir o que já está gravado não grava nem falha. */
+async function applyParts(
+  uow: LedgerUnitOfWork,
+  tx: LedgerTx,
+  userId: string,
+  locked: Locked,
+  next: readonly RefundPart[],
+): Promise<SetRefundPartsResult> {
+  const { refund, parts: current } = locked
+  const now = new Map(current.map((part) => [part.expenseId, part.amountCents]))
+  const changed = next.filter((part) => now.get(part.expenseId) !== part.amountCents)
+  const same = changed.length === 0 && next.length === current.length
+  const result = {
+    refundId: refund.id,
+    alreadyLinked: same,
+    parts: [...next],
+    linkedCents: linkedCents(next),
+    missingCents: missingCents(refund.amount, next),
+  }
+  if (same) return result
+
+  for (const part of changed) {
+    if (!Number.isSafeInteger(part.amountCents) || part.amountCents <= 0) {
+      throw invalid('O valor de cada parte precisa ser maior que zero.', 'amountCents')
+    }
+    if (part.expenseId === refund.id) {
+      throw invalid('Um lançamento não pode estornar a si mesmo.', 'expenseId')
+    }
+    const expense = await loadTxn(tx, userId, part.expenseId)
+    assertTarget(expense)
+    const room = await roomFor(tx, userId, expense, refund.id)
+    const open = missingCents(
+      refund.amount,
+      current.filter((item) => item.expenseId !== part.expenseId),
+    )
+    if (part.amountCents > room) {
+      throw invalid(
+        `Passa do valor do gasto: ainda cabem ${brl(room)} neste gasto e faltam ligar ${brl(open)} do reembolso.`,
+        'amountCents',
+      )
+    }
+    if (linkedCents(next) > refund.amount) {
+      throw invalid(
+        `Passa do valor do reembolso: faltam ligar ${brl(open)} e ainda cabem ${brl(room)} neste gasto.`,
+        'amountCents',
+      )
+    }
+  }
+  await writeParts(uow, tx, userId, locked, next)
+  return result
+}
+
+const COMMON_NOT_DIVISIBLE =
+  'Estorno comum é ligado inteiro a um só gasto: só reembolso de outra pessoa pode ser dividido.'
+
+/** Estorno comum: um gasto, valor inteiro, só o `refundOfId`. */
+async function linkCommon(
+  uow: LedgerUnitOfWork,
+  tx: LedgerTx,
+  userId: string,
+  refund: LedgerTxn,
+  expenseId: string,
+): Promise<LinkRefundResult> {
+  const expense = await loadTxn(tx, userId, expenseId)
+  assertTarget(expense)
+  const already = await linkedCentsOf(tx, userId, expense)
+  const base = { refundId: refund.id, expenseId, amountCents: refund.amount, missingCents: 0 }
+  if (refund.refundOfId === expenseId) {
+    return {
+      ...base,
+      alreadyLinked: true,
+      remainingCents: Math.max(0, Math.abs(expense.amount) - already),
+    }
+  }
+  if (refund.refundOfId) {
+    throw invalid(
+      'Este lançamento já está ligado a outro gasto: desvincule antes de escolher outro.',
+      'refundId',
+    )
+  }
+  if (refund.accountId !== expense.accountId) {
+    throw invalid(
+      'O estorno precisa ser da mesma conta do gasto. Só reembolso de outra pessoa pode vir por outra conta.',
+      'expenseId',
+    )
+  }
+  const room = Math.max(0, Math.abs(expense.amount) - already)
+  if (refund.amount > room) {
+    throw invalid(
+      `Passa do valor do gasto: ainda cabem ${brl(room)} e este lançamento é de ${brl(refund.amount)}.`,
+      'expenseId',
+    )
+  }
+  await uow.setTransactionLinks(refund.id, { refundOfId: expenseId })
+  return { ...base, alreadyLinked: false, remainingCents: room - refund.amount }
+}
+
+/**
+ * Liga um estorno ou reembolso a um gasto. No reembolso, cria ou altera a parte deste gasto e
+ * mantém as outras; sem `amountCents`, o máximo que cabe. Repetir não faz nada.
+ */
 export function linkRefund(
   deps: LedgerDeps,
   ctx: LedgerContext,
   refundId: string,
   expenseId: string,
+  amountCents?: number,
 ): Promise<LinkRefundResult> {
   if (refundId === expenseId) {
     return Promise.reject(invalid('Um lançamento não pode estornar a si mesmo.', 'expenseId'))
   }
   return runInTransactionWithTx(deps, ctx, async (uow, tx) => {
-    // Trava os dois: a soma dos estornos do gasto não muda enquanto conferimos.
-    await tx.lockTxns(ctx.userId, [refundId, expenseId])
-    const refund = await loadTxn(tx, ctx.userId, refundId)
-    const expense = await loadTxn(tx, ctx.userId, expenseId)
-    const accounts = accountsOf(tx, ctx.userId)
-    const role = await roleOf(accounts, refund)
-    if (!role || refund.amount <= 0 || refund.status === 'PLANNED') {
-      throw invalid(
-        'Só um estorno ou reembolso já recebido pode ser vinculado a um gasto.',
-        'refundId',
-      )
-    }
-    if (!isExpense(expense) || expense.status === 'PLANNED') {
-      throw invalid('Escolha um gasto já feito: compra, tarifa ou juros.', 'expenseId')
-    }
-    const already = await returnedOf(tx, ctx.userId, expenseId)
-    if (refund.refundOfId === expenseId) {
-      return {
-        refundId,
-        expenseId,
-        alreadyLinked: true,
-        remainingCents: Math.max(0, Math.abs(expense.amount) - already),
+    const locked = await lockRefund(tx, ctx.userId, refundId, [expenseId])
+    const { refund, allocations, parts } = locked
+    const role = await roleOf(accountsOf(tx, ctx.userId), refund, allocations)
+    assertRefund(refund, role)
+    if (role !== 'reembolso' && allocations.length === 0) {
+      if (amountCents !== undefined && amountCents !== refund.amount) {
+        throw invalid(COMMON_NOT_DIVISIBLE, 'amountCents')
       }
+      return linkCommon(uow, tx, ctx.userId, refund, expenseId)
     }
-    if (refund.refundOfId) {
+
+    const expense = await loadTxn(tx, ctx.userId, expenseId)
+    assertTarget(expense)
+    const room = await roomFor(tx, ctx.userId, expense, refundId)
+    const others = parts.filter((part) => part.expenseId !== expenseId)
+    const open = missingCents(refund.amount, others)
+    const value = amountCents ?? Math.min(room, open)
+    if (amountCents === undefined && value <= 0) {
       throw invalid(
-        'Este lançamento já está ligado a outro gasto: desvincule antes de escolher outro.',
-        'refundId',
-      )
-    }
-    if (role === 'estorno' && refund.accountId !== expense.accountId) {
-      throw invalid(
-        'O estorno precisa ser da mesma conta do gasto. Só reembolso de outra pessoa pode vir por outra conta.',
+        `Nada a ligar: ainda cabem ${brl(room)} neste gasto e faltam ligar ${brl(open)} do reembolso.`,
         'expenseId',
       )
     }
-    const room = Math.max(0, Math.abs(expense.amount) - already)
-    if (refund.amount > room) {
-      throw invalid(
-        `Passa do valor do gasto: ainda cabem ${brl(room)} e este lançamento é de ${brl(refund.amount)}.`,
-        'expenseId',
-      )
+    const result = await applyParts(uow, tx, ctx.userId, locked, [
+      ...others,
+      { expenseId, amountCents: value },
+    ])
+    return {
+      refundId,
+      expenseId,
+      alreadyLinked: result.alreadyLinked,
+      remainingCents: Math.max(0, room - value),
+      amountCents: value,
+      missingCents: result.missingCents,
     }
-    await uow.setTransactionLinks(refundId, { refundOfId: expenseId })
-    return { refundId, expenseId, alreadyLinked: false, remainingCents: room - refund.amount }
   })
 }
 
-/** Tira o vínculo. O lançamento continua estorno pela própria regra. */
-export function unlinkRefund(
+/** Substitui o conjunto de partes de um reembolso. */
+export function setRefundParts(
   deps: LedgerDeps,
   ctx: LedgerContext,
   refundId: string,
-): Promise<{ refundId: string; expenseId: string | null }> {
+  next: readonly RefundPart[],
+): Promise<SetRefundPartsResult> {
+  const ids = next.map((part) => part.expenseId)
+  if (next.length === 0 || new Set(ids).size !== ids.length) {
+    return Promise.reject(invalid('Informe cada gasto uma vez, com o valor da parte.', 'partes'))
+  }
   return runInTransactionWithTx(deps, ctx, async (uow, tx) => {
-    await tx.lockTxns(ctx.userId, [refundId])
-    const refund = await loadTxn(tx, ctx.userId, refundId)
-    if (refund.occurrenceKey?.startsWith('advance:')) {
-      throw invalid('Desconto de antecipação de parcelas não se desvincula.', 'refundId')
+    const locked = await lockRefund(tx, ctx.userId, refundId, ids)
+    const { refund, allocations } = locked
+    const role = await roleOf(accountsOf(tx, ctx.userId), refund, allocations)
+    assertRefund(refund, role)
+    if (role !== 'reembolso' && allocations.length === 0) {
+      if (next.length > 1 || next[0]!.amountCents !== refund.amount) {
+        throw invalid(COMMON_NOT_DIVISIBLE, 'partes')
+      }
+      const linked = await linkCommon(uow, tx, ctx.userId, refund, next[0]!.expenseId)
+      return {
+        refundId,
+        alreadyLinked: linked.alreadyLinked,
+        parts: [...next],
+        linkedCents: refund.amount,
+        missingCents: 0,
+      }
     }
-    const expenseId = refund.refundOfId
-    if (expenseId) await uow.setTransactionLinks(refundId, { refundOfId: null })
-    return { refundId, expenseId }
+    return applyParts(uow, tx, ctx.userId, locked, next)
   })
 }
 
 /**
- * Gastos que aceitam este estorno ou reembolso: estorno na mesma conta, reembolso em qualquer
- * conta, com espaço para o valor, do mais recente ao mais antigo.
+ * Tira o vínculo: de um gasto só (`expenseId`) ou de todos. O lançamento continua estorno pela
+ * própria regra.
+ */
+export function unlinkRefund(
+  deps: LedgerDeps,
+  ctx: LedgerContext,
+  refundId: string,
+  expenseId?: string,
+): Promise<UnlinkRefundResult> {
+  return runInTransactionWithTx(deps, ctx, async (uow, tx) => {
+    const locked = await lockRefund(tx, ctx.userId, refundId, [])
+    const { refund, parts } = locked
+    if (refund.occurrenceKey?.startsWith('advance:')) {
+      throw invalid('Desconto de antecipação de parcelas não se desvincula.', 'refundId')
+    }
+    const current = parts.map((part) => part.expenseId)
+    const removed = expenseId ? current.filter((id) => id === expenseId) : current
+    if (removed.length === 0 && (expenseId || !refund.refundOfId)) {
+      return { refundId, expenseId: null, expenseIds: [] }
+    }
+    await writeParts(
+      uow,
+      tx,
+      ctx.userId,
+      // Sem partes a manter nem a migrar, só o que existe é apagado.
+      locked,
+      parts.filter((part) => !removed.includes(part.expenseId)),
+    )
+    const first = removed[0] ?? refund.refundOfId
+    return { refundId, expenseId: first, expenseIds: removed }
+  })
+}
+
+/**
+ * Gastos que aceitam este estorno ou reembolso, do mais recente ao mais antigo: o estorno, na
+ * mesma conta e cabendo inteiro; o reembolso, em qualquer conta com algum espaço.
  */
 export async function listRefundTargets(
   deps: LedgerDeps,
   ctx: LedgerContext,
   refundId: string,
   opts: { q?: string; limit?: number } = {},
-): Promise<RefundLine[]> {
+): Promise<RefundTargetLine[]> {
   const refund = await loadTxn(deps.repo, ctx.userId, refundId)
   const accounts = accountsOf(deps.repo, ctx.userId)
-  const role = await roleOf(accounts, refund)
+  const { allocations, parts } = await loadParts(deps.repo, ctx.userId, refund)
+  const role = await roleOf(accounts, refund, allocations)
   if (!role || refund.amount <= 0) return []
+  const divisible = role === 'reembolso' || allocations.length > 0
+  const open = divisible ? missingCents(refund.amount, parts) : refund.amount
+  if (open <= 0) return []
   const at = refund.date.getTime()
   const rows = await listAll(deps.repo, ctx.userId, {
     from: new Date(at - TARGET_DAYS_BEFORE * DAY_MS),
     to: new Date(at + TARGET_DAYS_AFTER * DAY_MS),
-    ...(role === 'estorno' ? { accountId: refund.accountId } : {}),
+    ...(divisible ? {} : { accountId: refund.accountId }),
     ...(opts.q?.trim() ? { q: opts.q.trim() } : {}),
   })
-  const found: RefundLine[] = []
-  for (const txn of rows) {
+  const taken = new Set(divisible ? parts.map((part) => part.expenseId) : [])
+  const expenses = rows.filter(
+    (txn) =>
+      isExpense(txn) && txn.status !== 'PLANNED' && txn.id !== refundId && !taken.has(txn.id),
+  )
+  const linked = await linkedToExpenses(deps.repo, ctx.userId, expenses)
+  const found: RefundTargetLine[] = []
+  for (const txn of expenses) {
     if (found.length >= (opts.limit ?? 30)) break
-    if (!isExpense(txn) || txn.status === 'PLANNED' || txn.id === refundId) continue
-    const room = Math.abs(txn.amount) - (await returnedOf(deps.repo, ctx.userId, txn.id))
-    if (room >= refund.amount) found.push(await lineOf(accounts, txn))
+    const room = Math.abs(txn.amount) - occupiedCents(linked.get(txn.id))
+    if (divisible ? room <= 0 : room < refund.amount) continue
+    found.push({
+      ...(await lineOf(accounts, txn)),
+      roomCents: room,
+      suggestedCents: Math.min(room, open),
+    })
   }
   return found
 }
+
+/** Separa, das linhas lidas, os estornos comuns sem vínculo e os reembolsos com sobra. */
+async function unlinkedRefunds(
+  deps: LedgerDeps,
+  ctx: LedgerContext,
+  accounts: Accounts,
+  rows: readonly LedgerTxn[],
+  input: SuggestRefundsInput,
+) {
+  const received = rows.filter(
+    (txn) => txn.status !== 'PLANNED' && txn.amount > 0 && !(input.from && txn.date < input.from),
+  )
+  const allocations = await deps.repo.listRefundAllocations(ctx.userId, {
+    refundIds: received.map((txn) => txn.id),
+  })
+  const byId = new Map(rows.map((txn) => [txn.id, txn]))
+  const common: LedgerTxn[] = []
+  const open: OpenReimbursement[] = []
+  for (const txn of received) {
+    const own = allocations.filter((item) => item.refundId === txn.id)
+    const role = await roleOf(accounts, txn, own)
+    if (role === 'estorno' && !txn.refundOfId && own.length === 0) common.push(txn)
+    if (role !== 'reembolso') continue
+    const original = txn.refundOfId
+      ? (byId.get(txn.refundOfId) ?? (await deps.repo.findTxn(ctx.userId, txn.refundOfId)))
+      : null
+    const parts = refundParts({ ...txn, allocations: own }, original?.amount)
+    const missing = missingCents(txn.amount, parts)
+    if (missing > 0) {
+      open.push({
+        refund: await lineOf(accounts, txn),
+        linkedCents: linkedCents(parts),
+        missingCents: missing,
+      })
+    }
+  }
+  return { common, open }
+}
+
+const rowsFor = (deps: LedgerDeps, ctx: LedgerContext, input: SuggestRefundsInput) =>
+  listAll(deps.repo, ctx.userId, {
+    ...(input.from
+      ? { from: new Date(input.from.getTime() - REFUND_MATCH_WINDOW_DAYS * DAY_MS) }
+      : {}),
+    ...(input.to ? { to: input.to } : {}),
+    ...(input.accountId ? { accountId: input.accountId } : {}),
+  })
 
 /** Só leitura: o que a rotina ligaria, o que ficaria para o dono e o que não tem par. */
 export async function suggestRefundLinks(
@@ -303,37 +629,25 @@ export async function suggestRefundLinks(
   input: SuggestRefundsInput = {},
 ): Promise<RefundSuggestions> {
   const accounts = accountsOf(deps.repo, ctx.userId)
-  const rows = await listAll(deps.repo, ctx.userId, {
-    ...(input.from
-      ? { from: new Date(input.from.getTime() - REFUND_MATCH_WINDOW_DAYS * DAY_MS) }
-      : {}),
-    ...(input.to ? { to: input.to } : {}),
-    ...(input.accountId ? { accountId: input.accountId } : {}),
-  })
+  const rows = await rowsFor(deps, ctx, input)
   const byId = new Map(rows.map((txn) => [txn.id, txn]))
-  const refunds: LedgerTxn[] = []
-  for (const txn of rows) {
-    if (txn.refundOfId || txn.status === 'PLANNED' || txn.amount <= 0) continue
-    if (input.from && txn.date < input.from) continue
-    // Reembolso de outra pessoa fica de fora: o dono escolhe o gasto.
-    if ((await roleOf(accounts, txn)) === 'estorno') refunds.push(txn)
-  }
+  // Reembolso de outra pessoa fica de fora: o dono escolhe o gasto.
+  const { common: refunds, open } = await unlinkedRefunds(deps, ctx, accounts, rows, input)
 
   const wanted = new Set(refunds.map((txn) => `${txn.accountId}|${txn.amount}`))
-  const expenses: MatchExpense[] = []
-  for (const txn of rows) {
-    if (!isExpense(txn) || txn.status === 'PLANNED') continue
-    if (!wanted.has(`${txn.accountId}|${-txn.amount}`)) continue
-    const remaining = -txn.amount - (await returnedOf(deps.repo, ctx.userId, txn.id))
-    expenses.push({
-      id: txn.id,
-      accountId: txn.accountId,
-      date: txn.date,
-      amount: -txn.amount,
-      remaining,
-      descriptions: [txn.description, txn.rawDescription],
-    })
-  }
+  const candidates = rows.filter(
+    (txn) =>
+      isExpense(txn) && txn.status !== 'PLANNED' && wanted.has(`${txn.accountId}|${-txn.amount}`),
+  )
+  const linked = await linkedToExpenses(deps.repo, ctx.userId, candidates)
+  const expenses: MatchExpense[] = candidates.map((txn) => ({
+    id: txn.id,
+    accountId: txn.accountId,
+    date: txn.date,
+    amount: -txn.amount,
+    remaining: -txn.amount - occupiedCents(linked.get(txn.id)),
+    descriptions: [txn.description, txn.rawDescription],
+  }))
 
   const matches = suggestRefundPairs(
     refunds.map((txn) => ({
@@ -347,6 +661,7 @@ export async function suggestRefundLinks(
   )
   const line = (id: string) => lineOf(accounts, byId.get(id)!)
   return {
+    openReimbursements: open,
     pairs: await Promise.all(
       matches.pairs.map(async (pair) => ({
         refund: await line(pair.refundId),
@@ -374,20 +689,25 @@ export async function applyRefundLinks(
   input: ApplyRefundsInput,
 ): Promise<ApplyRefundsResult> {
   const accounts = accountsOf(deps.repo, ctx.userId)
+  const suggested = !input.pairs || input.dryRun ? await suggestRefundLinks(deps, ctx, input) : null
   const chosen =
     input.pairs ??
-    (await suggestRefundLinks(deps, ctx, input)).pairs.map((pair) => ({
-      refundId: pair.refund.id,
-      expenseId: pair.expense.id,
-    }))
-  const result: ApplyRefundsResult = { dryRun: input.dryRun, linked: [], refused: [] }
+    suggested!.pairs.map((pair) => ({ refundId: pair.refund.id, expenseId: pair.expense.id }))
+  const result: ApplyRefundsResult = {
+    dryRun: input.dryRun,
+    linked: [],
+    refused: [],
+    ...(input.dryRun ? { openReimbursements: suggested!.openReimbursements } : {}),
+  }
   const planned = new Map<string, number>()
   const seen = new Set<string>()
   for (const { refundId, expenseId } of chosen) {
     try {
       const refund = await loadTxn(deps.repo, ctx.userId, refundId)
       const expense = await loadTxn(deps.repo, ctx.userId, expenseId)
-      if ((await roleOf(accounts, refund)) === 'reembolso') {
+      const { allocations } = await loadParts(deps.repo, ctx.userId, refund)
+      const role = await roleOf(accounts, refund, allocations)
+      if (role === 'reembolso') {
         throw invalid(
           'Reembolso de outra pessoa não entra na rotina: use o vínculo individual.',
           'refundId',
@@ -397,11 +717,12 @@ export async function applyRefundLinks(
         // A simulação confere o que o vínculo conferiria, somando os pares já aceitos.
         const before = planned.get(expenseId) ?? 0
         const room =
-          Math.abs(expense.amount) - (await returnedOf(deps.repo, ctx.userId, expenseId)) - before
+          Math.abs(expense.amount) - (await linkedCentsOf(deps.repo, ctx.userId, expense)) - before
         if (
           seen.has(refundId) ||
           refund.refundOfId ||
-          (await roleOf(accounts, refund)) === null ||
+          allocations.length > 0 ||
+          role === null ||
           !isExpense(expense) ||
           refund.accountId !== expense.accountId ||
           refund.amount > room
@@ -422,6 +743,34 @@ export async function applyRefundLinks(
       if (!(error instanceof LedgerError)) throw error
       result.refused.push({ refundId, expenseId, message: error.message })
     }
+  }
+  return result
+}
+
+export interface ExpenseRefundSummary {
+  situation: 'estornado' | 'estornado-em-parte'
+  returnedCents: number
+  remainingCents: number
+}
+
+/** Situação de estorno de vários gastos de uma vez (lista de compras do cartão). */
+export async function summarizeRefunds(
+  deps: LedgerDeps,
+  ctx: LedgerContext,
+  txns: readonly LedgerTxn[],
+): Promise<Map<string, ExpenseRefundSummary>> {
+  const accounts = accountsOf(deps.repo, ctx.userId)
+  const expenses = txns.filter(isExpense)
+  const linked = await linkedToExpenses(deps.repo, ctx.userId, expenses)
+  const result = new Map<string, ExpenseRefundSummary>()
+  for (const expense of expenses) {
+    const refunds: Array<{ amount: number }> = []
+    for (const { txn, amountCents } of linked.get(expense.id) ?? []) {
+      const role = await roleOf(accounts, txn, [{ expenseId: expense.id, amountCents }])
+      if (role && txn.status !== 'PLANNED') refunds.push({ amount: amountCents })
+    }
+    const summary = refundSummary(expense.amount, refunds)
+    if (summary) result.set(expense.id, summary)
   }
   return result
 }

@@ -9,9 +9,13 @@ import {
   type ApplyRefundsInput,
   type ApplyRefundsResult,
   type LinkRefundResult,
+  type OpenReimbursement,
   type RefundLine,
+  type RefundPart,
   type RefundSuggestions,
+  type SetRefundPartsResult,
   type SuggestRefundsInput,
+  type UnlinkRefundResult,
 } from '@/server/modules/ledger'
 
 import { ToolError, dateString, defineTool, norm, reais, toDay, toNoonUtc } from '../kit'
@@ -21,8 +25,18 @@ export interface EstornosDeps {
   listAccounts(userId: string): Promise<Array<{ id: string; name: string }>>
   suggest(userId: string, input: SuggestRefundsInput): Promise<RefundSuggestions>
   apply(userId: string, input: ApplyRefundsInput): Promise<ApplyRefundsResult>
-  link(userId: string, refundId: string, expenseId: string): Promise<LinkRefundResult>
-  unlink(userId: string, refundId: string): Promise<{ expenseId: string | null }>
+  link(
+    userId: string,
+    refundId: string,
+    expenseId: string,
+    amountCents?: number,
+  ): Promise<LinkRefundResult>
+  setParts(
+    userId: string,
+    refundId: string,
+    parts: readonly RefundPart[],
+  ): Promise<SetRefundPartsResult>
+  unlink(userId: string, refundId: string, expenseId?: string): Promise<UnlinkRefundResult>
 }
 
 const id = z.string().min(1).max(64)
@@ -42,8 +56,24 @@ const applySchema = z.object({
     .optional()
     .describe('Só estes pares. Sem isto, todos os pares certos.'),
 })
-const linkSchema = z.object({ estornoId: id, gastoId: id })
-const unlinkSchema = z.object({ estornoId: id })
+const cents = z.number().int().positive()
+const linkSchema = z.object({
+  estornoId: id,
+  gastoId: id.optional().describe('Um gasto. No reembolso, cria ou altera só a parte dele.'),
+  valorCents: cents
+    .optional()
+    .describe('Parte deste gasto, em centavos. Sem isto, o máximo que cabe.'),
+  partes: z
+    .array(z.object({ gastoId: id, valorCents: cents }))
+    .min(1)
+    .max(50)
+    .optional()
+    .describe('Só reembolso: o conjunto final de partes (substitui as atuais).'),
+})
+const unlinkSchema = z.object({
+  estornoId: id,
+  gastoId: id.optional().describe('Remove só a parte deste gasto. Sem isto, tudo.'),
+})
 
 const line = (item: RefundLine) => ({
   id: item.id,
@@ -56,6 +86,12 @@ const line = (item: RefundLine) => ({
 const pairOut = (pair: { refund: RefundLine; expense: RefundLine }) => ({
   estorno: line(pair.refund),
   gasto: line(pair.expense),
+})
+
+const openOut = (item: OpenReimbursement) => ({
+  reembolso: line(item.refund),
+  valorLigado: reais(item.linkedCents),
+  faltaLigar: reais(item.missingCents),
 })
 
 async function scopeOf(
@@ -106,6 +142,7 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
           candidatos: item.candidates.map(line),
         })),
         semPar: found.unpaired.map(line),
+        reembolsosALigar: found.openReimbursements.map(openOut),
       }
     },
   }),
@@ -140,6 +177,9 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
           gastoId: item.expenseId,
           motivo: item.message,
         })),
+        ...(result.openReimbursements
+          ? { reembolsosALigar: result.openReimbursements.map(openOut) }
+          : {}),
       }
     },
   }),
@@ -147,16 +187,45 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
     name: 'vincular_estorno',
     title: 'Vincular estorno ou reembolso a um gasto',
     description:
-      'Liga um estorno ou reembolso (estornoId) ao gasto que ele devolve (gastoId), com ids de listar_lancamentos. Só com o dono confirmando qual é o gasto. Estorno precisa ser da mesma conta; reembolso pode vir por outra conta e vários podem ir para o mesmo gasto, sem passar do valor dele. Grava só o vínculo, mesmo em lançamento conferido.',
+      'Liga um estorno ou reembolso (estornoId) ao gasto que ele devolve, com ids de listar_lancamentos. Só com o dono confirmando o gasto e o valor. Estorno: um gastoId, da mesma conta, pelo valor inteiro. Reembolso: divida com partes [{ gastoId, valorCents }] ou ligue um gastoId por vez; as contas podem ser diferentes; a soma não passa do reembolso nem de cada gasto. Mostre faltaLigar. Grava só o vínculo, mesmo em lançamento conferido.',
     write: true,
     schema: linkSchema,
     async run(deps, ctx, args) {
-      const result = await guard(() => deps.link(ctx.userId, args.estornoId, args.gastoId))
+      const { gastoId, partes, valorCents } = args
+      if ((gastoId === undefined) === (partes === undefined)) {
+        throw new ToolError('Informe gastoId ou partes (só um dos dois).')
+      }
+      if (partes) {
+        if (valorCents !== undefined) {
+          throw new ToolError('Com partes, o valor vai em cada item de partes.')
+        }
+        const saved = await guard(() =>
+          deps.setParts(
+            ctx.userId,
+            args.estornoId,
+            partes.map((part) => ({ expenseId: part.gastoId, amountCents: part.valorCents })),
+          ),
+        )
+        return {
+          ok: true,
+          estornoId: saved.refundId,
+          jaExistia: saved.alreadyLinked,
+          partes: saved.parts.map((part) => ({
+            gastoId: part.expenseId,
+            valor: reais(part.amountCents),
+          })),
+          valorLigado: reais(saved.linkedCents),
+          faltaLigar: reais(saved.missingCents),
+        }
+      }
+      const result = await guard(() => deps.link(ctx.userId, args.estornoId, gastoId!, valorCents))
       return {
         ok: true,
         estornoId: result.refundId,
         gastoId: result.expenseId,
         jaExistia: result.alreadyLinked,
+        valorDaParte: reais(result.amountCents),
+        faltaLigar: reais(result.missingCents),
         aindaCabeNoGasto: reais(result.remainingCents),
       }
     },
@@ -165,12 +234,17 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
     name: 'desvincular_estorno',
     title: 'Desvincular estorno ou reembolso',
     description:
-      'Desfaz a ligação de um estorno ou reembolso com o gasto. O lançamento continua como estorno; valor, data e saldo não mudam.',
+      'Desfaz a ligação de um estorno ou reembolso com o gasto. No reembolso dividido, gastoId remove só a parte daquele gasto; sem ele, remove todas. O lançamento continua como estorno; valor, data e saldo não mudam.',
     write: true,
     schema: unlinkSchema,
     async run(deps, ctx, args) {
-      const result = await guard(() => deps.unlink(ctx.userId, args.estornoId))
-      return { ok: true, estornoId: args.estornoId, gastoIdAnterior: result.expenseId }
+      const result = await guard(() => deps.unlink(ctx.userId, args.estornoId, args.gastoId))
+      return {
+        ok: true,
+        estornoId: args.estornoId,
+        gastoIdAnterior: result.expenseId,
+        gastosDesligados: result.expenseIds,
+      }
     },
   }),
 ]

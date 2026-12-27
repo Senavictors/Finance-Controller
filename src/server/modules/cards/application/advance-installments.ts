@@ -197,7 +197,11 @@ export async function advanceInstallments(
         refundOfId: first.id,
         kind: 'INCOME',
       })
-      const linkable = input.discountAmount <= refundableAmount(first, previousRefunds)
+      const reimbursed = (await uow.listRefundAllocations({ expenseIds: [first.id] })).map(
+        (part) => ({ amount: part.amountCents }),
+      )
+      const linkable =
+        input.discountAmount <= refundableAmount(first, [...previousRefunds, ...reimbursed])
       const created = await uow.createTransaction({
         accountId: card.id,
         kind: 'INCOME',

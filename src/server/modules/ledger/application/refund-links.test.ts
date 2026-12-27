@@ -170,7 +170,7 @@ describe('vínculo manual (FC2-EX-22)', () => {
       refunds: [{ role: 'reembolso' }, { role: 'reembolso' }],
     })
     const third = await env.pix(1000)
-    await expect(env.svc.linkRefund(env.ctx, third.id, expense.id)).rejects.toThrow(
+    await expect(env.svc.linkRefund(env.ctx, third.id, expense.id, 1000)).rejects.toThrow(
       /ainda cabem R\$\s5,00/,
     )
     expect(await env.svc.linkRefund(env.ctx, first.id, expense.id)).toMatchObject({
@@ -214,13 +214,14 @@ describe('vínculo manual (FC2-EX-22)', () => {
     const env = setup()
     const own = await env.charge()
     const other = await env.charge('2026-09-09', { accountId: 'acc-b' })
-    await env.charge('2026-09-08', { amount: 100 })
+    const small = await env.charge('2026-09-08', { amount: 100 })
     const back = await env.refund()
     const fromFriend = await env.pix(5000)
     const ids = async (id: string) =>
       (await env.svc.listRefundTargets(env.ctx, id)).map((line) => line.id)
     expect(await ids(back.id)).toEqual([own.id])
-    expect(await ids(fromFriend.id)).toEqual([own.id, other.id])
+    // Reembolso pode ser dividido: basta caber uma parte.
+    expect(await ids(fromFriend.id)).toEqual([own.id, other.id, small.id])
   })
 
   it('em lançamento e período conferidos grava só o vínculo; saldo comparável idêntico', async () => {

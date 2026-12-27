@@ -4,6 +4,15 @@ import type { ReportTxn } from './types'
 
 export { isCardPaymentCredit, isRefund, REFUND_TAG } from './refund'
 
+/**
+ * O lançamento como os totais o enxergam: ele mesmo ou, no reembolso dividido (e no estorno de
+ * gasto fora do orçamento), uma linha por parte mais a sobra. O `id` se repete.
+ */
+export function abatementEntries(txn: ReportTxn): ReportTxn[] {
+  const { shares, ...line } = txn
+  return shares ? shares.map((share) => ({ ...line, ...share })) : [txn]
+}
+
 export const dayOf = (date: Date) => date.toISOString().slice(0, 10)
 
 export const isWithin = (date: Date, range: { from: string; to: string }) => {

@@ -18,7 +18,8 @@ import {
   type UserLocked,
 } from '../domain/types'
 import { guardedTransaction, recordPeriodChange } from './period-guard'
-import type { LedgerContext, LedgerDeps, TxnPatch } from './ports'
+import type { LedgerContext, LedgerDeps, LedgerTx, TxnPatch } from './ports'
+import { linkedCentsOf } from './refund-linked'
 import {
   applyDeltas,
   assertAccountWritable,
@@ -88,6 +89,35 @@ function lockFields(base: UserLocked, fields: readonly string[]): UserLocked {
   const next = { ...base }
   for (const field of fields) next[field] = true
   return next
+}
+
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+const belowLinked = (subject: string, cents: number) =>
+  new LedgerError(
+    'LEDGER_INVALID_LINK',
+    `${subject} tem ${money.format(cents / 100)} ligados em estorno ou reembolso: o valor não pode ficar abaixo disso. Ajuste ou desfaça o vínculo antes.`,
+    { field: 'amount' },
+  )
+
+/** Reduzir o valor não pode deixar o que está ligado maior que o gasto ou que o reembolso. */
+async function assertLinkedFits(
+  tx: LedgerTx,
+  userId: string,
+  txn: LedgerTxn,
+  newAmount: number,
+): Promise<void> {
+  if (txn.amount < 0) {
+    const limit = Math.max(0, -newAmount)
+    if (limit >= -txn.amount) return
+    const linked = await linkedCentsOf(tx, userId, txn)
+    if (linked > limit) throw belowLinked('Este gasto', linked)
+    return
+  }
+  const limit = Math.max(0, newAmount)
+  if (limit >= txn.amount) return
+  const parts = await tx.listRefundAllocations(userId, { refundIds: [txn.id] })
+  const linked = parts.reduce((sum, part) => sum + part.amountCents, 0)
+  if (linked > limit) throw belowLinked('Este reembolso', linked)
 }
 
 /**
@@ -208,6 +238,10 @@ export async function updateTransaction(
       newAmount = signedAmountFor(newKind, patch.amount)
     } else if (newKind !== txn.kind && newKind !== 'ADJUSTMENT') {
       newAmount = signedAmountFor(newKind, Math.abs(txn.amount))
+    }
+
+    if (!isPair && newAmount !== txn.amount) {
+      await assertLinkedFits(tx, ctx.userId, txn, newAmount)
     }
 
     if (patch.date !== undefined) assertCalendarDate(patch.date)

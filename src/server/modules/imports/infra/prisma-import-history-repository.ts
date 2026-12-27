@@ -38,6 +38,7 @@ export function createPrismaImportHistoryRepository(
           cardInstallment: { select: { id: true } },
           loanInstallment: { select: { id: true } },
           refunds: { select: { id: true } },
+          expenseAllocations: { select: { refundId: true } },
           _count: { select: { goalContributions: true } },
         },
       })
@@ -57,7 +58,11 @@ export function createPrismaImportHistoryRepository(
           row.cardInstallment !== null ||
           row.loanInstallment !== null ||
           row._count.goalContributions > 0,
-        refundIds: row.refunds.map((refund) => refund.id),
+        // Estornos por vínculo e reembolsos com parte neste gasto.
+        refundIds: [
+          ...row.refunds.map((refund) => refund.id),
+          ...row.expenseAllocations.map((part) => part.refundId),
+        ],
       }))
     },
 

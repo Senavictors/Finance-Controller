@@ -23,6 +23,8 @@ import type {
   LedgerMutationEvent,
   LedgerRepository,
   LedgerTx,
+  RefundAllocationFilter,
+  RefundAllocationRow,
   ReviewStatePatch,
   TransactionHandle,
   TransactionOptions,
@@ -105,6 +107,8 @@ export interface LedgerUnitOfWork {
   findTransaction(id: string): Promise<LedgerTxn | null>
   findTransactionByOccurrenceKey(occurrenceKey: string): Promise<LedgerTxn | null>
   findTransferLegs(transferId: string): Promise<LedgerTxn[]>
+  /** Partes de reembolso (FC2-EX-22). */
+  listRefundAllocations(filter: RefundAllocationFilter): Promise<RefundAllocationRow[]>
   /** Sem teto de página do serviço público: `limit` padrão 50, máximo 1000. */
   listTransactions(input?: ListTransactionsInput): Promise<TxnPage>
 }
@@ -138,6 +142,7 @@ export function bindToTransaction(
     findTransferLegs: (...args) => tx.findTransferLegs(...args),
     refsExist: (...args) => tx.refsExist(...args),
     listTransactions: (...args) => tx.listTransactions(...args),
+    listRefundAllocations: (...args) => tx.listRefundAllocations(...args),
     listReviewSnoozes: (...args) => tx.listReviewSnoozes(...args),
     findTxnByOccurrenceKey: (...args) => tx.findTxnByOccurrenceKey(...args),
     sumByBucketUntil: (...args) => tx.sumByBucketUntil(...args),
@@ -200,6 +205,7 @@ export function createUnitOfWork(
     findTransaction: (id) => live(() => tx.findTxn(ctx.userId, id)),
     findTransactionByOccurrenceKey: (key) => live(() => tx.findTxnByOccurrenceKey(ctx.userId, key)),
     findTransferLegs: (transferId) => live(() => tx.findTransferLegs(ctx.userId, transferId)),
+    listRefundAllocations: (filter) => live(() => tx.listRefundAllocations(ctx.userId, filter)),
     listTransactions: (input = {}) =>
       live(() =>
         tx.listTransactions(ctx.userId, {

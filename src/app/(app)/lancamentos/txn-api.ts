@@ -70,21 +70,30 @@ export async function fetchRefundLink(
   return { ok: true, data: response.body as RefundLinkDto }
 }
 
-/** `expenseId` nulo desvincula. */
-export async function saveRefundLink(id: string, expenseId: string | null): Promise<TxnApiResult> {
-  const response = await call(
-    linkUrl(id),
-    expenseId === null
-      ? { method: 'DELETE' }
-      : {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ expenseId }),
-        },
-  )
+async function writeRefundLink(target: string, init: RequestInit): Promise<TxnApiResult> {
+  const response = await call(target, init)
   if (!response) return { ok: false, error: OFFLINE }
   if (!response.ok) return { ok: false, error: apiErrorMessage(response.status, response.body) }
   return { ok: true, data: null }
+}
+
+/** Liga o gasto; no reembolso, cria ou altera a parte dele. */
+export function saveRefundLink(
+  id: string,
+  expenseId: string,
+  amountCents?: number,
+): Promise<TxnApiResult> {
+  return writeRefundLink(linkUrl(id), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expenseId, amountCents }),
+  })
+}
+
+/** Sem `expenseId`, remove todos os vínculos. */
+export function deleteRefundLink(id: string, expenseId?: string): Promise<TxnApiResult> {
+  const query = expenseId ? `?expenseId=${encodeURIComponent(expenseId)}` : ''
+  return writeRefundLink(`${linkUrl(id)}${query}`, { method: 'DELETE' })
 }
 
 export async function patchTxn(id: string, body: TxnPatchBody): Promise<TxnApiResult> {

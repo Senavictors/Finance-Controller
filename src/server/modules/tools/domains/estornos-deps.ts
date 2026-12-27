@@ -20,8 +20,10 @@ export function getEstornosDeps(): EstornosDeps {
     },
     suggest: (userId, input) => ledger.suggestRefundLinks({ userId }, input),
     apply: (userId, input) => ledger.applyRefundLinks({ userId }, input),
-    link: (userId, refundId, expenseId) => ledger.linkRefund({ userId }, refundId, expenseId),
-    unlink: (userId, refundId) => ledger.unlinkRefund({ userId }, refundId),
+    link: (userId, refundId, expenseId, amountCents) =>
+      ledger.linkRefund({ userId }, refundId, expenseId, amountCents),
+    setParts: (userId, refundId, parts) => ledger.setRefundParts({ userId }, refundId, parts),
+    unlink: (userId, refundId, expenseId) => ledger.unlinkRefund({ userId }, refundId, expenseId),
   }
   return deps
 }

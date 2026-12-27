@@ -144,6 +144,7 @@ export async function recomputeMeiLedgerInTransaction(
   const { byMonth } = await computeMeiByMonth(
     deps,
     (input) => uow.listTransactions(input),
+    (filter) => uow.listRefundAllocations(filter),
     ctx.userId,
     profile,
     year,
@@ -215,6 +216,7 @@ export async function getMeiStatus(
   const { byMonth, accountIds } = await computeMeiByMonth(
     deps,
     (i) => deps.ledger.listTransactions(ctx, i),
+    (filter) => deps.ledger.listRefundAllocations(ctx, filter),
     ctx.userId,
     profile,
     year,

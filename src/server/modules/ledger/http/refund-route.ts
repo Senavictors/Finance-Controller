@@ -6,7 +6,12 @@ import type { RefundLine, RefundLinks } from '../application/refund-links'
 import { getLedgerService } from '../infra/ledger-service'
 import { ledgerRoute, readJsonBody } from './route'
 
-const linkSchema = z.object({ expenseId: z.string().min(1).max(64) })
+const expenseIdSchema = z.string().min(1).max(64)
+const linkSchema = z.object({
+  expenseId: expenseIdSchema,
+  /** Só reembolso: valor da parte; sem isto, o máximo que cabe. */
+  amountCents: z.number().int().positive().optional(),
+})
 const searchSchema = z.string().max(100)
 
 export interface RefundLineDto {
@@ -19,13 +24,19 @@ export interface RefundLineDto {
 
 export interface RefundLinkDto {
   role: 'estorno' | 'reembolso' | null
+  /** Reembolso: aceita várias partes. */
+  divisible: boolean
   refundOf: RefundLineDto | null
+  parts: Array<{ expense: RefundLineDto; amountCents: number }>
+  linkedCents: number
+  missingCents: number
+  /** No gasto: `amount` é o valor da parte. */
   refunds: Array<RefundLineDto & { role: 'estorno' | 'reembolso' }>
   situation: 'estornado' | 'estornado-em-parte' | null
   returnedCents: number
   remainingCents: number
   /** Só com `?candidatos=1`: gastos que aceitam este estorno. */
-  candidates?: RefundLineDto[]
+  candidates?: Array<RefundLineDto & { suggestedCents: number }>
 }
 
 const toLine = (line: RefundLine): RefundLineDto => ({
@@ -38,6 +49,13 @@ const toLine = (line: RefundLine): RefundLineDto => ({
 
 const toDto = (links: RefundLinks): RefundLinkDto => ({
   role: links.role,
+  divisible: links.divisible,
+  parts: links.parts.map((part) => ({
+    expense: toLine(part.expense),
+    amountCents: part.amountCents,
+  })),
+  linkedCents: links.linkedCents,
+  missingCents: links.missingCents,
   refundOf: links.refundOf ? toLine(links.refundOf) : null,
   refunds: links.refunds.map((item) => ({ ...toLine(item), role: item.role })),
   situation: links.situation,
@@ -53,19 +71,31 @@ export function getRefundLink(request: Request, id: string) {
     if (query.get('candidatos') !== '1') return NextResponse.json(links)
     const q = searchSchema.parse(query.get('q') ?? '')
     const targets = await service.listRefundTargets({ userId }, id, { q })
-    return NextResponse.json({ ...links, candidates: targets.map(toLine) })
+    return NextResponse.json({
+      ...links,
+      candidates: targets.map((item) => ({
+        ...toLine(item),
+        suggestedCents: item.suggestedCents,
+      })),
+    })
   })
 }
 
 export function postRefundLink(request: Request, id: string) {
   return ledgerRoute(async ({ userId }) => {
-    const { expenseId } = linkSchema.parse(await readJsonBody(request))
-    return NextResponse.json(await getLedgerService().linkRefund({ userId }, id, expenseId))
+    const { expenseId, amountCents } = linkSchema.parse(await readJsonBody(request))
+    return NextResponse.json(
+      await getLedgerService().linkRefund({ userId }, id, expenseId, amountCents),
+    )
   })
 }
 
-export function deleteRefundLink(id: string) {
-  return ledgerRoute(async ({ userId }) =>
-    NextResponse.json(await getLedgerService().unlinkRefund({ userId }, id)),
-  )
+/** Com `?expenseId=`, remove só a parte daquele gasto. */
+export function deleteRefundLink(request: Request, id: string) {
+  return ledgerRoute(async ({ userId }) => {
+    const expenseId = expenseIdSchema
+      .optional()
+      .parse(new URL(request.url).searchParams.get('expenseId') ?? undefined)
+    return NextResponse.json(await getLedgerService().unlinkRefund({ userId }, id, expenseId))
+  })
 }

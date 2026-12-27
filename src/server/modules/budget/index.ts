@@ -105,7 +105,7 @@ export {
 } from './domain/suggest-flex'
 export { monthlyProvision, totalMonthlyProvision } from './domain/non-monthly'
 export { categoryBuckets, watchlistsFromLines } from './domain/buckets'
-export { toFlexTx, type BudgetLedgerRow } from './domain/ledger-rows'
+export { toFlexTx, toFlexTxs, type BudgetLedgerRow } from './domain/ledger-rows'
 export {
   BUDGET_ERROR_CODES,
   BudgetError,

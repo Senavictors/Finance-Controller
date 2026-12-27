@@ -45,7 +45,7 @@ import {
   operationKey,
 } from '../kit'
 import type { DomainTool, ToolContext } from '../kit'
-import { expenseRef, refundedFields } from '../refund-fields'
+import { expenseRef, partFields, refundedFields } from '../refund-fields'
 
 export type CategoryCreate = {
   name: string
@@ -537,7 +537,7 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
     name: 'detalhar_lancamento',
     title: 'Detalhar um lançamento',
     description:
-      'Tudo sobre um lançamento (id de listar_lancamentos): valor, datas, tipo, situação, estado de revisão, notas, tags, estabelecimento, fatura, série e vínculo de transferência. No estorno ou reembolso, papel e gastoOriginal; no gasto, estornos, situacaoDeEstorno, valorDevolvido e valorQueFicou.',
+      'Tudo sobre um lançamento (id de listar_lancamentos): valor, datas, tipo, situação, estado de revisão, notas, tags, estabelecimento, fatura, série e vínculo de transferência. No estorno ou reembolso, papel e gastoOriginal; no reembolso, partes, valorLigado e faltaLigar; no gasto, estornos, situacaoDeEstorno, valorDevolvido e valorQueFicou.',
     write: false,
     schema: z.object({ id }),
     async run(deps, ctx, args) {
@@ -550,6 +550,9 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
       return {
         ...(links.role ? { papel: links.role } : {}),
         ...(links.refundOf ? { gastoOriginal: expenseRef(links.refundOf) } : {}),
+        ...(links.divisible && links.role === 'reembolso'
+          ? partFields(links.parts, links.missingCents)
+          : {}),
         ...refundedFields(txn.amount, links.refunds),
         id: txn.id,
         data: toDay(txn.date),
@@ -572,7 +575,8 @@ export const CONTAS_TOOLS: DomainTool<ContasDeps>[] = [
         faturaId: txn.statementId,
         fatura: txn.statementKey,
         serieId: txn.seriesId,
-        estornoDe: txn.refundOfId,
+        // No reembolso dividido, o gasto mais antigo; as demais partes vão em `partes`.
+        estornoDe: links.refundOf?.id ?? txn.refundOfId,
         camposEditadosAMao: Object.keys(txn.userLocked ?? {}),
         criadoEm: txn.createdAt?.toISOString() ?? null,
         atualizadoEm: txn.updatedAt?.toISOString() ?? null,

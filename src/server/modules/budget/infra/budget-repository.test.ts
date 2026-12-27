@@ -143,6 +143,7 @@ describe('repositório Prisma do orçamento', () => {
     expect(byKind.OR).toEqual([
       { kind: 'EXPENSE', seriesId: null },
       { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
+      { kind: 'INCOME', seriesId: null, refundAllocations: { some: {} } },
       {
         kind: 'ADJUSTMENT',
         tags: { has: 'estorno' },
