@@ -21,7 +21,7 @@ export interface ContentEntry {
 export interface ContentMatches {
   /** Índice do lançamento novo -> id do existente que é o mesmo. */
   same: Map<number, string>
-  /** Mesma conta, data e valor com outra descrição: só para avisar, não descarta. */
+  /** Mesma conta, data e valor com outra descrição: só grava se o dono confirmar (FC2-EX-20). */
   possible: Map<number, string>
 }
 
@@ -71,12 +71,21 @@ function installmentOf(entry: ContentEntry): string | null {
  */
 export function matchByContent(
   incoming: ReadonlyArray<{ index: number; entry: ContentEntry }>,
-  existing: ReadonlyArray<ContentEntry & { id: string }>,
+  /** `onlyPossible`: só levanta suspeita, nunca é tratado como o mesmo. */
+  existing: ReadonlyArray<ContentEntry & { id: string; onlyPossible?: boolean }>,
 ): ContentMatches {
-  const bySlot = new Map<string, Array<{ id: string; keys: TextKeys; part: string | null }>>()
+  const bySlot = new Map<
+    string,
+    Array<{ id: string; keys: TextKeys; part: string | null; onlyPossible: boolean }>
+  >()
   for (const item of existing) {
     const list = bySlot.get(slot(item)) ?? []
-    list.push({ id: item.id, keys: textKeys(item), part: installmentOf(item) })
+    list.push({
+      id: item.id,
+      keys: textKeys(item),
+      part: installmentOf(item),
+      onlyPossible: item.onlyPossible === true,
+    })
     bySlot.set(slot(item), list)
   }
 
@@ -89,6 +98,7 @@ export function matchByContent(
     const found = (bySlot.get(slot(entry)) ?? []).find(
       (item) =>
         !used.has(item.id) &&
+        !item.onlyPossible &&
         (part === null || item.part === null || part === item.part) &&
         sameText(keys, item.keys),
     )

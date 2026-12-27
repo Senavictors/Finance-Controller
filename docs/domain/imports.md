@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/server/modules/imports/, scripts/import-batch.ts (tasks FC2-EX-01, FC2-F4-01); decisão em ADR-033
-ultima-revisao: 2026-12-26
+fonte: src/server/modules/imports/, scripts/import-batch.ts (tasks FC2-EX-01, FC2-F4-01, FC2-EX-20); decisão em ADR-033
+ultima-revisao: 2026-12-27
 ---
 
 # Importação por lote normalizado
@@ -29,7 +29,7 @@ Para quando o extrato já foi lido fora do app (pelo assistente do dono ou por u
 ## Regras
 - Idempotência: `importHash = sha256(source + externalId)`, único por usuário. Reenviar não duplica.
 - Cada lançamento é criado pelo ledger; falha de um vira item em `issues` e os demais entram.
-- Não envie transferência entre contas próprias, pagamento de fatura nem reembolso de terceiros.
+- Não envie transferência entre contas próprias, pagamento de fatura nem reembolso de terceiros. Se vierem, valem as regras de "O que a importação reconhece".
 - `dryRun: true` devolve as contagens sem gravar nem criar nada.
 
 ## Script local
@@ -53,7 +53,7 @@ bytes (até 4 MB, nunca em disco)
 ### Regras
 - **Chave de dedupe**: `source = arquivo-<id da conta>` e `externalId = AAAA-MM-DD:centavos:DESCRICAO[:pNdeM]:ocorrencia`. A descrição é normalizada (maiúsculas, sem acento, sem pontuação, 40 caracteres); a parcela entra à parte para a parcela do mês seguinte não virar duplicata; a ocorrência separa compras idênticas no mesmo dia. Arquivos diferentes com período sobreposto deduplicam linha a linha. `normalizeForHash` não pode mudar depois que houver dados importados.
 - **Sinal**: negativo vira `expense`; positivo vira `income`, ou `refund` quando a conta é cartão, o parser marca estorno ou a descrição começa com "Estorno".
-- **Fora da importação** (contados em `ignored`, aviso `NON_SPENDING_IGNORED`): pagamento de fatura, transferência entre contas próprias, dinheiro de empréstimo e linhas de valor zero. O reconhecimento é pela descrição (`domain/file/classify.ts`), em qualquer formato: na conta, "FATURA PAGA" no começo e "PAGAMENTO/PAGTO FATURA" seguido do fim do texto, de um número, de "cartão", de uma bandeira ou de um emissor de cartão; na fatura, "PAGAMENTO/PAGTO/PGTO" no começo, sozinho ou seguido de "recebido", "efetuado", "obrigado", "fatura", "débito", "boleto", "on line" ou "com saldo"; e "MESMA TITULARIDADE", "ENTRE CONTAS", aplicação e resgate de investimento. "PAGTO FATURA" de luz, telefone ou internet é gasto e entra. Transferência para outra conta do dono descrita só com o nome do titular **não** é reconhecida e entra como gasto ou renda.
+- **Fora da importação** (contados em `ignored`, detalhados em `ignoredLines`/`linhasDeixadasDeFora`, aviso `NON_SPENDING_IGNORED`): pagamento de fatura (na conta, a saída segue as regras de pagamento de fatura abaixo), transferência entre contas próprias, dinheiro de empréstimo e linhas de valor zero. O reconhecimento é pela descrição (`domain/file/classify.ts`), em qualquer formato: na conta, "FATURA PAGA" no começo e "PAGAMENTO/PAGTO FATURA" seguido do fim do texto, de um número, de "cartão", de uma bandeira ou de um emissor de cartão; na fatura, "PAGAMENTO/PAGTO/PGTO" no começo, sozinho ou seguido de "recebido", "efetuado", "obrigado", "fatura", "débito", "boleto", "on line" ou "com saldo"; e "MESMA TITULARIDADE", "ENTRE CONTAS", aplicação e resgate de investimento. "PAGTO FATURA" de luz, telefone ou internet é gasto e entra. Transferência para outra conta do dono descrita só com o nome do titular **não** é reconhecida e entra como gasto ou renda.
 - **Descrição**: CPF e CNPJ (mascarados ou não), agência, conta, final de cartão, chave Pix e e-mail são removidos antes de gravar e de montar a chave, em todos os formatos.
 - **Parcela**: vem do parser ou do rótulo "Parcela N/M" na descrição. Em fatura com ciclo conhecido (PDF), a parcela N listada com a data da compra é gravada N-1 meses depois, sempre dentro do ciclo do documento (do dia seguinte ao fechamento anterior até o fechamento). Fatura Nubank sem a linha de período fica sem ciclo, e a data não muda. Com fechamento nos dias 29 a 31 o começo calculado do ciclo pode errar em até 3 dias; a chave guarda a data do arquivo. Em OFX e CSV a data fica como veio.
 - **Planilha de cartão com compra positiva**: quando a maioria das linhas é positiva e o dono não enviou mapeamento, o sinal do arquivo é invertido (aviso `SIGN_INVERTED`), e a compra entra como despesa. Empate entre positivas e negativas não inverte.
@@ -75,9 +75,28 @@ Além do `importHash`, `importEntries` compara o conteúdo (`domain/duplicates.t
 - Importação de arquivo (tela e `importar_arquivo`): compara com qualquer lançamento da conta, venha de lote, tela, tool ou outro arquivo.
 - Lote normalizado (`importar_lancamentos`): compara só com o que veio de arquivo; entre lotes, `externalId` diferente continua sendo lançamento diferente.
 - Ficam fora da comparação os previstos (`PLANNED`) e a ocorrência de recorrência ainda à espera da cobrança, que seguem pelo matching.
-- Mesma conta, data e valor com outra descrição só é apontado (`possibleDuplicates`) e é gravado.
+- Possível duplicado (ver abaixo) é listado em `possibleDuplicates` e **não** é gravado sem confirmação.
 - O resultado traz `duplicateEntries` e `possibleDuplicates` (até 100 cada), também na simulação.
 - `forceDuplicates` (`externalId`) grava um duplicado por conteúdo mesmo assim; nunca vale para `importHash` já gravado. Sem nada novo, `batchId` é `null` e `previousBatchId` aponta o lote anterior. A tela Importar lista os duplicados e permite marcá-los.
+
+## Possível duplicado (FC2-EX-20)
+
+Vale para os três caminhos (tela, `importar_arquivo`, `importar_lancamentos`). É possível duplicado o item novo que:
+
+- tem a mesma conta, dia e valor de um lançamento já gravado, com outra descrição (`reason: SAME_AMOUNT`); ou
+- tem valor igual à soma de 2 a 6 lançamentos do mesmo dia, conta e sinal, ainda não usados por outro item (`DAY_SUM`, `domain/day-sum.ts`). A busca olha os 12 maiores candidatos menores que o valor e prefere o menor grupo.
+
+Não é gravado: vem com os lançamentos que motivaram a suspeita, e `skippedByPossibleDuplicate` conta quantos ficaram de fora. Entra com o identificador em `confirmarPossiveisDuplicados` (ou `forcarDuplicados`/`forceDuplicates`); na tela, "Importar mesmo assim". Confirmar e reenviar não grava de novo. No lote normalizado, a suspeita vale contra o que veio de arquivo, de tela ou de tool, não contra outros lotes normalizados. Ajuste de saldo e previsto não contam.
+
+## O que a importação reconhece (FC2-EX-20)
+
+`application/settle.ts`. Na prévia, as listas dizem o que será feito.
+
+**Transferência entre contas próprias.** Usa o motor de sugestões (`matching`: mesmo valor, contas diferentes fora cartão, até 1 dia). Converte na mesma transação quando o par é único (`ambiguous: false`) com um lançamento já gravado, **as duas** descrições indicam transferência (termo de Pix/TED/DOC/transferência ou o nome da outra conta), o outro lado não está conciliado nem tem vínculo e nenhum saldo conferido mudaria (`recognizedTransfers`). Havendo sinal em algum lado mas faltando uma condição, o item entra como gasto ou renda e o par vai para `possibleTransfers`, com o motivo. Item sem par que fala em transferência vai para `unpairedTransfers`. Com datas diferentes, as duas pernas ficam na data da saída. Linhas com "mesma titularidade" ou "entre contas" continuam fora, como antes.
+
+**Pagamento de fatura.** É a saída de conta com "pagamento de fatura" ou um Pix, TED ou boleto cuja contraparte (o trecho logo depois do primeiro " - ") é a própria instituição de um cartão do dono (marca do emissor ou do nome da conta, `lib/brands`). Nunca é gravada como gasto. Vira pagamento de verdade quando o motor de sugestões aponta uma fatura sem ambiguidade e o valor é o total em aberto, ou todas as possíveis são do mesmo cartão (parcial). Senão fica em `pendingCardPayments` com os cartões e faturas candidatos; use `pagar_fatura`. Pagamento já registrado (mesma conta, dia e valor) é reconhecido como já existente. Cartão com o dia conferido: fica pendente sem a liberação.
+
+**Compra e estorno** (conta, não cartão). O estorno ganha `refundOfId` quando há uma só compra da mesma conta, de mesmo valor, no dia ou até 7 dias antes, cuja descrição ele contém, e essa compra não tem outro estorno possível (`domain/refund-pair.ts`; `linkedRefunds`). Sem categoria própria, ele acompanha a da compra nos relatórios e no orçamento, mesmo categorizada depois. Estorno importado antes da compra não é vinculado.
 - Estorno em conta de cartão vira ajuste e não é vinculado a nenhuma fatura (comportamento do `importEntries`): o total da fatura no app fica maior que o do banco.
 - OFX de cartão enviado para conta corrente é aceito (o OFX não chega ao use-case com o tipo da conta de origem).
 - A conta de destino é resolvida pelo nome dentro do `importEntries`; duas contas que só diferem por maiúsculas se confundem.
@@ -88,6 +107,8 @@ Itens novos, não `PLANNED`, com data até a última conferência da conta vêm 
 
 ## Desfazer um lote (FC2-F4-07)
 `undoImportBatch` apaga pelo ledger, um por transação, os lançamentos do lote; `dryRun` mostra a prévia. Só lote `PROCESSED`; depois fica `UNDONE`, e repetir não apaga nada. Se alguma exclusão falhar, o lote segue `PROCESSED`.
+
+Também desfaz o que a própria importação converteu (registro em `merge_log`): apaga o pagamento de fatura que ela criou e recalcula a fatura; apaga a transferência e recria o lado que já existia como era, com id novo (`restored`/`voltaramAoQueEram`). Compra com estorno vinculado do mesmo lote sai junto com ele.
 
 São mantidos, com o motivo: previsto que absorveu a linha importada (registro em `merge_log`, origem diferente de `IMPORT` ou criação anterior ao lote), conciliado, alterado à mão (`userLocked`), convertido em transferência ou pagamento de fatura, de série, e o que tem estorno, parcela ou aporte vinculado. Lançamento apenas revisado, sem alteração de campo, é apagado. Contas e categorias criadas pelo lote permanecem. Reimportar o mesmo arquivo depois recria o que foi apagado.
 
@@ -101,4 +122,4 @@ A importação de arquivo avisa quando o mesmo conteúdo, ou a mesma conta com o
 `listar_importacoes`, `desfazer_importacao`, `listar_mapeamentos_de_csv` e `remover_mapeamento_de_csv` estão em `tools/domains/importacao.ts`; a ligação no registro é feita à parte.
 
 ### Ainda não existe
-Casamento de transferências e de pagamento de fatura com o lançamento do outro lado (FC2-F4-04) e Inbox de revisão (FC2-F4-05).
+Inbox de revisão (FC2-F4-05). Vínculo de estorno em cartão pela importação.

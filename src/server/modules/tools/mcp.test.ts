@@ -13,7 +13,19 @@ function setup() {
     listCategories: vi.fn(async () => [
       { id: 'cat-1', key: 'mercado', name: 'Mercado', type: 'EXPENSE', parent: null },
     ]),
-    importEntries: vi.fn(async (_userId, input) => ({ imported: input.entries.length }) as never),
+    importEntries: vi.fn(
+      async (_userId, input) =>
+        ({
+          imported: input.entries.length,
+          possibleDuplicates: [],
+          recognizedTransfers: [],
+          possibleTransfers: [],
+          unpairedTransfers: [],
+          recognizedCardPayments: [],
+          pendingCardPayments: [],
+          linkedRefunds: [],
+        }) as never,
+    ),
     updateTxn: vi.fn(async () => {}),
     deleteTxn: vi.fn(async () => {}),
   }

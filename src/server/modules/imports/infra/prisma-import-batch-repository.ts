@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from '@/generated/prisma/client'
 
-import type { ImportBatchRecord, ImportBatchRepository } from '../application/ports'
+import type { ImportBatchRecord, ImportBatchRepository, MergeLogEntry } from '../application/ports'
 
 const HASH_CHUNK = 500
 
@@ -9,8 +9,10 @@ function toRecord(row: {
   status: ImportBatchRecord['status']
   newCount: number
   duplicateCount: number
+  mergeLog?: unknown
 }): ImportBatchRecord {
   return {
+    mergeLog: Array.isArray(row.mergeLog) ? (row.mergeLog as MergeLogEntry[]) : [],
     id: row.id,
     status: row.status,
     newCount: row.newCount,
@@ -100,6 +102,9 @@ export function createPrismaImportBatchRepository(db: PrismaClient): ImportBatch
         importHash: row.importHash,
         // Só o lote de arquivo grava a conta no lote (ADR-033).
         fromFile: Boolean(row.importBatch?.accountId),
+        kind: row.kind,
+        tags: row.tags,
+        refundOfId: row.refundOfId,
       }))
     },
 

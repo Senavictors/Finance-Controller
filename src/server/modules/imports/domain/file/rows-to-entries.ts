@@ -24,9 +24,24 @@ export interface RowsToEntriesInput {
 export interface RowsToEntriesResult {
   source: string
   entries: ImportEntryInput[]
-  /** Zeros e movimentos que não são gasto nem renda. */
+  /** Zeros e movimentos que não são gasto nem renda, pagamentos de fatura inclusive. */
   ignored: number
+  /**
+   * Saídas de conta que o arquivo marca como pagamento de fatura (contadas em `ignored`): quem
+   * grava decide se viram pagamento de verdade (FC2-EX-20).
+   */
+  cardPayments: ImportEntryInput[]
+  /** Os demais itens de `ignored`, um a um. */
+  skipped: SkippedLine[]
   warnings: ImportWarning[]
+}
+
+export interface SkippedLine {
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  reason: 'ZERO_AMOUNT' | 'NON_SPENDING'
 }
 
 /** Estável por conta: arquivos com período sobreposto deduplicam linha a linha. */
@@ -119,14 +134,42 @@ export function rowsToEntries(input: RowsToEntriesInput): RowsToEntriesResult {
   let zeros = 0
   let nonSpending = 0
   let ignoredHints = 0
+  const cardPayments: ImportEntryInput[] = []
+  const skipped: SkippedLine[] = []
+  const skip = (row: ParsedRow, reason: SkippedLine['reason']) =>
+    skipped.push({
+      date: row.date.toISOString().slice(0, 10),
+      amountCents: row.amountCents,
+      description: row.description || 'Sem descrição',
+      reason,
+    })
 
   rows.forEach((row, index) => {
     if (row.amountCents === 0) {
       zeros += 1
+      skip(row, 'ZERO_AMOUNT')
       return
     }
     if (isNonSpending(row, isCard)) {
       nonSpending += 1
+      const payment =
+        !isCard &&
+        row.amountCents < 0 &&
+        (row.hints?.kind === 'CARD_PAYMENT' ||
+          inferNonSpendingKind(row.description, false) === 'CARD_PAYMENT')
+      if (payment) {
+        cardPayments.push({
+          externalId: externalIds[index]!,
+          date: row.date.toISOString().slice(0, 10),
+          amountCents: -row.amountCents,
+          kind: 'expense',
+          account: account.name,
+          description: row.description || 'Pagamento de fatura',
+          status: 'CLEARED',
+        })
+      } else {
+        skip(row, 'NON_SPENDING')
+      }
       return
     }
 
@@ -190,6 +233,8 @@ export function rowsToEntries(input: RowsToEntriesInput): RowsToEntriesResult {
     source: importSourceForAccount(account.id),
     entries,
     ignored: zeros + nonSpending,
+    cardPayments,
+    skipped,
     warnings,
   }
 }

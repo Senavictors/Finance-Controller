@@ -2,11 +2,23 @@
  * Histórico e desfazer de lotes (FC2-F4-07). Apaga pelo ledger só o que o lote criou e ninguém
  * mexeu depois; o resto é mantido e explicado.
  */
-import { asPeriodRoutine, isLedgerError } from '@/server/modules/ledger'
+import {
+  asPeriodRoutine,
+  isLedgerError,
+  type LedgerTxn,
+  type LedgerUnitOfWork,
+} from '@/server/modules/ledger'
 
 import { ImportError } from '../domain/errors'
 import { keepReason, type KeepReason } from '../domain/undo'
-import type { ImportBatchSummary, UndoImportDeps, UndoableBatch } from './ports'
+import type {
+  BatchTransaction,
+  ConvertedOriginal,
+  ImportBatchSummary,
+  MergeLogEntry,
+  UndoImportDeps,
+  UndoableBatch,
+} from './ports'
 
 export interface UndoItem {
   transactionId: string
@@ -29,6 +41,11 @@ export interface UndoImportResult {
   /** Apagados; na prévia, os que seriam. */
   removed: UndoItem[]
   kept: KeptItem[]
+  /**
+   * Lados que a importação tinha convertido em transferência e voltaram a ser o que eram (com id
+   * novo); na prévia, os que voltariam, com o id atual da perna.
+   */
+  restored: UndoItem[]
   status: ImportBatchSummary['status']
 }
 
@@ -64,6 +81,60 @@ export async function undoImportBatch(
   return asPeriodRoutine(() => undoBatch(deps, userId, input))
 }
 
+type Pairing = Extract<MergeLogEntry, { type: 'TRANSFER_CONVERTED' | 'CARD_PAYMENT_CREATED' }>
+
+/** Por que o par criado pela importação não pode ser desfeito. */
+function pairKeepReason(legs: readonly LedgerTxn[]): KeptItem['reason'] | null {
+  if (legs.some((leg) => leg.status === 'RECONCILED')) return 'RECONCILED'
+  if (legs.some((leg) => Object.values(leg.userLocked).some(Boolean))) return 'EDITED'
+  return null
+}
+
+const originalItem = (transactionId: string, original: ConvertedOriginal): UndoItem => ({
+  transactionId,
+  date: original.date.slice(0, 10),
+  amountCents: original.amount,
+  description: original.description,
+})
+
+async function restore(uow: LedgerUnitOfWork, original: ConvertedOriginal) {
+  const { amount, date, postedDate, ...rest } = original
+  const { transaction } = await uow.createTransaction({
+    ...rest,
+    amount: Math.abs(amount),
+    date: new Date(date),
+    postedDate: postedDate ? new Date(postedDate) : null,
+  })
+  return transaction.id
+}
+
+/**
+ * Desfaz a transferência ou o pagamento que o lote criou, numa transação: apaga o par e, na
+ * transferência, recria o lado que já existia. `null` quando não há mais o que desfazer.
+ */
+function unpair(
+  deps: UndoImportDeps,
+  userId: string,
+  batchId: string,
+  pairing: Pairing,
+  dryRun: boolean,
+) {
+  return deps.ledger.runInTransaction({ userId }, async (uow) => {
+    const leg = await uow.findTransaction(pairing.transactionId)
+    if (!leg?.transferId) return null
+    const legs = await uow.findTransferLegs(leg.transferId)
+    const reason = pairKeepReason(legs)
+    if (reason) return { reason, restored: null }
+    const original = pairing.type === 'TRANSFER_CONVERTED' ? pairing.original : null
+    // O lado que o próprio lote tinha gravado some junto com ele.
+    const back = original && original.importBatchId !== batchId ? original : null
+    const other = legs.find((item) => item.id !== leg.id)!
+    if (dryRun) return { reason: null, restored: back ? originalItem(other.id, back) : null }
+    await uow.deleteTransaction(leg.id)
+    return { reason: null, restored: back ? originalItem(await restore(uow, back), back) : null }
+  })
+}
+
 async function undoBatch(
   deps: UndoImportDeps,
   userId: string,
@@ -77,12 +148,32 @@ async function undoBatch(
 
   const dryRun = input.dryRun ?? false
   const alreadyUndone = batch.status === 'UNDONE'
-  const absorbed = new Set(batch.mergeLog.map((entry) => entry.transactionId))
+  const absorbed = new Set(
+    batch.mergeLog.flatMap((entry) =>
+      entry.type === 'PLANNED_ABSORBED' ? [entry.transactionId] : [],
+    ),
+  )
+  const pairings = new Map<string, Pairing>(
+    batch.mergeLog.flatMap((entry) =>
+      entry.type === 'PLANNED_ABSORBED' ? [] : [[entry.transactionId, entry] as const],
+    ),
+  )
   const removed: UndoItem[] = []
   const kept: KeptItem[] = []
+  const restored: UndoItem[] = []
   let failed = false
+  const gone = new Set<string>()
+  const cards = new Set<string>()
 
-  for (const txn of await deps.history.listTransactions(userId, batch.id)) {
+  // Estorno antes da compra: apagado, deixa de segurar o original.
+  const listed: BatchTransaction[] = await deps.history.listTransactions(userId, batch.id)
+  const ids = new Set(listed.map((txn) => txn.id))
+  const refunds = new Set(
+    listed.flatMap((txn) => (txn.refundIds ?? []).filter((id) => ids.has(id))),
+  )
+  const ordered = [...listed].sort((a, b) => Number(refunds.has(b.id)) - Number(refunds.has(a.id)))
+
+  for (const txn of ordered) {
     const item: UndoItem = {
       transactionId: txn.id,
       date: txn.date.toISOString().slice(0, 10),
@@ -92,7 +183,32 @@ async function undoBatch(
     const keep = (reason: KeptItem['reason']) =>
       kept.push({ ...item, reason, message: KEEP_MESSAGES[reason] })
 
-    const reason = keepReason(txn, batch.createdAt, absorbed)
+    const pairing = pairings.get(txn.id)
+    if (pairing && txn.transferId !== null) {
+      if (alreadyUndone) continue
+      try {
+        const done = await unpair(deps, userId, batch.id, pairing, dryRun)
+        if (!done) continue
+        if (done.reason) {
+          keep(done.reason)
+          continue
+        }
+        removed.push(item)
+        if (done.restored) restored.push(done.restored)
+        if (pairing.type === 'CARD_PAYMENT_CREATED') cards.add(pairing.cardAccountId)
+      } catch (error) {
+        failed = true
+        console.error(
+          '[imports] desfazer falhou:',
+          isLedgerError(error) ? error.code : (error as Error).name,
+        )
+        keep('DELETE_FAILED')
+      }
+      continue
+    }
+
+    const hasDependents = txn.hasDependents || (txn.refundIds ?? []).some((id) => !gone.has(id))
+    const reason = keepReason({ ...txn, hasDependents }, batch.createdAt, absorbed)
     if (reason) {
       keep(reason)
       continue
@@ -101,6 +217,7 @@ async function undoBatch(
     if (alreadyUndone) continue
     if (dryRun) {
       removed.push(item)
+      gone.add(txn.id)
       continue
     }
     try {
@@ -112,7 +229,10 @@ async function undoBatch(
         return changed
       })
       if (late) keep(late)
-      else removed.push(item)
+      else {
+        removed.push(item)
+        gone.add(txn.id)
+      }
     } catch (error) {
       failed = true
       console.error(
@@ -123,10 +243,20 @@ async function undoBatch(
     }
   }
 
+  if (!dryRun && deps.refreshCard) {
+    for (const cardAccountId of cards) {
+      try {
+        await deps.refreshCard(userId, cardAccountId)
+      } catch (error) {
+        console.error('[imports] fatura não recalculada:', (error as Error).name)
+      }
+    }
+  }
+
   let status: UndoImportResult['status'] = batch.status
   if (!dryRun && !alreadyUndone && !failed) {
     await deps.history.markUndone(userId, batch.id)
     status = 'UNDONE'
   }
-  return { batchId: batch.id, dryRun, alreadyUndone, removed, kept, status }
+  return { batchId: batch.id, dryRun, alreadyUndone, removed, kept, restored, status }
 }

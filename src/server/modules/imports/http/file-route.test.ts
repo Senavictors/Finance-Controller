@@ -148,3 +148,12 @@ describe('mapImportErrorToHttp', () => {
     expect(JSON.stringify(unknown.body)).not.toContain('detalhe interno')
   })
 })
+
+describe('possíveis duplicados pela tela (FC2-EX-20)', () => {
+  it('sem marcação não manda nada; marcado vai em forceDuplicates, que confirma', async () => {
+    const base = { file: new Blob(['x']), accountId: 'acc1' }
+    expect((await readImportRequest(request(base))).forceDuplicates).toBeUndefined()
+    const marked = await readImportRequest(request({ ...base, forceDuplicates: '["sintetico-1"]' }))
+    expect(marked.forceDuplicates).toEqual(['sintetico-1'])
+  })
+})

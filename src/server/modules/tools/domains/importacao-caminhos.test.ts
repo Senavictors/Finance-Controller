@@ -216,13 +216,14 @@ describe('duplicados entre caminhos', () => {
     expect(t.rows()).toHaveLength(2)
   })
 
-  it('descrição diferente só avisa e grava', async () => {
+  it('descrição diferente só entra se confirmada (FC2-EX-20)', async () => {
     const t = setup()
     await t.manual('sintetico feira', 4590)
     expect(await t.file('sintetico-conta', lines, true)).toMatchObject({
-      novos: 2,
+      novos: 1,
       jaExistentes: 0,
-      possiveisDuplicados: [{ descricao: 'sintetico mercado' }],
+      foraPorPossivelDuplicado: 1,
+      possiveisDuplicados: [{ descricao: 'sintetico mercado', confirmado: false }],
     })
   })
 

@@ -190,8 +190,14 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
               OR: [
                 { kind: 'EXPENSE', seriesId: null },
                 { kind: 'INCOME', refundOf: { is: { kind: 'EXPENSE', seriesId: null } } },
-                // Estorno importado: sem `refundOfId`, reconhecido pela tag.
-                { kind: 'ADJUSTMENT', tags: { has: REFUND_TAG }, seriesId: null },
+                // Estorno importado, reconhecido pela tag; vinculado a uma ocorrência de série,
+                // sai junto com ela.
+                {
+                  kind: 'ADJUSTMENT',
+                  tags: { has: REFUND_TAG },
+                  seriesId: null,
+                  OR: [{ refundOfId: null }, { refundOf: { is: { seriesId: null } } }],
+                },
               ],
             },
           ],
@@ -204,7 +210,7 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
           kind: true,
           status: true,
           excludeFromBudget: true,
-          refundOf: { select: { kind: true, excludeFromBudget: true } },
+          refundOf: { select: { kind: true, excludeFromBudget: true, categoryId: true } },
           tags: true,
           description: true,
           account: { select: { type: true } },

@@ -13,7 +13,11 @@ export interface BudgetLedgerRow {
   status: NonNullable<FlexInputTx['status']>
   excludeFromBudget: boolean
   /** Lançamento original quando este é um estorno (`refundOfId`). */
-  refundOf: { kind: FlexInputTx['kind']; excludeFromBudget: boolean } | null
+  refundOf: {
+    kind: FlexInputTx['kind']
+    excludeFromBudget: boolean
+    categoryId?: string | null
+  } | null
   /** Tags, descrição e tipo da conta identificam o estorno importado, que não tem `refundOfId`. */
   tags?: readonly string[]
   description?: string
@@ -42,18 +46,21 @@ function isImportedRefund(row: BudgetLedgerRow): boolean {
  * Converte para o contrato da engine (positivo = gasto). O estorno é gravado como `INCOME` com
  * `refundOfId`; quando o original é uma despesa, vira `EXPENSE` negativa (reduz o gasto) e herda
  * a exclusão do original. O estorno importado (ver `isImportedRefund`) também vira `EXPENSE`
- * negativa. Demais entradas e ajustes mantêm o tipo e a engine os ignora.
+ * negativa; vinculado à compra (FC2-EX-20), herda a categoria e a exclusão dela. Demais entradas
+ * e ajustes mantêm o tipo e a engine os ignora.
  */
 export function toFlexTx(row: BudgetLedgerRow): FlexInputTx {
   const isExpenseRefund = row.kind === 'INCOME' && row.refundOf?.kind === 'EXPENSE'
+  const imported = isImportedRefund(row)
   return {
     id: row.id,
     date: row.date,
     amountCents: -row.amount,
-    categoryId: row.categoryId,
-    kind: isExpenseRefund || isImportedRefund(row) ? 'EXPENSE' : row.kind,
+    categoryId: row.categoryId ?? (imported ? (row.refundOf?.categoryId ?? null) : null),
+    kind: isExpenseRefund || imported ? 'EXPENSE' : row.kind,
     status: row.status,
     excludeFromBudget:
-      row.excludeFromBudget || (isExpenseRefund && row.refundOf!.excludeFromBudget),
+      row.excludeFromBudget ||
+      ((isExpenseRefund || imported) && row.refundOf?.excludeFromBudget === true),
   }
 }

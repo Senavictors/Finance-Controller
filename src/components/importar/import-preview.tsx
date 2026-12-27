@@ -3,6 +3,7 @@ import { AmountText, Banner, Button, GlassCard } from '@/components/fc'
 import type { ImportResult } from './api-types'
 import { ImportDuplicates } from './import-duplicates'
 import { ImportReconciled } from './import-reconciled'
+import { ImportSettlements } from './import-settlements'
 import {
   PDF_EXPERIMENTAL_MESSAGE,
   PDF_EXPERIMENTAL_TITLE,
@@ -94,6 +95,8 @@ export function ImportPreview({
           </dl>
         ) : null}
       </GlassCard>
+
+      <ImportSettlements preview={preview} />
 
       <ImportReconciled
         entries={preview.reconciledPeriodEntries ?? []}

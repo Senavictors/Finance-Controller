@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12 e 14); decisões em ADR-025 e ADR-033
-ultima-revisao: 2026-12-26
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14 e 20); decisões em ADR-025 e ADR-033
+ultima-revisao: 2026-12-27
 ---
 
 # MCP (conector do Claude)
@@ -23,7 +23,7 @@ Endpoint `POST /api/mcp`: Streamable HTTP sem estado (cada POST devolve um JSON)
 | `resumo_financeiro` | leitura | Totais, mês a mês, categorias, contas, maiores gastos e diagnóstico do período |
 | `listar_lancamentos` | leitura | Lançamentos do período com filtro por conta, categoria, texto e situação (`status`), `incluirForaDoOrcamento` e paginação por `cursor` |
 | `listar_contas_e_categorias` | leitura | Nomes válidos para usar na importação |
-| `importar_lancamentos` | escrita | Grava um lote normalizado (ver [`../domain/imports.md`](../domain/imports.md)); aceita `dryRun` e `forcarDuplicados` |
+| `importar_lancamentos` | escrita | Grava um lote normalizado (ver [`../domain/imports.md`](../domain/imports.md)); aceita `dryRun`, `forcarDuplicados` e `confirmarPossiveisDuplicados` |
 | `atualizar_lancamento` | escrita | Corrige categoria, descrição, valor, data, situação (`CLEARED`, `PENDING` ou `PLANNED`; não marca como conferido), `postedDate`, `merchantId`, notas, tags e `kind`; conferido só aceita rótulos |
 | `excluir_lancamento` | escrita, destrutiva | Apaga um lançamento |
 
@@ -94,11 +94,15 @@ Na importação os itens do período não geram erro: `importar_lancamentos` tra
 
 ### Importação por arquivo
 
-`importar_arquivo` recebe `account`, `contentBase64` (até 3 MB), `filename`, `kind`, `mapping`, `saveMapping` e `dryRun` (padrão `true`: nada é gravado). A resposta traz `novos`, `jaExistentes`, `duplicados` (com `identificador` e `podeForcar`), `possiveisDuplicados` (serão gravados) e, na gravação, `loteId`, que `desfazer_importacao` aceita. O critério de duplicado está em [`../domain/imports.md`](../domain/imports.md). Não há campo de senha: PDF protegido só é importado pela tela.
+`importar_arquivo` recebe `account`, `contentBase64` (até 3 MB), `filename`, `kind`, `mapping`, `saveMapping` e `dryRun` (padrão `true`: nada é gravado). A resposta traz `novos`, `jaExistentes`, `duplicados` (com `identificador` e `podeForcar`), `possiveisDuplicados` (não são gravados sem confirmação) e, na gravação, `loteId`, que `desfazer_importacao` aceita. O critério de duplicado está em [`../domain/imports.md`](../domain/imports.md). Não há campo de senha: PDF protegido só é importado pela tela.
 
 ### Duplicados e reenvio
 
 **Forçar.** A simulação lista os duplicados. Se algum for compra legítima repetida, reenvie o mesmo conteúdo com `forcarDuplicados: ["..."]`: em `importar_arquivo`, o `identificador` de `duplicados` com `podeForcar: true`; em `importar_lancamentos`, o `externalId` de `duplicateEntries` com `forceable: true`. Item reconhecido pela chave de importação (reenvio do mesmo item) nunca é forçado, então repetir a chamada não grava outra cópia. Se o conteúdo já tinha um lote, os forçados vão para um lote novo, e desfazê-lo não apaga o original.
+
+**Possível duplicado.** Mesmo valor no dia com outra descrição, ou soma de lançamentos do dia: não é gravado. Para gravar, reenvie com `confirmarPossiveisDuplicados: ["identificador"]`, nas duas tools.
+
+**Reconhecimento (FC2-EX-20).** As duas tools respondem `foraPorPossivelDuplicado`, `possiveisDuplicados`, `transferenciasReconhecidas`, `transferenciasPossiveis`, `transferenciasSemPar`, `pagamentosDeFaturaReconhecidos`, `pagamentosDeFaturaPendentes` e `estornosVinculados`; `importar_arquivo` também `linhasDeixadasDeFora`, e `desfazer_importacao`, `voltaramAoQueEram`. Regras em [`../domain/imports.md`](../domain/imports.md).
 
 **Nada novo gravado.** `loteId` (em `importar_lancamentos`, `batchId`) vem `null`, com `aviso` (`notice`). Se o mesmo conteúdo já tinha lote não desfeito, `loteAnteriorId` (`previousBatchId`) o aponta, só como informação. `importar_lancamentos` não tem `clientRequestId`: a idempotência é `source` + `externalId`.
 

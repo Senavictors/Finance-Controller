@@ -55,6 +55,29 @@ export interface ImportDuplicate {
   forceable: boolean
 }
 
+export interface ImportPossibleDuplicate extends ImportDuplicate {
+  reason: 'SAME_AMOUNT' | 'DAY_SUM'
+  /** O que já está gravado e motivou a suspeita. */
+  existing: Array<{ transactionId: string; description: string; amountCents: number }>
+}
+
+export interface ImportTransfer {
+  externalId: string
+  from: { accountName: string; date: string }
+  to: { accountName: string; date: string }
+  /** Centavos, positivo. */
+  amountCents: number
+}
+
+export interface ImportCardPaymentLine {
+  externalId: string
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  card?: string
+}
+
 export interface ImportPeriodEntry {
   externalId: string
   date: string
@@ -75,7 +98,11 @@ export interface ImportResult {
   period: { from: string; to: string } | null
   warnings: ImportWarning[]
   duplicateEntries: ImportDuplicate[]
-  possibleDuplicates: ImportDuplicate[]
+  possibleDuplicates: ImportPossibleDuplicate[]
+  recognizedTransfers?: ImportTransfer[]
+  recognizedCardPayments?: ImportCardPaymentLine[]
+  /** Pagamentos de fatura que não serão gravados. */
+  pendingCardPayments?: ImportCardPaymentLine[]
   /** Itens com data até a última conferência da conta. */
   reconciledPeriodEntries?: ImportPeriodEntry[]
   /** Total de itens do período (a lista vem cortada em 100). */

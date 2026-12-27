@@ -17,7 +17,9 @@ import { findSavedMapping, saveCsvMapping } from './csv-mappings'
 import {
   importEntries,
   type DuplicateEntry,
+  type ImportEntriesResult,
   type PendingMatch,
+  type PossibleDuplicate,
   type ReconciledPeriodEntry,
 } from './import-entries'
 import type { FileImportDeps, ImportContext } from './ports'
@@ -60,9 +62,33 @@ export interface ImportFileInput {
   saveMapping?: boolean
   /** Identificadores de `duplicateEntries` a gravar mesmo assim (ver `importEntries`). */
   forceDuplicates?: readonly string[]
+  /** Identificadores de `possibleDuplicates` a gravar (FC2-EX-20). */
+  confirmPossibleDuplicates?: readonly string[]
 }
 
-export interface ImportFileResult {
+/** O que a importação reconheceu além de gasto e renda (ver `ImportEntriesResult`). */
+export type ImportSettlements = Pick<
+  ImportEntriesResult,
+  | 'skippedByPossibleDuplicate'
+  | 'recognizedTransfers'
+  | 'possibleTransfers'
+  | 'unpairedTransfers'
+  | 'recognizedCardPayments'
+  | 'pendingCardPayments'
+  | 'linkedRefunds'
+>
+
+export interface IgnoredLine {
+  date: string
+  /** Centavos, assinado. */
+  amountCents: number
+  description: string
+  reason: 'ZERO_AMOUNT' | 'NON_SPENDING' | 'CARD_PAYMENT_PENDING'
+}
+
+export interface ImportFileResult extends ImportSettlements {
+  /** Linhas que o arquivo tinha e que não viraram lançamento; no máximo 100. */
+  ignoredLines: IgnoredLine[]
   dryRun: boolean
   kind: ImportFileKind
   batchId: string | null
@@ -84,7 +110,7 @@ export interface ImportFileResult {
   matchedPlanned: number
   pendingMatches: PendingMatch[]
   duplicateEntries: DuplicateEntry[]
-  possibleDuplicates: DuplicateEntry[]
+  possibleDuplicates: PossibleDuplicate[]
   reconciledPeriodEntries: ReconciledPeriodEntry[]
   reconciledPeriodTotal: number
   skippedByReconciledPeriod: number
@@ -179,6 +205,42 @@ async function previousImportWarning(
       : `Já há uma importação desta conta com o mesmo período, de ${brDay(previous.createdAt)}. ` +
         'Se for o mesmo extrato em outro formato, ele pode duplicar.',
   }
+}
+
+const MAX_IGNORED_LINES = 100
+
+/**
+ * Pagamento de fatura sai da contagem de ignorados quando vira pagamento (ou já existia) e
+ * continua nela, linha a linha, quando fica pendente.
+ */
+function reportIgnored(
+  result: ImportFileResult,
+  converted: { ignored: number; cardPayments: readonly unknown[]; skipped: readonly IgnoredLine[] },
+  imported: ImportEntriesResult,
+) {
+  const pending = imported.pendingCardPayments
+  result.counts.ignored = converted.ignored - converted.cardPayments.length + pending.length
+  result.ignoredLines = [
+    ...pending.map((item) => ({
+      date: item.date,
+      amountCents: item.amountCents,
+      description: item.description,
+      reason: 'CARD_PAYMENT_PENDING' as const,
+    })),
+    ...converted.skipped,
+  ].slice(0, MAX_IGNORED_LINES)
+
+  const others = converted.skipped.filter((line) => line.reason === 'NON_SPENDING').length
+  const left = others + pending.length
+  result.warnings = result.warnings.filter((warning) => warning.code !== 'NON_SPENDING_IGNORED')
+  if (left === 0) return
+  result.warnings.push({
+    code: 'NON_SPENDING_IGNORED',
+    message:
+      `Movimentos que ficaram de fora: ${left}. Pagamento de fatura, transferência entre contas ` +
+      'próprias e dinheiro de empréstimo não são gasto nem renda.' +
+      (pending.length > 0 ? ` Pagamentos de fatura pendentes: ${pending.length}.` : ''),
+  })
 }
 
 /**
@@ -280,6 +342,14 @@ export async function importFile(
     reconciledPeriodEntries: [],
     reconciledPeriodTotal: 0,
     skippedByReconciledPeriod: 0,
+    skippedByPossibleDuplicate: 0,
+    recognizedTransfers: [],
+    possibleTransfers: [],
+    unpairedTransfers: [],
+    recognizedCardPayments: [],
+    pendingCardPayments: [],
+    linkedRefunds: [],
+    ignoredLines: converted.skipped.slice(0, MAX_IGNORED_LINES),
     warnings: capWarnings([
       ...savedWarnings,
       ...parsed.warnings,
@@ -295,17 +365,23 @@ export async function importFile(
       : null,
   }
   // Só movimentos ignorados (ex.: fatura com apenas o pagamento): nada a gravar.
-  if (converted.entries.length === 0) return result
+  const entries = [...converted.entries, ...converted.cardPayments]
+  if (entries.length === 0) return result
 
   // Antes de gravar, para o lote atual não se reconhecer.
-  const repeated = await previousImportWarning(deps, ctx.userId, account.id, converted)
+  const repeated = await previousImportWarning(deps, ctx.userId, account.id, {
+    source: converted.source,
+    entries,
+  })
   if (repeated) result.warnings.unshift(repeated)
 
   const imported = await importEntries(deps, ctx, {
     source: converted.source,
-    entries: converted.entries,
+    entries,
     dryRun,
     forceDuplicates: input.forceDuplicates,
+    confirmPossibleDuplicates: input.confirmPossibleDuplicates,
+    cardPaymentIds: converted.cardPayments.map((entry) => entry.externalId),
     batch: { kind: parsed.kind, accountId: account.id, label: IMPORT_KIND_LABELS[parsed.kind] },
   })
   result.batchId = imported.batchId
@@ -326,6 +402,14 @@ export async function importFile(
   result.reconciledPeriodEntries = imported.reconciledPeriodEntries
   result.reconciledPeriodTotal = imported.reconciledPeriodTotal
   result.skippedByReconciledPeriod = imported.skippedByReconciledPeriod
+  result.skippedByPossibleDuplicate = imported.skippedByPossibleDuplicate
+  result.recognizedTransfers = imported.recognizedTransfers
+  result.possibleTransfers = imported.possibleTransfers
+  result.unpairedTransfers = imported.unpairedTransfers
+  result.recognizedCardPayments = imported.recognizedCardPayments
+  result.pendingCardPayments = imported.pendingCardPayments
+  result.linkedRefunds = imported.linkedRefunds
+  reportIgnored(result, converted, imported)
 
   // Confirmado: guarda as colunas que o dono indicou. Falha aqui não desfaz a importação.
   const keepMapping = input.saveMapping !== false

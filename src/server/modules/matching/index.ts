@@ -5,5 +5,13 @@
 export { listSuggestions } from './application/listar-sugestoes'
 export { applyTransferSuggestion, applyCardPaymentSuggestion } from './application/aplicar-sugestao'
 export type { MatchingDeps } from './application/ports'
-export { suggestTransfers, suggestCardPayments } from './domain/detect'
+export {
+  TRANSFER_DAY_WINDOW,
+  indicatesTransfer,
+  suggestTransfers,
+  suggestCardPayments,
+  type CashMovement,
+  type OpenStatement,
+} from './domain/detect'
+export { isConvertible } from './application/listar-sugestoes'
 export { MatchingError } from './domain/errors'

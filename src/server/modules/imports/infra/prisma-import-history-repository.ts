@@ -36,7 +36,8 @@ export function createPrismaImportHistoryRepository(
         include: {
           cardInstallment: { select: { id: true } },
           loanInstallment: { select: { id: true } },
-          _count: { select: { refunds: true, goalContributions: true } },
+          refunds: { select: { id: true } },
+          _count: { select: { goalContributions: true } },
         },
       })
       return rows.map((row) => ({
@@ -54,8 +55,8 @@ export function createPrismaImportHistoryRepository(
         hasDependents:
           row.cardInstallment !== null ||
           row.loanInstallment !== null ||
-          row._count.refunds > 0 ||
           row._count.goalContributions > 0,
+        refundIds: row.refunds.map((refund) => refund.id),
       }))
     },
 

@@ -59,6 +59,15 @@ const round = (value: number) => Math.round(value * 100) / 100
 const TRANSFER_HINT = /\b(TED|DOC|TRANSF\w*|PIX|MESMA TITULARIDADE|ENTRE CONTAS)\b/
 const PAYMENT_HINT = /\b(FATURA|FAT|PAGAMENTO CARTAO|PGTO CARTAO|PAGTO CARTAO)\b/
 
+/**
+ * Um lançamento só, pela descrição: fala em transferência ou cita a outra conta. É o mesmo sinal
+ * que pontua o par em `suggestTransfers`.
+ */
+export function indicatesTransfer(description: string, otherAccountName?: string): boolean {
+  const text = plain(description)
+  return TRANSFER_HINT.test(text) || (!!otherAccountName && text.includes(plain(otherAccountName)))
+}
+
 export function suggestTransfers(movements: readonly CashMovement[]): TransferSuggestion[] {
   const outs = movements.filter((m) => m.amount < 0)
   const ins = movements.filter((m) => m.amount > 0)

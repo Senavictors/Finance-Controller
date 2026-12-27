@@ -1,4 +1,11 @@
-import type { LedgerService } from '@/server/modules/ledger'
+import type {
+  CategorySource,
+  LedgerService,
+  ReviewState,
+  TxnKind,
+  TxnSource,
+} from '@/server/modules/ledger'
+import type { MatchingDeps } from '@/server/modules/matching'
 import type { MatchIncomingResult } from '@/server/modules/recurring'
 import type { RulesService } from '@/server/modules/rules'
 
@@ -18,6 +25,8 @@ export interface ImportAccountRef {
   isArchived: boolean
   /** Tipo da conta; a importação de arquivo usa para separar fatura de extrato. */
   type?: ImportAccountType
+  /** Emissor do cartão: reconhece o Pix para ele (FC2-EX-20). */
+  issuerKey?: string | null
 }
 
 export interface ImportCategoryRef {
@@ -67,6 +76,8 @@ export interface ImportBatchRecord {
   status: 'PENDING' | 'PROCESSED' | 'FAILED' | 'UNDONE'
   newCount: number
   duplicateCount: number
+  /** O que o lote já registrou: um reenvio acrescenta, não substitui. */
+  mergeLog?: MergeLogEntry[]
 }
 
 export interface ImportBatchCounts {
@@ -83,14 +94,54 @@ export interface ImportBatchCounts {
   mergeLog?: MergeLogEntry[]
 }
 
-/** Registro do que o matching fez com um lançamento do lote; só ids, sem descrição. */
-export interface MergeLogEntry {
-  type: 'PLANNED_ABSORBED'
-  /** Lançamento que ficou (o previsto confirmado). */
-  transactionId: string
-  /** Lançamento importado que foi removido. */
-  removedId: string
+/** O lado que já existia antes de virar transferência, para o desfazer recriá-lo. */
+export interface ConvertedOriginal {
+  accountId: string
+  kind: 'EXPENSE' | 'INCOME'
+  /** Centavos, assinado. */
+  amount: number
+  /** ISO. */
+  date: string
+  postedDate: string | null
+  description: string
+  rawDescription: string | null
+  notes: string | null
+  tags: string[]
+  categoryId: string | null
+  categorySource: CategorySource | null
+  aiConfidence: number | null
+  merchantId: string | null
+  status: 'PENDING' | 'CLEARED'
+  source: TxnSource
+  review: ReviewState
+  excludeFromBudget: boolean
+  importHash: string | null
+  importBatchId: string | null
+  occurrenceKey: string | null
 }
+
+/** O que a importação fez além de criar lançamentos; o desfazer lê daqui. */
+export type MergeLogEntry =
+  | {
+      /** O matching com previstos. */
+      type: 'PLANNED_ABSORBED'
+      /** Lançamento que ficou (o previsto confirmado). */
+      transactionId: string
+      /** Lançamento importado que foi removido. */
+      removedId: string
+    }
+  | {
+      type: 'TRANSFER_CONVERTED'
+      /** Perna criada pelo lote. */
+      transactionId: string
+      original: ConvertedOriginal
+    }
+  | {
+      type: 'CARD_PAYMENT_CREATED'
+      /** Perna de saída, na conta. */
+      transactionId: string
+      cardAccountId: string
+    }
 
 /** Origem do lote quando ele veio de um arquivo (sem isso, é o lote normalizado da ADR-033). */
 export interface ImportBatchOrigin {
@@ -132,6 +183,9 @@ export interface ExistingEntry {
   importHash: string | null
   /** Veio de um lote de arquivo (e não do lote normalizado, de tela ou de tool). */
   fromFile: boolean
+  kind?: TxnKind
+  tags?: string[]
+  refundOfId?: string | null
 }
 
 export interface ImportBatchRepository {
@@ -175,7 +229,13 @@ export interface PdfReaderPort {
 }
 
 export interface ImportDeps {
-  ledger: Pick<LedgerService, 'createTransaction'>
+  ledger: Pick<LedgerService, 'createTransaction'> &
+    Partial<Pick<LedgerService, 'setTransactionLinks'>>
+  /**
+   * Conciliação (FC2-EX-20): reconhece transferência entre contas próprias e pagamento de
+   * fatura na hora de gravar. Ausente desliga.
+   */
+  conciliation?: MatchingDeps
   /**
    * Grava estorno já vinculado à fatura do cartão (FC2-EX-16); em outras contas é um
    * lançamento comum. `cardNotConfigured`: cartão sem ciclo, ficou sem fatura.
@@ -222,8 +282,10 @@ export interface BatchTransaction {
   transferId: string | null
   seriesId: string | null
   occurrenceKey: string | null
-  /** Estornos, parcelas ou aportes de meta apontando para ele. */
+  /** Estornos (fora os de `refundIds`), parcelas ou aportes de meta apontando para ele. */
   hasDependents: boolean
+  /** Estornos vinculados: se o desfazer apagar todos, não seguram o original. */
+  refundIds?: string[]
 }
 
 /** Histórico e desfazer. Só lê lançamentos: quem apaga é o ledger. */
@@ -237,6 +299,8 @@ export interface ImportHistoryRepository {
 export interface UndoImportDeps {
   ledger: Pick<LedgerService, 'runInTransaction'>
   history: ImportHistoryRepository
+  /** Recalcula as faturas do cartão depois de apagar um pagamento. */
+  refreshCard?: (userId: string, cardAccountId: string) => Promise<void>
 }
 
 export interface SavedCsvMapping {

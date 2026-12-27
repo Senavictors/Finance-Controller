@@ -78,6 +78,7 @@ function setup(file = fileImport()) {
         { transactionId: 't1', date: '2030-01-15', amountCents: -1250, description: 'Sintético' },
       ],
       kept: [],
+      restored: [],
     })),
     listCsvMappings: vi.fn(async () => [
       { accountId: 'acc1', accountName: 'Conta Teste', mapping: {}, updatedAt: '2030-01-15' },

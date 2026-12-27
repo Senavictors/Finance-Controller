@@ -1,6 +1,6 @@
 import { AmountText, Chip, GlassCard } from '@/components/fc'
 
-import type { ImportDuplicate } from './api-types'
+import type { ImportDuplicate, ImportPossibleDuplicate } from './api-types'
 import { formatDay, plural } from './import-messages'
 
 function Item({ item, children }: { item: ImportDuplicate; children?: React.ReactNode }) {
@@ -31,7 +31,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-/** Itens que o arquivo repete: os descartados (com opção de gravar) e os só parecidos. */
+/** Itens que não entram sozinhos: os repetidos e os parecidos; marcados, são gravados. */
 export function ImportDuplicates({
   duplicates,
   possible,
@@ -40,7 +40,7 @@ export function ImportDuplicates({
   onToggle,
 }: {
   duplicates: ImportDuplicate[]
-  possible: ImportDuplicate[]
+  possible: ImportPossibleDuplicate[]
   forced: string[]
   disabled: boolean
   onToggle: (externalId: string) => void
@@ -71,12 +71,28 @@ export function ImportDuplicates({
       {possible.length > 0 ? (
         <Section
           title={
-            plural(possible.length, 'possível duplicado', 'possíveis duplicados') + ' (vão entrar)'
+            plural(possible.length, 'possível duplicado', 'possíveis duplicados') + ' (não entram)'
           }
         >
           <ul>
             {possible.map((item) => (
-              <Item key={item.externalId} item={item} />
+              <Item key={item.externalId} item={item}>
+                <p className="fc-text-sub text-fc-text-2 break-words">
+                  {item.reason === 'DAY_SUM'
+                    ? `Soma de ${item.existing.length} lançamentos do dia: `
+                    : 'Mesmo valor no dia: '}
+                  {item.existing.map((other) => other.description).join(', ')}
+                </p>
+                <div>
+                  <Chip
+                    selected={forced.includes(item.externalId)}
+                    disabled={disabled}
+                    onPress={() => onToggle(item.externalId)}
+                  >
+                    Importar mesmo assim
+                  </Chip>
+                </div>
+              </Item>
             ))}
           </ul>
         </Section>

@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@/generated/prisma/client'
 
-import type { ReportCategoryRef, ReportTxn } from '../domain/types'
+import { toReportTxn } from '../domain/report-row'
+import type { ReportTxn } from '../domain/types'
 
 const CATEGORY_SELECT = {
   id: true,
@@ -9,6 +10,10 @@ const CATEGORY_SELECT = {
   icon: true,
   colorKey: true,
   nature: true,
+} as const
+
+const CATEGORY_WITH_PARENT = {
+  select: { ...CATEGORY_SELECT, parent: { select: CATEGORY_SELECT } },
 } as const
 
 export interface ReportReader {
@@ -38,34 +43,11 @@ export function createPrismaReportReader(db: PrismaClient): ReportReader {
           tags: true,
           excludeFromBudget: true,
           account: { select: { id: true, name: true, type: true } },
-          category: { select: { ...CATEGORY_SELECT, parent: { select: CATEGORY_SELECT } } },
+          category: CATEGORY_WITH_PARENT,
+          refundOf: { select: { excludeFromBudget: true, category: CATEGORY_WITH_PARENT } },
         },
       })
-      return rows.map((row) => {
-        const category: ReportCategoryRef | null = row.category
-          ? {
-              id: row.category.id,
-              key: row.category.key,
-              name: row.category.name,
-              icon: row.category.icon,
-              colorKey: row.category.colorKey,
-              nature: row.category.nature,
-            }
-          : null
-        return {
-          id: row.id,
-          date: row.date,
-          amount: row.amount,
-          kind: row.kind,
-          status: row.status,
-          description: row.description,
-          tags: row.tags,
-          excludeFromBudget: row.excludeFromBudget,
-          account: row.account,
-          category,
-          rootCategory: row.category?.parent ?? category,
-        }
-      })
+      return rows.map(toReportTxn)
     },
 
     async dateRange(userId) {

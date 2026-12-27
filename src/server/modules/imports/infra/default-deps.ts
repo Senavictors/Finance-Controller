@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto'
+
 import { prisma } from '@/server/db'
 import { getAccountsService } from '@/server/modules/accounts/service'
+import { PrismaCardsRepository } from '@/server/modules/cards/infra/prisma-cards-repository'
 import { getCardsService } from '@/server/modules/cards/service'
 import { createCategory, createPrismaCategoryRepository } from '@/server/modules/categories'
 import { getLedgerService } from '@/server/modules/ledger/service'
+import type { MatchingDeps } from '@/server/modules/matching'
 import { getRulesService } from '@/server/modules/rules/service'
 
 import { matchIncomingTransaction } from '@/server/modules/recurring'
@@ -40,6 +44,22 @@ function toCategoryRef(category: {
   }
 }
 
+/** As mesmas ligações da conciliação manual (`tools/domains/conciliacao-deps`). */
+function getConciliationDeps(): MatchingDeps {
+  const ledger = getLedgerService()
+  return {
+    ledger,
+    cards: {
+      ledger,
+      repo: new PrismaCardsRepository(prisma),
+      clock: () => new Date(),
+      uuid: () => randomUUID(),
+    },
+    listStatements: (userId, accountId) => getCardsService().listStatements({ userId }, accountId),
+    hasDependents: (ids, tx) => getRecurringDeps().repo.hasDependents(ids, tx),
+  }
+}
+
 /**
  * Dependências ligadas ao Prisma real, ao ledger e aos serviços de contas e categorias (abre
  * conexão ao importar `@/server/db`). Usadas pelo script de carga e pela tool do MCP.
@@ -49,6 +69,7 @@ export function getImportDeps(): ImportDeps {
   const categories = createPrismaCategoryRepository(prisma)
   deps = {
     ledger: getLedgerService(),
+    conciliation: getConciliationDeps(),
     reconciledUntil: (userId, accountIds) =>
       getLedgerService().getReconciledUntilByAccount({ userId }, accountIds),
     createRefund: (userId, input) => getCardsService().createImportedRefund({ userId }, input),
@@ -65,6 +86,7 @@ export function getImportDeps(): ImportDeps {
           name: account.name,
           isArchived: account.isArchived,
           type: account.type,
+          issuerKey: account.issuerKey,
         }))
       },
       async create(userId, input) {
@@ -122,5 +144,9 @@ export function getUndoImportDeps(): UndoImportDeps {
   return {
     ledger: getLedgerService(),
     history: createPrismaImportHistoryRepository(prisma, createPrismaImportBatchRepository(prisma)),
+    // Listar as faturas sincroniza o cache delas a partir do ledger.
+    refreshCard: async (userId, cardAccountId) => {
+      await getCardsService().listStatements({ userId }, cardAccountId)
+    },
   }
 }
