@@ -54,7 +54,7 @@ const applySchema = z.object({
     .min(1)
     .max(200)
     .optional()
-    .describe('Só estes pares. Sem isto, todos os pares certos.'),
+    .describe('Só estes pares, aprovados pelo dono. Sem isto, os pares certos de estorno comum.'),
 })
 const cents = z.number().int().positive()
 const linkSchema = z.object({
@@ -90,8 +90,15 @@ const pairOut = (pair: { refund: RefundLine; expense: RefundLine }) => ({
 
 const openOut = (item: OpenReimbursement) => ({
   reembolso: line(item.refund),
+  origem: item.origin,
   valorLigado: reais(item.linkedCents),
   faltaLigar: reais(item.missingCents),
+})
+
+const companyOut = (pair: RefundSuggestions['companyPairs'][number]) => ({
+  reembolso: line(pair.refund),
+  gasto: line(pair.expense),
+  motivo: pair.reason,
 })
 
 async function scopeOf(
@@ -129,13 +136,14 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
     name: 'sugerir_vinculos_de_estorno',
     title: 'Sugerir vínculos de estorno',
     description:
-      'Simula a ligação dos estornos sem vínculo aos gastos (mesma conta, mesmo valor, estorno no mesmo dia ou até 10 dias depois, descrição parecida). Não grava. pares são os certos; duvidosos trazem os candidatos para o dono escolher; semPar não tem gasto correspondente. Mostre a lista ao dono antes de gravar com aplicar_vinculos_de_estorno. Reembolso de outra pessoa não entra: o dono escolhe o gasto e você usa vincular_estorno.',
+      'Simula a ligação dos estornos sem vínculo aos gastos (mesma conta, mesmo valor, estorno no mesmo dia ou até 10 dias depois, descrição parecida). Não grava. pares são os certos; duvidosos trazem os candidatos para o dono escolher; semPar não tem gasto correspondente. Mostre a lista ao dono antes de gravar com aplicar_vinculos_de_estorno. reembolsosDeEmpresa são sugestões de Pix "Reembolso recebido": só gravam se o dono aprovar e você as informar em pares. Reembolso de pessoa ou indefinido (ver origem em reembolsosALigar) não tem sugestão: o dono escolhe o gasto e você usa vincular_estorno. Nada é vinculado sem aprovação do dono.',
     write: false,
     schema: suggestSchema,
     async run(deps, ctx, args) {
       const found = await deps.suggest(ctx.userId, await scopeOf(deps, ctx.userId, args))
       return {
         pares: found.pairs.map(pairOut),
+        reembolsosDeEmpresa: found.companyPairs.map(companyOut),
         duvidosos: found.doubtful.map((item) => ({
           estorno: line(item.refund),
           motivo: item.reason,
@@ -150,7 +158,7 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
     name: 'aplicar_vinculos_de_estorno',
     title: 'Aplicar vínculos de estorno',
     description:
-      'Grava os vínculos sugeridos. Fluxo obrigatório: sugerir_vinculos_de_estorno (ou esta com dryRun true, que é o padrão), mostrar a lista ao dono e só então repetir com dryRun false. Sem pares, liga só os certos; os duvidosos só entram se o dono escolher e você informar em pares. Reembolso de outra pessoa nunca é ligado aqui. Só o vínculo é gravado: valor, data, conta, tipo e saldo não mudam. Pode repetir sem duplicar.',
+      'Grava os vínculos sugeridos. Fluxo obrigatório: sugerir_vinculos_de_estorno (ou esta com dryRun true, que é o padrão), mostrar a lista ao dono e só então repetir com dryRun false. Sem pares, liga só os certos; os duvidosos só entram se o dono escolher e você informar em pares. reembolsosDeEmpresa nunca entram sozinhos: só em pares aprovados pelo dono, e gravam como parte. Reembolso de pessoa ou indefinido não é ligado aqui. Só o vínculo é gravado: valor, data, conta, tipo e saldo não mudam. Pode repetir sem duplicar.',
     write: true,
     schema: applySchema,
     async run(deps, ctx, args) {
@@ -179,6 +187,9 @@ export const ESTORNOS_TOOLS: DomainTool<EstornosDeps>[] = [
         })),
         ...(result.openReimbursements
           ? { reembolsosALigar: result.openReimbursements.map(openOut) }
+          : {}),
+        ...(result.companyPairs
+          ? { reembolsosDeEmpresa: result.companyPairs.map(companyOut) }
           : {}),
       }
     },

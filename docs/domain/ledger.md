@@ -289,7 +289,8 @@ await ledger.runInTransaction(ctx, async (uow) => {
 Regra única em `src/server/modules/reports/domain/refund.ts`.
 
 - **Estorno**: entrada que `isRefund` reconhece (ajuste com a tag `estorno`, crédito `INCOME` em cartão ou qualquer `INCOME` ligado a um gasto). Crédito de pagamento de fatura não é.
-- **Reembolso**: estorno com as tags `estorno` e `pix`. A decisão é só pelas tags; Pix gravado como renda comum não é reconhecido.
+- **Reembolso**: estorno com as tags `estorno` e `pix`. O papel é decidido só pelas tags; Pix gravado como renda comum não é reconhecido.
+- **Origem do reembolso** (`pixOrigin`): começo da descrição original do banco (`rawDescription`; sem ela, a atual), sem diferenciar caixa, acento ou espaços. "Reembolso recebido pelo Pix" é `empresa`; "Transferência recebida pelo Pix" é `pessoa`; o resto é `indefinido`. O selo é "Reembolso" nos três.
 - **Nunca é renda**: abate o gasto uma única vez.
 - Desconto de antecipação de parcela (`occurrenceKey` `advance:`) não tem papel, selo nem vínculo manual.
 
@@ -303,9 +304,15 @@ Regra única em `src/server/modules/reports/domain/refund.ts`.
 
 **Leitura única** (`refundParts` em `reports/domain/refund.ts`): havendo linhas em `refund_allocations`, são elas; senão, `refundOfId` vira uma parte com o valor inteiro (limitado ao valor do gasto); senão, nenhuma. Flex, relatórios, teto, tools e telas passam por ela.
 
+**Um só caminho**: um lançamento nunca tem `refundOfId` e partes ao mesmo tempo. Gravar `refundOfId` em quem tem partes é recusado (`LEDGER_INVALID_LINK`); ligar por partes limpa o `refundOfId` na mesma transação. Se os dois existirem, valem só as partes.
+
+**Mês do abatimento**: sempre o da devolução. Vincular não muda o mês do gasto nem fatura, limite ou saldo; no mês da devolução muda a categoria para a do gasto.
+
 **Como soma**: cada parte abate na categoria do gasto dela e segue a exclusão do orçamento dele (no Flex, parte de ocorrência de série fica fora). A sobra (`faltaLigar` = valor menos a soma das partes) é um reembolso sem vínculo: nunca é renda, abate na categoria própria do lançamento (em geral "Sem categoria") e entra uma vez em "Estornos e reembolsos". Esse total é a soma das partes mais a sobra, menos as partes de gastos fora do orçamento. No Flex, a sobra de um crédito `INCOME` não entra, como o `INCOME` sem vínculo. O lançamento conta uma vez nas contagens. No fluxo de caixa entra inteiro, na data e conta dele. Estorno de gasto fora do orçamento continua na lista de lançamentos, sem entrar nos totais.
 
-**Rotina de pares** (`refund-match.ts`): mesma conta, mesmo valor, estorno no dia ou até 10 dias depois, gasto com espaço. Descrição: 2 quando o nome normalizado é o mesmo, 1 quando um contém o outro (5 letras ou mais), 0 caso contrário. Só a melhor nota liga. É dúvida quando há mais cobranças que estornos sem nada que as distinga (`varias-cobrancas`) ou quando as candidatas têm nota 0 (`descricao-diferente`). Reembolso fica fora. A simulação vem primeiro.
+**Rotina de pares** (`refund-match.ts`): mesma conta, mesmo valor, estorno no dia ou até 10 dias depois, gasto com espaço. Descrição: 2 quando o nome normalizado é o mesmo, 1 quando um contém o outro (5 letras ou mais), 0 caso contrário. Só a melhor nota liga. É dúvida quando há mais cobranças que estornos sem nada que as distinga (`varias-cobrancas`) ou quando as candidatas têm nota 0 (`descricao-diferente`). A simulação vem primeiro.
+
+**Reembolso de empresa** (lista própria): gasto de mesmo valor, em qualquer conta, no dia ou até 10 dias antes, com espaço. Par claro é um candidato só; o nome da empresa (trecho após o "Pix -") apenas desempata. Vários candidatos ou um gasto disputado por dois reembolsos viram dúvida; nenhum, sem par. Só grava quando o par vem em `pairs`, como parte pelo valor inteiro. `pessoa` e `indefinido` não recebem sugestão.
 
 ## Códigos de erro (contrato público)
 

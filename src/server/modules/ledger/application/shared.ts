@@ -116,6 +116,14 @@ export async function assertLinkRefs(
     }
     const original = await reader.findTxn(userId, refs.refundOfId)
     if (!original) throw notFound('refundOfId')
+    // Um só caminho (FC2-EX-22): com partes gravadas, o `refundOfId` abateria o gasto de novo.
+    if (self && (await reader.listRefundAllocations(userId, { refundIds: [self.id] })).length > 0) {
+      throw new LedgerError(
+        'LEDGER_INVALID_LINK',
+        'Este lançamento já está ligado por partes: desvincule antes de ligar de outra forma.',
+        { field: 'refundOfId' },
+      )
+    }
   }
 }
 

@@ -197,11 +197,21 @@ export async function advanceInstallments(
         refundOfId: first.id,
         kind: 'INCOME',
       })
+      // Quem tem partes vale só por elas.
+      const split = new Set(
+        (await uow.listRefundAllocations({ refundIds: previousRefunds.map((txn) => txn.id) })).map(
+          (part) => part.refundId,
+        ),
+      )
       const reimbursed = (await uow.listRefundAllocations({ expenseIds: [first.id] })).map(
         (part) => ({ amount: part.amountCents }),
       )
       const linkable =
-        input.discountAmount <= refundableAmount(first, [...previousRefunds, ...reimbursed])
+        input.discountAmount <=
+        refundableAmount(first, [
+          ...previousRefunds.filter((txn) => !split.has(txn.id)),
+          ...reimbursed,
+        ])
       const created = await uow.createTransaction({
         accountId: card.id,
         kind: 'INCOME',

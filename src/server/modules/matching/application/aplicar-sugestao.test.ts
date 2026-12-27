@@ -38,6 +38,26 @@ function setup() {
 }
 
 describe('conciliação', () => {
+  it('não converte lançamento com partes de reembolso', async () => {
+    const { env, deps, add } = setup()
+    const out = await add('chk', 'EXPENSE', 50_000, '2026-10-01', 'sintetico TED', 'h-out')
+    const into = await add('chk2', 'INCOME', 50_000, '2026-10-02', 'sintetico TED', 'h-in')
+    const back = (
+      await env.ledger.createTransaction(env.ctx, {
+        accountId: 'chk',
+        kind: 'ADJUSTMENT',
+        amount: 10_000,
+        date: day('2026-10-03'),
+        description: 'sintetico-amigo',
+        tags: ['estorno', 'pix'],
+      })
+    ).transaction
+    await env.ledger.linkRefund(env.ctx, back.id, out.id)
+    await expect(
+      applyTransferSuggestion(deps, env.ctx.userId, { outgoingId: out.id, incomingId: into.id }),
+    ).rejects.toThrow(/vínculos/)
+  })
+
   it('converte o par em transferência preservando o importHash', async () => {
     const { env, deps, add } = setup()
     const out = await add('chk', 'EXPENSE', 50_000, '2026-10-01', 'sintetico TED', 'h-out')

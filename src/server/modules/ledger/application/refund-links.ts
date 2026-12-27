@@ -8,16 +8,21 @@ import {
   REFUNDABLE_EXPENSE_KINDS,
   linkedCents,
   missingCents,
+  pixOrigin,
   refundParts,
   refundRole,
   refundSummary,
+  type PixOrigin,
   type RefundPart,
   type RefundRole,
 } from '@/server/modules/reports/domain/refund'
 
 import {
   REFUND_MATCH_WINDOW_DAYS,
+  suggestCompanyPairs,
   suggestRefundPairs,
+  type CompanyDoubt,
+  type CompanyReason,
   type DoubtReason,
   type MatchExpense,
 } from '@/server/modules/reports/domain/refund-match'
@@ -113,22 +118,29 @@ export interface SuggestRefundsInput {
   accountId?: string
 }
 
-/** Reembolso com sobra: a rotina não liga, só informa. */
+/** Reembolso com sobra: a rotina não liga sozinha. */
 export interface OpenReimbursement {
   refund: RefundLine
+  origin: PixOrigin
   linkedCents: number
   missingCents: number
 }
 
 export interface RefundSuggestions {
   pairs: Array<{ refund: RefundLine; expense: RefundLine }>
-  doubtful: Array<{ refund: RefundLine; candidates: RefundLine[]; reason: DoubtReason }>
+  doubtful: Array<{
+    refund: RefundLine
+    candidates: RefundLine[]
+    reason: DoubtReason | CompanyDoubt
+  }>
+  /** Reembolso de empresa com par claro: só grava se vier em `pairs`. */
+  companyPairs: Array<{ refund: RefundLine; expense: RefundLine; reason: CompanyReason }>
   unpaired: RefundLine[]
   openReimbursements: OpenReimbursement[]
 }
 
 export interface ApplyRefundsInput extends SuggestRefundsInput {
-  /** Ausente: todos os pares certos. */
+  /** Ausente: todos os pares certos de estorno comum (nunca os de empresa). */
   pairs?: Array<{ refundId: string; expenseId: string }>
   dryRun: boolean
 }
@@ -139,6 +151,7 @@ export interface ApplyRefundsResult {
   refused: Array<{ refundId: string; expenseId: string; message: string }>
   /** Só na simulação. */
   openReimbursements?: OpenReimbursement[]
+  companyPairs?: RefundSuggestions['companyPairs']
 }
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -592,6 +605,8 @@ async function unlinkedRefunds(
   const byId = new Map(rows.map((txn) => [txn.id, txn]))
   const common: LedgerTxn[] = []
   const open: OpenReimbursement[] = []
+  /** Reembolsos de empresa ainda sem gasto nenhum: entram na sugestão de pares. */
+  const company: LedgerTxn[] = []
   for (const txn of received) {
     const own = allocations.filter((item) => item.refundId === txn.id)
     const role = await roleOf(accounts, txn, own)
@@ -603,14 +618,17 @@ async function unlinkedRefunds(
     const parts = refundParts({ ...txn, allocations: own }, original?.amount)
     const missing = missingCents(txn.amount, parts)
     if (missing > 0) {
+      const origin = pixOrigin(txn)
+      if (origin === 'empresa' && parts.length === 0) company.push(txn)
       open.push({
+        origin,
         refund: await lineOf(accounts, txn),
         linkedCents: linkedCents(parts),
         missingCents: missing,
       })
     }
   }
-  return { common, open }
+  return { common, open, company }
 }
 
 const rowsFor = (deps: LedgerDeps, ctx: LedgerContext, input: SuggestRefundsInput) =>
@@ -631,57 +649,91 @@ export async function suggestRefundLinks(
   const accounts = accountsOf(deps.repo, ctx.userId)
   const rows = await rowsFor(deps, ctx, input)
   const byId = new Map(rows.map((txn) => [txn.id, txn]))
-  // Reembolso de outra pessoa fica de fora: o dono escolhe o gasto.
-  const { common: refunds, open } = await unlinkedRefunds(deps, ctx, accounts, rows, input)
+  // Reembolso de pessoa (ou sem origem clara) fica de fora: o dono escolhe o gasto.
+  const { common: refunds, open, company } = await unlinkedRefunds(deps, ctx, accounts, rows, input)
 
   const wanted = new Set(refunds.map((txn) => `${txn.accountId}|${txn.amount}`))
   const candidates = rows.filter(
     (txn) =>
       isExpense(txn) && txn.status !== 'PLANNED' && wanted.has(`${txn.accountId}|${-txn.amount}`),
   )
-  const linked = await linkedToExpenses(deps.repo, ctx.userId, candidates)
-  const expenses: MatchExpense[] = candidates.map((txn) => ({
-    id: txn.id,
-    accountId: txn.accountId,
-    date: txn.date,
-    amount: -txn.amount,
-    remaining: -txn.amount - occupiedCents(linked.get(txn.id)),
-    descriptions: [txn.description, txn.rawDescription],
-  }))
+  const expenses = await matchExpenses(deps, ctx, candidates)
+  const matches = suggestRefundPairs(refunds.map(matchSide), expenses)
 
-  const matches = suggestRefundPairs(
-    refunds.map((txn) => ({
-      id: txn.id,
-      accountId: txn.accountId,
-      date: txn.date,
-      amount: txn.amount,
-      descriptions: [txn.description, txn.rawDescription],
-    })),
-    expenses,
+  // O Pix da empresa cai numa conta e o gasto pode estar em outra: procura em todas.
+  const everywhere =
+    company.length > 0 && input.accountId
+      ? await rowsFor(deps, ctx, { ...input, accountId: undefined })
+      : rows
+  for (const txn of everywhere) byId.set(txn.id, txn)
+  const values = new Set(company.map((txn) => txn.amount))
+  const taken = new Set(matches.pairs.map((pair) => pair.expenseId))
+  const fromCompany = suggestCompanyPairs(
+    company.map(matchSide),
+    await matchExpenses(
+      deps,
+      ctx,
+      everywhere.filter(
+        (txn) =>
+          isExpense(txn) &&
+          txn.status !== 'PLANNED' &&
+          values.has(-txn.amount) &&
+          !taken.has(txn.id),
+      ),
+    ),
   )
+
   const line = (id: string) => lineOf(accounts, byId.get(id)!)
+  const pairLines = async (pair: { refundId: string; expenseId: string }) => ({
+    refund: await line(pair.refundId),
+    expense: await line(pair.expenseId),
+  })
   return {
     openReimbursements: open,
-    pairs: await Promise.all(
-      matches.pairs.map(async (pair) => ({
-        refund: await line(pair.refundId),
-        expense: await line(pair.expenseId),
+    pairs: await Promise.all(matches.pairs.map(pairLines)),
+    companyPairs: await Promise.all(
+      fromCompany.pairs.map(async (pair) => ({
+        ...(await pairLines(pair)),
+        reason: pair.reason,
       })),
     ),
     doubtful: await Promise.all(
-      matches.doubtful.map(async (item) => ({
+      [...matches.doubtful, ...fromCompany.doubtful].map(async (item) => ({
         refund: await line(item.refundId),
         candidates: await Promise.all(item.expenseIds.map(line)),
         reason: item.reason,
       })),
     ),
-    unpaired: await Promise.all(matches.unpaired.map(line)),
+    unpaired: await Promise.all([...matches.unpaired, ...fromCompany.unpaired].map(line)),
   }
+}
+
+const matchSide = (txn: LedgerTxn) => ({
+  id: txn.id,
+  accountId: txn.accountId,
+  date: txn.date,
+  amount: txn.amount,
+  descriptions: [txn.description, txn.rawDescription],
+})
+
+/** Os gastos candidatos com o que ainda cabe em cada um. */
+async function matchExpenses(
+  deps: LedgerDeps,
+  ctx: LedgerContext,
+  candidates: readonly LedgerTxn[],
+): Promise<MatchExpense[]> {
+  const linked = await linkedToExpenses(deps.repo, ctx.userId, candidates)
+  return candidates.map((txn) => ({
+    ...matchSide(txn),
+    amount: -txn.amount,
+    remaining: -txn.amount - occupiedCents(linked.get(txn.id)),
+  }))
 }
 
 /**
  * Grava pares: os certos da sugestão ou os escolhidos pelo dono. Cada um na própria transação e
- * pelas mesmas validações do vínculo manual; reembolso de outra pessoa não passa por aqui.
+ * pelas mesmas validações do vínculo manual. Reembolso só passa por aqui se for de empresa e vier
+ * em `pairs`; grava como parte, pelo valor inteiro.
  */
 export async function applyRefundLinks(
   deps: LedgerDeps,
@@ -697,7 +749,12 @@ export async function applyRefundLinks(
     dryRun: input.dryRun,
     linked: [],
     refused: [],
-    ...(input.dryRun ? { openReimbursements: suggested!.openReimbursements } : {}),
+    ...(input.dryRun
+      ? {
+          openReimbursements: suggested!.openReimbursements,
+          companyPairs: suggested!.companyPairs,
+        }
+      : {}),
   }
   const planned = new Map<string, number>()
   const seen = new Set<string>()
@@ -707,9 +764,11 @@ export async function applyRefundLinks(
       const expense = await loadTxn(deps.repo, ctx.userId, expenseId)
       const { allocations } = await loadParts(deps.repo, ctx.userId, refund)
       const role = await roleOf(accounts, refund, allocations)
-      if (role === 'reembolso') {
+      // Sem `pairs`, `chosen` só tem estorno comum: par de empresa exige aprovação.
+      const company = role === 'reembolso' && pixOrigin(refund) === 'empresa'
+      if (role === 'reembolso' && !company) {
         throw invalid(
-          'Reembolso de outra pessoa não entra na rotina: use o vínculo individual.',
+          'Reembolso de pessoa ou sem origem clara não entra na rotina: use o vínculo individual.',
           'refundId',
         )
       }
@@ -724,7 +783,7 @@ export async function applyRefundLinks(
           allocations.length > 0 ||
           role === null ||
           !isExpense(expense) ||
-          refund.accountId !== expense.accountId ||
+          (!company && refund.accountId !== expense.accountId) ||
           refund.amount > room
         ) {
           throw invalid('Este par não pode ser vinculado.', 'expenseId')
@@ -732,7 +791,8 @@ export async function applyRefundLinks(
         planned.set(expenseId, before + refund.amount)
         seen.add(refundId)
       } else {
-        const linked = await linkRefund(deps, ctx, refundId, expenseId)
+        const value = company ? refund.amount : undefined
+        const linked = await linkRefund(deps, ctx, refundId, expenseId, value)
         if (linked.alreadyLinked) continue
       }
       result.linked.push({

@@ -15,6 +15,8 @@ export {
   isRefund,
   linkedCents,
   missingCents,
+  pixOrigin,
+  type PixOrigin,
   refundParts,
   splitRefund,
   type RefundPart,

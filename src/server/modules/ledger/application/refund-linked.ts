@@ -48,7 +48,14 @@ export async function linkedToExpenses(
     listAll(reader, userId, { refundOfIds: ids }),
     reader.listRefundAllocations(userId, { expenseIds: ids }),
   ])
+  // Quem tem partes vale só por elas, mesmo que o `refundOfId` tenha ficado preenchido.
+  const split = new Set(
+    (await reader.listRefundAllocations(userId, { refundIds: direct.map((txn) => txn.id) })).map(
+      (item) => item.refundId,
+    ),
+  )
   for (const txn of direct) {
+    if (split.has(txn.id)) continue
     const [part] = refundParts(txn, amounts.get(txn.refundOfId!))
     if (part) result.get(part.expenseId)?.push({ txn, amountCents: part.amountCents })
   }

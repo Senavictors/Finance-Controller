@@ -41,4 +41,42 @@ describe('vínculo de estorno em cartão (FC2-EX-22)', () => {
     await env.ledger.unlinkRefund(ctx, back.id)
     expect(await overview()).toBe(before)
   })
+
+  it('estorno de compra soma as partes no teto e não cria as duas formas de vínculo', async () => {
+    const env = makeCardsEnv()
+    const ctx = { userId: USER }
+    await env.svc.createCardPurchase(ctx, {
+      accountId: 'card',
+      amount: 10_000,
+      installmentCount: 1,
+      date: day('2026-10-02'),
+      description: 'sintetico-loja',
+    })
+    const charge = [...env.ledgerRepo.txns.values()][0]!
+    const pix = (
+      await env.ledger.createTransaction(ctx, {
+        accountId: 'chk',
+        kind: 'ADJUSTMENT',
+        amount: 6000,
+        date: day('2026-10-04'),
+        description: 'sintetico-amigo',
+        tags: ['estorno', 'pix'],
+      })
+    ).transaction
+    await env.ledger.linkRefund(ctx, pix.id, charge.id)
+    const refund = (amount: number) =>
+      env.svc.refundCardTransaction(ctx, {
+        originalTransactionId: charge.id,
+        amount,
+        date: day('2026-10-05'),
+      })
+    await expect(refund(4001)).rejects.toMatchObject({ code: 'REFUND_EXCEEDS_ORIGINAL' })
+    const { transaction } = await refund(4000)
+    expect(transaction.refundOfId).toBe(charge.id)
+    expect(await env.ledger.getRefundLinks(ctx, charge.id)).toMatchObject({
+      returnedCents: 10_000,
+      remainingCents: 0,
+    })
+    expect(env.ledgerRepo.txns.get(pix.id)!.refundOfId).toBeNull()
+  })
 })

@@ -169,3 +169,83 @@ export function suggestRefundPairs(
   }
   return result
 }
+
+/** Por que o par de empresa é claro. */
+export type CompanyReason = 'unico-gasto-do-valor' | 'nome-da-empresa'
+export type CompanyDoubt = 'varios-gastos' | 'gasto-disputado'
+
+export interface CompanyMatches {
+  pairs: Array<{ refundId: string; expenseId: string; reason: CompanyReason }>
+  doubtful: Array<{ refundId: string; expenseIds: string[]; reason: CompanyDoubt }>
+  unpaired: string[]
+}
+
+/** Termos societários e do texto do banco: não identificam a empresa. */
+const COMPANY_NOISE = new Set(
+  'ltda sa me epp eireli tecnologia servicos comercio brasil instituicao pagamento pagamentos'.split(
+    ' ',
+  ),
+)
+
+const words = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 1 && !NOISE.has(word) && !COMPANY_NOISE.has(word))
+
+/** O nome é o trecho logo depois de "Reembolso recebido pelo Pix". */
+function companyWords(descriptions: ReadonlyArray<string | null>): Set<string> {
+  return new Set(descriptions.flatMap((text) => words(text?.split(/\s+-\s+|:/)[1] ?? '')))
+}
+
+/**
+ * Reembolso de empresa: gasto de mesmo valor, em qualquer conta, no mesmo dia ou até 10 dias
+ * antes. Par claro é um candidato só (o nome da empresa só desempata) que nenhum outro reembolso
+ * disputa.
+ */
+export function suggestCompanyPairs(
+  refunds: readonly MatchSide[],
+  expenses: readonly MatchExpense[],
+): CompanyMatches {
+  const result: CompanyMatches = { pairs: [], doubtful: [], unpaired: [] }
+  for (const refund of [...refunds].sort(byDate)) {
+    const found = expenses
+      .filter((item) => fits({ ...refund, accountId: item.accountId }, item))
+      .sort(byDate)
+    if (found.length === 0) {
+      result.unpaired.push(refund.id)
+      continue
+    }
+    const name = companyWords(refund.descriptions)
+    const named = found.filter((item) =>
+      item.descriptions.some((text) => words(text ?? '').some((word) => name.has(word))),
+    )
+    const chosen = found.length === 1 ? found[0] : named.length === 1 ? named[0] : undefined
+    if (chosen) {
+      result.pairs.push({
+        refundId: refund.id,
+        expenseId: chosen.id,
+        reason: found.length === 1 ? 'unico-gasto-do-valor' : 'nome-da-empresa',
+      })
+    } else {
+      result.doubtful.push({
+        refundId: refund.id,
+        expenseIds: found.map((item) => item.id),
+        reason: 'varios-gastos',
+      })
+    }
+  }
+  const claims = new Map<string, number>()
+  for (const pair of result.pairs) claims.set(pair.expenseId, (claims.get(pair.expenseId) ?? 0) + 1)
+  for (const pair of result.pairs.filter((item) => claims.get(item.expenseId)! > 1)) {
+    result.doubtful.push({
+      refundId: pair.refundId,
+      expenseIds: [pair.expenseId],
+      reason: 'gasto-disputado',
+    })
+  }
+  result.pairs = result.pairs.filter((item) => claims.get(item.expenseId) === 1)
+  return result
+}

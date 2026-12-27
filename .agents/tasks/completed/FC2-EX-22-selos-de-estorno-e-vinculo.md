@@ -81,3 +81,28 @@ Pedido do dono: reembolso pode ser dividido entre vários gastos, com um valor p
 - `npm run lint`: sem erros nem avisos.
 - `npm run guard:data`: 4 arquivos, 195 testes passaram.
 - `next build` não foi rodado.
+
+## Terceira etapa: um só caminho, mês do abatimento e devolução de empresa
+
+Pedido do dono, três garantias antes de publicar.
+
+### Execução
+
+- Um só caminho: `assertLinkRefs` recusa `refundOfId` em lançamento com partes (cobre `setTransactionLinks`: vínculo, importação, casamento e conversão); `writeParts` já limpava o `refundOfId` na mesma transação; os tetos (`refund-linked.ts`, estorno de compra e antecipação) ignoram o `refundOfId` de quem tem partes.
+- Mês do abatimento: já era o da devolução em todos os totais; nada mudou. Testes em `tools/domains/estornos-mes.test.ts`.
+- Antes do vínculo, o estorno `INCOME` no cartão abate relatórios e não abate o Flex; depois de ligado, abate os dois, no mês da devolução.
+- Devolução de empresa: `pixOrigin`, `suggestCompanyPairs`, `reembolsosDeEmpresa` e `origem` em `reembolsosALigar`. Testes em `ledger/application/refund-paths.test.ts`.
+- A descrição original é a que a importação gravou em `rawDescription`; no conector, é o texto que o assistente enviou.
+
+### Limites
+
+- Não verificado em Postgres real, navegador nem com extrato real do Nubank.
+- Reembolso de empresa já ligado em parte não recebe sugestão.
+
+### Validação
+
+- `npm run test -- --maxWorkers=4`: 278 arquivos passaram e 11 pulados; 3759 testes passaram e 104 pulados.
+- `npm run typecheck`: sem erros.
+- `npm run lint`: sem erros nem avisos.
+- `npm run guard:data`: 4 arquivos, 195 testes passaram.
+- `next build` não foi rodado.

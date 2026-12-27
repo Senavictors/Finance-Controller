@@ -72,7 +72,7 @@ Removido: `atualizar_lancamento` não aceita mais `status: "RECONCILED"`. Confer
 
 ### Estornos e reembolsos (FC2-EX-22)
 
-Regra e validações em [`../domain/ledger.md`](../domain/ledger.md). Para ligar antigos: `sugerir_vinculos_de_estorno`, mostrar a lista ao dono e só então `aplicar_vinculos_de_estorno` com `dryRun: false` (o padrão é `true`). `pares` limita a gravação a `[{ estornoId, gastoId }]`; a resposta lista o que foi ligado e o recusado, com o motivo. Reembolso de outra pessoa nunca passa pela rotina: o dono escolhe o gasto e a ligação é `vincular_estorno`. A sugestão e a simulação listam em `reembolsosALigar` (`reembolso`, `valorLigado`, `faltaLigar`) os que ainda têm sobra; é só informativo.
+Regra e validações em [`../domain/ledger.md`](../domain/ledger.md). Para ligar antigos: `sugerir_vinculos_de_estorno`, mostrar a lista ao dono e só então `aplicar_vinculos_de_estorno` com `dryRun: false` (o padrão é `true`). `pares` limita a gravação a `[{ estornoId, gastoId }]`; a resposta lista o que foi ligado e o recusado, com o motivo. A sugestão e a simulação devolvem também `reembolsosDeEmpresa: [{ reembolso, gasto, motivo }]` (`motivo`: `unico-gasto-do-valor` ou `nome-da-empresa`), que só grava quando o par vem em `pares`, como parte; dúvidas entram em `duvidosos` (`varios-gastos` ou `gasto-disputado`) e os sem gasto em `semPar`. `reembolsosALigar` (`reembolso`, `origem`: `empresa`, `pessoa` ou `indefinido`, `valorLigado`, `faltaLigar`) lista os que têm sobra. Reembolso de `pessoa` ou `indefinido` nunca passa pela rotina: o dono escolhe o gasto e a ligação é `vincular_estorno`. Nada é vinculado sem aprovação do dono.
 
 Reembolso dividido. Valores de entrada em centavos; respostas em reais.
 

@@ -47,6 +47,26 @@ export const isCardPaymentCredit = (
   txn.amount > 0 &&
   inferNonSpendingKind(txn.description, true) === 'CARD_PAYMENT'
 
+/** De quem veio o reembolso por Pix, pelo começo do texto do banco. */
+export type PixOrigin = 'empresa' | 'pessoa' | 'indefinido'
+
+const PIX_ORIGINS: ReadonlyArray<[string, PixOrigin]> = [
+  ['reembolso recebido pelo pix', 'empresa'],
+  ['transferencia recebida pelo pix', 'pessoa'],
+]
+
+const plain = (text: string) =>
+  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
+
+/**
+ * Vale a descrição ORIGINAL do banco; sem ela, a atual. Só o começo do texto decide: nunca o
+ * nome de quem mandou.
+ */
+export function pixOrigin(txn: { rawDescription?: string | null; description: string }): PixOrigin {
+  const text = plain(txn.rawDescription?.trim() ? txn.rawDescription : txn.description)
+  return PIX_ORIGINS.find(([start]) => text.startsWith(start))?.[1] ?? 'indefinido'
+}
+
 export const hasRefundLink = (txn: Pick<RefundRuleTxn, 'refundOfId' | 'allocations'>) =>
   Boolean(txn.refundOfId) || (txn.allocations?.length ?? 0) > 0
 
