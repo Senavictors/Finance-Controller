@@ -255,42 +255,56 @@ export function suggestCompanyPairs(
 
 /** Começo que o banco põe antes do nome da contraparte. */
 const COUNTERPARTY_PREFIX =
-  /^(?:(?:transferencia (?:enviada|recebida)(?: pelo pix)?|pix (?:enviado|recebido|devolvido)(?: (?:de|para))?|compra no (?:debito|credito)|estorno|reembolso|devolucao)\b[\s:-]*)+/
+  /^(?:(?:transferencia (?:enviada|recebida)(?: pelo pix)?|pix (?:enviado|recebido|devolvido)(?: (?:de|para))?|compra no (?:debito|credito)|pagamento recebido(?: pelo pix)?|(?:estorno|reembolso|devolucao)(?: recebid[oa](?: pelo pix)?)?)\b[\s:-]*)+/
 
 /** Terminações societárias, só no fim do nome: "SINTETICO APP LTDA" é "sintetico app". */
 const COMPANY_SUFFIX = /(?: (?:ltda|me|epp|eireli|sa|s a))+$/
 
+const plain = (segment: string) =>
+  segment
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .join(' ')
+
 /**
- * O nome da contraparte: a descrição sem acento, caixa e o começo do banco, até o primeiro " - "
- * (o que vem depois é documento e instituição), sem pontuação.
+ * O nome da contraparte: a descrição sem acento, caixa e o começo do banco, até o primeiro " - ",
+ * sem pontuação. `detail` é o trecho seguinte quando tem cara de nome (sem número, que seria
+ * documento): distingue lojas de mesmo nome.
  */
-function counterpartyName(description: string): string {
-  return description
+function counterparty(description: string): { name: string; detail: string } {
+  const [first, second = ''] = description
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
     .trim()
     .replace(COUNTERPARTY_PREFIX, '')
-    .split(/\s+-\s+/)[0]!
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean)
-    .join(' ')
-    .replace(COMPANY_SUFFIX, '')
+    .split(/\s+-\s+/)
+  return {
+    name: plain(first!).replace(COMPANY_SUFFIX, ''),
+    detail: /\d/.test(second) ? '' : plain(second),
+  }
 }
 
 /**
- * Mesma contraparte: o nome INTEIRO do reembolso é o nome do gasto ou aparece nele em palavras
- * inteiras e seguidas (aí com 5 caracteres ou mais). Só o primeiro termo não basta: nomes
- * diferentes começam igual.
+ * Mesma contraparte: o nome INTEIRO do reembolso é o nome do gasto ou, tendo duas palavras ou
+ * mais, aparece nele em palavras inteiras e seguidas (aí com 5 caracteres ou mais). Uma palavra só
+ * casa por igualdade: nomes diferentes começam igual. Trechos seguintes diferentes não casam.
  */
 export function sameCounterparty(
   refund: ReadonlyArray<string | null>,
   expense: ReadonlyArray<string | null>,
 ): boolean {
-  const names = expense.map((text) => counterpartyName(text ?? ''))
+  const others = expense.map((text) => counterparty(text ?? ''))
   return refund.some((text) => {
-    const name = counterpartyName(text ?? '')
-    return name.length >= 2 && names.some((other) => other === name || mentionsText(other, name))
+    const { name, detail } = counterparty(text ?? '')
+    return (
+      name.length >= 2 &&
+      others.some(
+        (other) =>
+          (other.name === name || (name.includes(' ') && mentionsText(other.name, name))) &&
+          (!detail || !other.detail || detail === other.detail),
+      )
+    )
   })
 }
 

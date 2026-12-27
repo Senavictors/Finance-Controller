@@ -74,3 +74,11 @@ Achados (nenhum bloqueante):
 Todos ficam contidos porque a sugestão só grava com o par aprovado. Não verificado em Postgres real; `next build` não foi rodado.
 
 Validação do QA: `npm run lint` e `npm run typecheck` sem erros; `npm test -- --maxWorkers=4` com 280 arquivos e 3822 testes passando (11 arquivos e 104 testes pulados); `npm run guard:data` passou; Prettier sem diferenças nos arquivos da task (`format:check` geral acusa 20 arquivos que esta task não alterou).
+
+## Correções pós-QA
+
+- Achado 1: candidato de qualquer item duvidoso (inclusive `gasto-disputado`) não é oferecido como par, nem pela sugestão com prefixo nem pela de mesma contraparte; o reembolso que só teria esse gasto fica apenas em `reembolsosALigar`.
+- Achado 2: nome de uma só palavra só casa por igualdade.
+- Achado 3: "reembolso recebido", "estorno recebido", "devolução recebida" e "pagamento recebido" são começo de banco. Outros começos não reconhecidos (como "compra no débito via NuPay") continuam sem tratamento.
+- Achado 4: quando os dois lados têm trecho seguinte sem número e eles diferem, não casam. Efeito colateral: nomes de instituição diferentes nesse trecho também impedem a sugestão.
+- Consequência do achado 2: nome de uma palavra com complemento no gasto ("SINTETICOAPP" e "Sinteticoapp *viagem") deixou de casar; o teste correspondente passou a esperar `false`.

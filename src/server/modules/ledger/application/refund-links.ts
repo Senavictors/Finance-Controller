@@ -689,8 +689,14 @@ export async function suggestRefundLinks(
     ),
   )
 
+  // Gasto em disputa (candidato de qualquer dúvida) também não se oferece a outro reembolso.
+  const contested = new Set(
+    [...matches.doubtful, ...fromCompany.doubtful].flatMap((item) => item.expenseIds),
+  )
+  const companyPairs = fromCompany.pairs.filter((pair) => !contested.has(pair.expenseId))
+
   // Um gasto só entra numa sugestão: as de cima têm a preferência.
-  for (const pair of fromCompany.pairs) taken.add(pair.expenseId)
+  for (const pair of companyPairs) taken.add(pair.expenseId)
   const sameValues = new Set(unclear.map((txn) => `${txn.accountId}|${txn.amount}`))
   const sameDay = suggestSameDayPairs(
     unclear.map(matchSide),
@@ -699,7 +705,7 @@ export async function suggestRefundLinks(
       ctx,
       rows.filter((txn) => acceptsRefund(txn) && sameValues.has(`${txn.accountId}|${-txn.amount}`)),
     ),
-  ).filter((pair) => !taken.has(pair.expenseId))
+  ).filter((pair) => !taken.has(pair.expenseId) && !contested.has(pair.expenseId))
 
   const line = (id: string) => lineOf(accounts, byId.get(id)!)
   const pairLines = async (pair: { refundId: string; expenseId: string }) => ({
@@ -710,7 +716,7 @@ export async function suggestRefundLinks(
     openReimbursements: open,
     pairs: await Promise.all(matches.pairs.map(pairLines)),
     companyPairs: await Promise.all(
-      [...fromCompany.pairs, ...sameDay].map(async (pair) => ({
+      [...companyPairs, ...sameDay].map(async (pair) => ({
         ...(await pairLines(pair)),
         reason: pair.reason,
       })),

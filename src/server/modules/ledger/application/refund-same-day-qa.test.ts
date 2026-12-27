@@ -61,7 +61,47 @@ describe('QA: nome vazio, curto ou só do banco', () => {
   })
 })
 
+describe('pós-QA: contraparte mais estrita', () => {
+  it.each([
+    ['SINTETICO LTDA', 'SINTETICO MERCADO'],
+    ['SINTETICO ME', 'SINTETICO MERCADO'],
+    ['Reembolso recebido', 'Pagamento recebido'],
+    ['Estorno recebido', 'SINTETICO recebido'],
+    ['SINTETICO - Loja A', 'SINTETICO - Loja B'],
+  ])('"%s" não casa com "%s"', (refund, expense) => {
+    expect(sameCounterparty([refund], [expense])).toBe(false)
+  })
+
+  it.each([
+    ['SINTETICO LTDA', 'SINTETICO'],
+    ['SINTETICO APP', 'SINTETICO APP CENTRO'],
+    ['Reembolso recebido pelo Pix - SINTETICO APP', 'Pix enviado - SINTETICO APP'],
+    ['SINTETICO - Loja A', 'SINTETICO - loja a'],
+    ['SINTETICO APP', SENT],
+  ])('"%s" casa com "%s"', (refund, expense) => {
+    expect(sameCounterparty([refund], [expense])).toBe(true)
+  })
+})
+
 describe('QA: candidatos, disputa e gravação', () => {
+  it('gasto disputado por dois reembolsos com prefixo não é sugerido a um terceiro', async () => {
+    const env = setup()
+    const spent = await env.add({ description: 'Pix enviado - SINTETICO APP' })
+    const prefixed = 'Reembolso recebido pelo Pix - SINTETICO APP'
+    await env.back(prefixed)
+    await env.back(prefixed)
+    const third = await env.back('SINTETICO APP')
+    const result = await env.svc.suggestRefundLinks(env.ctx, {})
+    expect(result.companyPairs).toEqual([])
+    expect(result.doubtful.map((item) => item.reason)).toEqual([
+      'gasto-disputado',
+      'gasto-disputado',
+    ])
+    expect(result.openReimbursements.map((item) => item.refund.id)).toContain(third.id)
+    expect((await env.apply(false, [third, spent])).refused).toHaveLength(1)
+    expect(env.repo.allocations.size).toBe(0)
+  })
+
   it('gasto PLANNED não é candidato e o par é recusado', async () => {
     const env = setup()
     const spent = await env.add({ status: 'PLANNED' })

@@ -257,7 +257,7 @@ describe('mesma contraparte (FC2-EX-23)', () => {
   it.each([
     ['SINTETICO APP LTDA', 'Transferência enviada pelo Pix - Sintético App - 000', true],
     ['Pix recebido de SINTETICO APP S.A.', 'PIX ENVIADO SINTETICO APP', true],
-    ['SINTETICOAPP', 'Sinteticoapp *viagem', true],
+    ['SINTETICOAPP', 'Sinteticoapp *viagem', false],
     ['SINTETICO APP LTDA', 'SINTETICO MERCADO LTDA', false],
     ['SINTETICO LOJA A', 'SINTETICO LOJA B', false],
     ['SINTETICO APP', 'SINTETICO APPLE', false],
