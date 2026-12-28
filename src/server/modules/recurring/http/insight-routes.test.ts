@@ -68,6 +68,12 @@ describe('rotas das análises de recorrência', () => {
     })
   })
 
+  it('GET lê o histórico uma vez só (usa o agregador)', async () => {
+    const spy = vi.spyOn(state.env.deps.reader, 'listTransactions')
+    await insights.GET()
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
   it('dispensa e desfaz', async () => {
     const { chave } = (await read()).suggestions.sugestoes[0]
     expect((await dismissal.POST(request('POST', { chave }))).status).toBe(200)

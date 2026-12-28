@@ -284,3 +284,31 @@ Limites:
 - `sugerir_recorrencias` ainda lê o histórico duas vezes (chama `suggestRecurrences` e `listDismissedSuggestions`).
 
 Validação: os 8 casos do QA viraram `it` e passam. `npm run lint` e `npm run typecheck` sem erros; `npm test -- --maxWorkers=4` 287 arquivos passaram e 11 foram pulados (3944 testes passaram, 104 pulados); `npm run guard:data` 195 passaram; `prettier --check` nos arquivos alterados sem avisos.
+
+## Parecer do QA — 2ª rodada
+
+APROVADO COM RESSALVAS (2026-12-28, `260c37b..e1dd33a`). Os 8 casos da 1ª rodada passam como `it`. Os achados 1 e 2 abaixo pedem correção ou aceite do dono registrado aqui. Justificativa para não vetar: os dois afetam só quais sugestões aparecem; nenhum total, saldo ou lançamento muda.
+
+| Item verificado | Resultado | Evidência |
+| --- | --- | --- |
+| 1. Chave única, dispensada não volta, só hash | Parcial | `detect-recurrences.ts` (`suggestionKey`, `matchDismissals`); achado 1 |
+| 2. Dispensa atômica e idempotente | Atendido | `prisma-dismissal-repository.ts` (uma linha, P2002 tratado); teste `Promise.all` da mesma dispensa; `owner-identifiers.test.ts` coerente, nenhum outro acesso a `db.memory` |
+| 3. Mercado fora, 2 assinaturas dentro | Parcial | achado 2 |
+| 4. Fatura, energia e empréstimo sem dobrar | Atendido | `cycle-overview.ts` (`isCardBill`, `sameInstallment`); achados 3 e 4 |
+| 5. "Sem dados" x "parou" | Atendido | `series-health.ts` (`isFromStatement`); teste por origem |
+| 6. Agrupamento por `merchantId` | Atendido | `payeeGroups`; testes |
+| 7. Agregador nos três consumidores | Atendido | `page.tsx:31`, `insight-route.ts:15`, `tools/domains/recorrencias.ts:116`; equivalência em cenário completo, cada leitura uma vez |
+| 8. `parcelasRestantes` | Atendido | a lançada antes do ciclo sai; a do ciclo atual com fatura aberta conta (critério registrado) |
+| 9. Regressão | Atendido | nenhum `it.fails` anterior; `prisma/`, saldos, faturas, Flex, Disponível e relatórios fora do diff; dados sintéticos |
+
+Achados:
+
+1. Importante. `detect-recurrences.ts` (`matchDismissals`): a própria `chave` entra na contagem de chaves compartilhadas e ainda desempata. Dispensa de A (34,00); importa histórico de A a 30,00 e existe B a 37,00 no mesmo favorecido: B herda a chave antiga de A, a dispensa passa para B (some) e A, dispensada, volta. Sugestão: comparar primeiro só as impressões de valor; a `chave` só decide quando nenhuma impressão bate. Cenário raro.
+2. Importante. `detect-recurrences.ts` (`isFrequentPayee`, limite 2): três assinaturas regulares no mesmo favorecido (cobrança via loja de aplicativos, por exemplo), ou duas mais uma compra avulsa por mês, saem inteiras. Antes de `e1dd33a` eram sugeridas; contraria o ajuste 2 ("várias assinaturas").
+3. Menor. `cycle-overview.ts` (`isCardBill`): conta de consumo chamada "Fatura <operadora>", paga fora do cartão, sai das fixas e do peso mesmo com lançamento `EXPENSE` categorizado ligado.
+4. Menor (por leitura, sem teste). `cycle-overview.ts` (`sameInstallment`): série de empréstimo sem dívida pode ser absorvida pela parcela de outra dívida (mesma conta, 3 dias, 15%) que já tem série própria, e o total fica menor.
+5. Menor (por leitura). `page.tsx`: com o agregador, uma falha em qualquer leitura apaga os quatro blocos de uma vez.
+
+Testes: `application/recurrence-rodada2-qa.test.ts` (4 casos `it.fails` para os achados 1, 2 (dois) e 3) e um caso novo em `http/insight-routes.test.ts`.
+
+Comandos: `lint` e `typecheck` sem erros; `npm test -- --maxWorkers=4` 288 arquivos passaram e 11 pulados (3949 passaram, 4 falhas esperadas, 104 pulados); `guard:data` 195 passaram; `prettier --check` ok nos testes. `next build` e navegador não conferidos nesta rodada; o critério "Parte 3: tela" segue desmarcado.
