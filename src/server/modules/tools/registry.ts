@@ -24,6 +24,7 @@ import { REVISAO_TOOLS, type RevisaoDeps } from './domains/revisao'
 import { RITUAL_TOOLS, type RitualDeps } from './domains/ritual'
 import { VISOES_TOOLS, type VisoesDeps } from './domains/visoes'
 import { CONTAS_TOOLS, type ContasDeps } from './domains/contas'
+import { RECORRENCIAS_TOOLS, type RecorrenciasDeps } from './domains/recorrencias'
 import { DIVIDAS_RENDA_TOOLS, type DividasRendaDeps } from './domains/dividas-renda'
 import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './domains/planejamento'
 import { REGRAS_TOOLS, type RegrasDeps } from './domains/regras'
@@ -230,6 +231,7 @@ export interface DomainDeps {
   ritual: RitualDeps
   visoes: VisoesDeps
   estornos: EstornosDeps
+  recorrencias: RecorrenciasDeps
 }
 
 export interface ToolDefinition {
@@ -593,6 +595,7 @@ const ALL_TOOLS: readonly ToolDefinition[] = [
   ...fromDomain('ritual', RITUAL_TOOLS),
   ...fromDomain('visoes', VISOES_TOOLS),
   ...fromDomain('estornos', ESTORNOS_TOOLS),
+  ...fromDomain('recorrencias', RECORRENCIAS_TOOLS),
 ]
 
 export const TOOLS: readonly ToolDefinition[] = ALL_TOOLS.map(withPeriodLock)

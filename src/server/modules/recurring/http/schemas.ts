@@ -59,3 +59,6 @@ export const listSeriesQuerySchema = z.object({
     .transform((v) => v === 'true')
     .optional(),
 })
+
+/** Dispensar ou desfazer a dispensa de uma sugestão. */
+export const suggestionKeySchema = z.object({ chave: id })

@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20, 21 e 22); decisões em ADR-025 e ADR-033
-ultima-revisao: 2026-12-27
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20, 21, 22 e 24); decisões em ADR-025 e ADR-033
+ultima-revisao: 2026-12-28
 ---
 
 # MCP (conector do Claude)
@@ -31,7 +31,7 @@ Erros de regra voltam como resultado da tool com `isError: true` e mensagem em p
 
 ### Tools por domínio (FC2-EX-02)
 
-O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 111 tools (45 de leitura e 66 de escrita): as 6 da tabela acima e 105 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
+O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 115 tools (47 de leitura e 68 de escrita): as 6 da tabela acima e 109 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
 
 | Domínio | Arquivo | Tools |
 | --- | --- | --- |
@@ -47,6 +47,7 @@ O conector é a interface principal do dono: toda função do app tem leitura, c
 | Fila de revisão | `domains/revisao.ts` | `listar_para_revisao`, `resumo_da_revisao`, `revisar_lancamento`, `revisar_em_lote`, `adiar_revisao` |
 | Ritual semanal | `domains/ritual.ts` | `consultar_ritual` |
 | Estornos e reembolsos | `domains/estornos.ts` | `sugerir_vinculos_de_estorno`, `aplicar_vinculos_de_estorno`, `vincular_estorno`, `desvincular_estorno` |
+| Análises de recorrência | `domains/recorrencias.ts` | `sugerir_recorrencias`, `resumo_das_recorrencias`, `dispensar_sugestao_de_recorrencia`, `desfazer_dispensa_de_recorrencia` |
 | Visões (análise e plano) | `domains/visoes.ts` | `analise_detalhada`, `relatorio_por_categoria`, `consultar_plano`, `listar_categorias` |
 
 ### Argumentos acrescentados na FC2-EX-14
@@ -94,6 +95,16 @@ Campos acrescentados (nenhum foi removido):
 | `listar_para_revisao` | `papel` |
 
 Em `listar_lancamentos`, `soma` pode diferir da soma das linhas quando há reembolso dividido ou devolução de gasto fora do orçamento.
+
+### Análises de recorrência (FC2-EX-24)
+
+Critérios em [`../domain/recorrencias.md`](../domain/recorrencias.md). Nenhuma das quatro tools altera lançamento, série, dívida ou fatura; a única gravação é a lista de sugestões dispensadas. Valores em reais.
+
+- `sugerir_recorrencias` (sem argumentos): `hoje`, `sugestoes`, `jaCadastradas` (com `casouCom`: `motivo`, `id`, `nome`) e `dispensadas` (`chave`, `dispensadaEm`, `sugestao` ou nulo). Criar é por `criar_recorrencia`, só com aprovação do dono.
+- `resumo_das_recorrencias` (sem argumentos): o mesmo cálculo da tela (`recurrenceOverview`), com `saudeDasRecorrencias` (`em-dia`, `parou`, `sem-dados`, `mudou-de-valor`) e `saude` nos itens que têm `serieId`.
+- `dispensar_sugestao_de_recorrencia` e `desfazer_dispensa_de_recorrencia` (`chave`): escrita; chave desconhecida é erro.
+
+A tela usa `GET /api/recurring/insights` (`{ overview, health, suggestions }`, em centavos) e `POST`/`DELETE /api/recurring/suggestions/dismissal` (`{ chave }`, 404 se desconhecida). Essas rotas exigem sessão; o token do conector não vale nelas.
 
 ### Período conferido (FC2-EX-19)
 

@@ -40,7 +40,7 @@ Tela Planejar > Recorrências com quatro blocos (1 resumo do ciclo; 2 lista por 
 - [x] Dispensa e desfazer, sem tabela nova (tabela `Memory`, só hashes e datas).
 - [x] Em dia, parou, sem dados e mudou de valor, sem escrita.
 - [x] Resumo do ciclo e peso por mês num cálculo só.
-- [ ] Parte 2: tools do conector e rota.
+- [x] Parte 2: tools do conector e rota.
 - [ ] Parte 3: tela.
 
 ## Critérios escolhidos
@@ -183,3 +183,32 @@ Notas para as partes 2 e 3:
 - `npm test -- --maxWorkers=4`: 282 arquivos passaram e 11 foram pulados; 3888 testes passaram e 104 foram pulados.
 - `npm run guard:data`: 4 arquivos, 195 testes, tudo passou.
 - `prettier --check` nos arquivos desta task: sem avisos (o `format:check` geral acusa 20 arquivos no checkout Windows; ver dívida de CRLF no contexto).
+
+## Parte 2
+
+Feita em 2026-12-28 (papel `api-servidor`). Domínio, casos de uso, `prisma/`, telas e ADRs não mudaram.
+
+- Tools em `tools/domains/recorrencias.ts` (+ `recorrencias-deps.ts`), registradas como domínio `recorrencias`. O conector passa a 115 tools (47 de leitura, 68 de escrita).
+- Rotas finas em `recurring/http/insight-route.ts`: `GET /api/recurring/insights` e `POST`/`DELETE /api/recurring/suggestions/dismissal`. Só sessão; o token do conector não vale.
+
+### Saída das tools (valores em reais, sem sufixo `Cents`)
+
+- `sugerir_recorrencias`: `{ hoje, sugestoes[], jaCadastradas[], dispensadas[] }`. Sugestão: `chave, nome, conta, estabelecimentoId, categoria, valorTipico, diaTipico, periodicidade, mesAnual, ocorrencias[{ id, data, valor }], vinculos`; `jaCadastradas` acrescenta `casouCom { motivo, id, nome }`; `dispensadas[]`: `{ chave, dispensadaEm, sugestao | null }` (lista, não a contagem do caso de uso).
+- `resumo_das_recorrencias`: `{ hoje, ciclo, fixas, parcelasDeCartao, emprestimos, repasses, totalDeGastos { total, pago, falta }, oQueFaltaPagar, atrasadosAnteriores { total, itens }, pesoPorMes[{ mes, fixas, parcelas, emprestimos, total }], terminos[{ tipo, id, nome, mesFinal, liberaPorMes, parcelasRestantes }], quantidadeDeSugestoes, saudeDasRecorrencias[] }`. Grupo: `{ total, pago, falta, itens }`; item com os campos de `OverviewItem`, `valor` e, se tem `serieId`, `saude`. `saudeDasRecorrencias[]`: `serieId, nome, tipo, conta, periodicidade, situacao, valorCadastrado, dataPrevista, ultimaOcorrencia { transacaoId, data, valor }, mudanca { valorAntigo, valorNovo }, dadosAte`.
+- `dispensar_sugestao_de_recorrencia { chave }`: `{ chave, dispensadaEm }`. `desfazer_dispensa_de_recorrencia { chave }`: `{ ok, chave }`. Chave desconhecida é erro nas duas.
+
+### Rotas
+
+- `GET /api/recurring/insights`: `{ overview: RecurrenceOverviewResult, health: RecurrenceHealthResult, suggestions: SuggestRecurrencesResult }` (centavos, `Cache-Control: no-store`).
+- `POST .../dismissal { chave }`: `{ chave, dismissedAt }`. `DELETE .../dismissal { chave }` (no corpo): `{ removed: true }`. 404 chave desconhecida, 400 corpo inválido, 401 sem sessão.
+
+### Para a parte 3 e o dono do domínio
+
+- A rota não devolve a lista das dispensadas (só a contagem em `suggestions.dispensadas`). Para a tela oferecer "desfazer" depois de recarregar, falta incluir `listDismissedSuggestions` no `GET`.
+- `listDismissedSuggestions` casa por `chaves.includes(s.chave)`, mas a detecção esconde por qualquer chave de `s.chaves`: uma sugestão escondida por chave secundária aparece na lista com `sugestao: null`. Não corrigido (fora do escopo).
+
+### Validação (parte 2)
+
+- `npm run lint` e `npm run typecheck`: sem erros.
+- `npm test -- --maxWorkers=4`: 284 arquivos passaram e 11 foram pulados; 3898 testes passaram e 104 foram pulados.
+- `npm run guard:data`: 4 arquivos, 195 testes, tudo passou.
