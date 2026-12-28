@@ -133,6 +133,10 @@ describe('a chave reservada é invisível ao resto do app', () => {
           readFileSync(path.join(root, file), 'utf8'),
         ),
       )
-    expect(touching).toEqual(['server/modules/owner-identifiers/infra/prisma-repository.ts'])
+    // FC2-EX-24: as dispensas de recorrência usam a mesma tabela, cada arquivo só a própria chave.
+    expect(touching.sort()).toEqual([
+      'server/modules/owner-identifiers/infra/prisma-repository.ts',
+      'server/modules/recurring/infra/prisma-dismissal-repository.ts',
+    ])
   })
 })

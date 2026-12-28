@@ -43,3 +43,48 @@ export { matchPlanned, type MatchDecision } from './domain/match-planned'
 export { daysOverdue, isOutstanding, selectOutstanding } from './domain/outstanding'
 export { SERIES_KINDS, type SeriesKind } from './domain/series'
 export { RecurringError, isRecurringError, type RecurringErrorCode } from './domain/errors'
+
+// ---- análises (FC2-EX-24): sugestões, dispensa, saúde das séries e resumo --------------
+export {
+  suggestRecurrences,
+  type SuggestionView,
+  type SuggestRecurrencesResult,
+} from './application/suggest-recurrences'
+export {
+  dismissSuggestion,
+  listDismissedSuggestions,
+  undoDismissal,
+  type DismissedSuggestion,
+} from './application/dismiss-suggestion'
+export {
+  recurrenceHealth,
+  type RecurrenceHealthResult,
+  type SeriesHealthView,
+} from './application/recurrence-health'
+export {
+  recurrenceOverview,
+  type RecurrenceOverviewResult,
+} from './application/recurrence-overview'
+export type {
+  Dismissal,
+  DismissalRepository,
+  RecurrenceInsightDeps,
+  RecurrenceReader,
+} from './application/insight-ports'
+export type {
+  Periodicity,
+  RecurrenceSuggestion,
+  SuggestionOccurrence,
+} from './domain/detect-recurrences'
+export type { KnownReason, MatchedCommitment } from './domain/known-commitments'
+export type { HealthStatus, SeriesHealth } from './domain/series-health'
+export type {
+  CycleOverview,
+  Ending,
+  ItemStatus,
+  MonthlyWeight,
+  OverviewGroup,
+  OverviewGroupKey,
+  OverviewItem,
+  OverviewTotals,
+} from './domain/cycle-overview'

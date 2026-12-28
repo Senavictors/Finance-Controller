@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/server/modules/recurring/ (domain, application, infra, http); task FC2-F3-01; ADR-020, ADR-030, ADR-033 (proposto)
-ultima-revisao: 2026-12-23
+fonte: src/server/modules/recurring/ (domain, application, infra, http); tasks FC2-F3-01 e FC2-EX-24; ADR-020, ADR-030, ADR-033 (proposto)
+ultima-revisao: 2026-12-28
 ---
 
 # Recorrências: série RRULE, previstos, matching e atrasados
@@ -122,3 +122,16 @@ curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/recurring"
 ```
 
 Sem `CRON_SECRET` no serviço web a rota responde 401. A resposta traz só contagens; `failed > 0` devolve 500 para a execução aparecer como erro, e a próxima recupera o que faltou.
+
+## Análises (FC2-EX-24)
+
+Somente leitura, fora a dispensa. Os critérios completos e o contrato estão na task `.agents/tasks/active/FC2-EX-24-tela-de-recorrencias.md`.
+
+| Caso de uso | O que faz | Regra em |
+| --- | --- | --- |
+| `suggestRecurrences` | sugere o que se repete e separa o que já tem cadastro | `domain/detect-recurrences.ts`, `domain/known-commitments.ts` |
+| `dismissSuggestion`, `undoDismissal`, `listDismissedSuggestions` | dispensa por chave (hash), na tabela `Memory` | `application/dismiss-suggestion.ts` |
+| `recurrenceHealth` | em dia, parou, sem dados ou mudou de valor | `domain/series-health.ts` |
+| `recurrenceOverview` | resumo do ciclo, peso de 12 meses e términos | `domain/cycle-overview.ts` |
+
+As dependências ligadas ao banco vêm de `getRecurrenceInsightDeps()` (`infra/insight-deps.ts`).
