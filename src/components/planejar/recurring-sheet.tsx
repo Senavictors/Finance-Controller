@@ -42,6 +42,7 @@ export function RecurringSheet({
   onOpenChange,
   plan,
   series = null,
+  initial,
   onSave,
   onUpdate,
 }: {
@@ -50,6 +51,8 @@ export function RecurringSheet({
   plan: PlanView
   /** Presente: edita a série; ausente: cria. */
   series?: SeriesView | null
+  /** Criação já preenchida (sugestão detectada); `key` remonta o formulário. */
+  initial?: { key: string; form: RecurringFormState }
   /** Devolve a mensagem de erro, ou `null` quando salvou. */
   onSave: Save
   onUpdate: SaveSeries
@@ -66,9 +69,10 @@ export function RecurringSheet({
       snap="tall"
     >
       <RecurringForm
-        key={series?.id ?? 'new'}
+        key={series?.id ?? initial?.key ?? 'new'}
         plan={plan}
         series={series}
+        initial={initial?.form}
         onSave={async (body) => close(await onSave(body))}
         onUpdate={async (...args) => close(await onUpdate(...args))}
       />
@@ -79,16 +83,20 @@ export function RecurringSheet({
 export function RecurringForm({
   plan,
   series = null,
+  initial,
   onSave,
   onUpdate,
 }: {
   plan: PlanView
   series?: SeriesView | null
+  initial?: RecurringFormState
   onSave: Save
   onUpdate: SaveSeries
 }) {
   const [form, setForm] = useState<RecurringFormState>(() =>
-    series ? formFromSeries(series) : emptyRecurringForm(plan.today, plan.accounts[0]?.id ?? ''),
+    series
+      ? formFromSeries(series)
+      : (initial ?? emptyRecurringForm(plan.today, plan.accounts[0]?.id ?? '')),
   )
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
   const { saving, message, setMessage, submit: send } = useSubmit()

@@ -135,3 +135,5 @@ Somente leitura, fora a dispensa. Os critérios completos e o contrato estão na
 | `recurrenceOverview` | resumo do ciclo, peso de 12 meses e términos | `domain/cycle-overview.ts` |
 
 As dependências ligadas ao banco vêm de `getRecurrenceInsightDeps()` (`infra/insight-deps.ts`).
+
+A tela é Planejar > Recorrências (`/planejar/recorrencias`, componentes em `src/components/planejar/recorrencias/`): resumo do ciclo, sugestões, lista por recorrência e peso por mês. Ela só exibe o que os casos de uso devolvem.
