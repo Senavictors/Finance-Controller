@@ -228,3 +228,37 @@ Validação:
 - `npm run guard:data`: 4 arquivos, 195 testes, tudo passou.
 - `prettier --check` nas pastas alteradas: sem avisos.
 - Não verificado: navegador (390 px e 1440 px), rotas de dispensa (parte 2) e leitura com o banco real.
+
+## Parecer do QA
+
+REPROVADO (2026-12-28, `c75bf31..19f05ef`). Vetada a conclusão até corrigir os achados 1 e 2 (ajuste 5); 3 a 6 pedem correção ou aceite registrado do dono.
+
+| Ajuste | Resultado | Evidência |
+| --- | --- | --- |
+| 1. 3 em 4 meses, 15%, 3 dias | Atendido | `detect-recurrences.ts` (`monthlyPattern`); `detect-recurrences.test.ts` |
+| 2. Estabelecimento e faixa | Parcial | agrupa pelo texto, ignora `merchantId` (achado 6); boleto e nome unidos |
+| 3. Ruído | Parcial | lista de termos ok; descarte por várias cobranças vale só por faixa (achado 3) |
+| 4. Sem repetir | Atendido | `known-commitments.ts`; aceitar a sugestão sem `estabelecimentoId` não a faz voltar (teste QA) |
+| 5. Dispensar não volta | Não atendido | achados 1, 2 e 7; gravação sem texto nem valor: confirmada; sem migração |
+| 6. Parou e mudou | Parcial | achado 5 |
+| 7. Empréstimos e repasses | Atendido | `cycle-overview.ts`; limite dos repasses já documentado |
+| 8. Totais | Parcial | um só cálculo, a tela não soma (`recorrencias-qa.test.ts`); achado 4 |
+| 9. Peso por mês | Atendido | 12 meses, três séries, `terminos`; o peso é por mês civil |
+| 10. Celular primeiro | Atendido no código | ordem e contador no SSR; não conferido em navegador (390 px) |
+
+Achados:
+
+1. Bloqueante. `detect-recurrences.ts:222-227` e `:250`: as chaves de faixas diferentes do mesmo favorecido colidem. Cobranças de 32,00/34,00/34,00 (dia 10) e 37,00 (dia 20): dispensar a primeira esconde a segunda.
+2. Importante (junto do 1, derruba o ajuste 5). `dismiss-suggestion.ts:34-46`: ler e regravar sem trava; duas dispensas em paralelo (conector) deixam só uma.
+3. Importante. `detect-recurrences.ts:183-187`: a mediana é por faixa. Seis compras mensais de valores distintos no mesmo estabelecimento viram seis sugestões.
+4. Importante. Dupla contagem com cadastro plausível: série `BILL` "Fatura <emissor>" (sem "cartão") soma com as parcelas (`cycle-overview.ts:123-129`); série `LOAN_INSTALLMENT` sem dívida ligada, com 10 centavos de diferença, soma com a parcela da dívida (`cycle-overview.ts:314-322`; acontece também com atraso com encargos).
+5. Menor. `series-health.ts:80`: um lançamento manual na conta vale como dado importado e produz "parou" em vez de "sem dados".
+6. Menor. `detect-recurrences.ts:208-214`: mesmo `merchantId` com descrições diferentes não é agrupado.
+7. Menor. `dismiss-suggestion.ts:65` procura só `s.chave`, a detecção esconde por qualquer `s.chaves`: a dispensada aparece como "Padrão que não aparece mais" (histórico mais barato importado depois). Desfazer funciona. A dispensa só volta se as chaves do mais antigo, do típico e do último mudarem juntas (caso raro).
+8. Menor, desempenho. Uma abertura da página lê o histórico de 1140 dias 5 vezes (4 sem dispensas), séries e contas 5 vezes, e roda a detecção 3 vezes, além de `getPlan`: `recurrenceOverview` chama `suggestRecurrences`, a página chama de novo e `listDismissedSuggestions` de novo (`page.tsx:40-46`).
+
+Conferido: única escrita nova é `memory.upsert` (`prisma-dismissal-repository.ts`); `prisma/`, saldos, faturas, Flex, Disponível e relatórios fora do diff; 401 sem sessão e com token do conector; tools de escrita só com `MCP_WRITE_ENABLED`; tokens `--fc-*`, `aria-expanded`, botões com alvo de 44 px; sem nomes reais no diff.
+
+Testes do QA: `application/recurrence-insights-qa.test.ts` (8 casos `it.fails` reproduzem os achados 1, 2, 3, 4 (dois), 5, 6 e 7) e `app/(app)/planejar/recorrencias-qa.test.ts`.
+
+Comandos: `lint` e `typecheck` sem erros; `npm test -- --maxWorkers=4` 287 arquivos passaram e 11 pulados (3921 passaram, 8 falhas esperadas, 104 pulados); `guard:data` 195 passaram; `prettier --check` ok nos arquivos da task. `next build` compilou e gerou as rotas novas (`DATABASE_URL` falsa).
