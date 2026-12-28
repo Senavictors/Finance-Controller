@@ -212,3 +212,19 @@ Feita em 2026-12-28 (papel `api-servidor`). Domínio, casos de uso, `prisma/`, t
 - `npm run lint` e `npm run typecheck`: sem erros.
 - `npm test -- --maxWorkers=4`: 284 arquivos passaram e 11 foram pulados; 3898 testes passaram e 104 foram pulados.
 - `npm run guard:data`: 4 arquivos, 195 testes, tudo passou.
+## Parte 3 (tela)
+
+- Rota `/planejar/recorrencias` (`page.tsx`, `loading.tsx`); componentes em `src/components/planejar/recorrencias/`. Link "Ver todas as recorrências" na seção "Contas fixas previstas".
+- Ordem: resumo do ciclo, sugestões (recolhidas), lista por recorrência, peso por mês e "Quando acaba". No desktop, lista e peso ficam lado a lado.
+- A tela chama `recurrenceOverview`, `recurrenceHealth`, `suggestRecurrences`, `listDismissedSuggestions` e, só para contas e categorias do formulário, `getPlan`. Nenhuma soma é refeita.
+- Selos de saúde em séries sem lançamento no ciclo aparecem em "Avisos sem cobrança neste ciclo" (renda e imposto ficam fora).
+- "Criar recorrência" abre o `recurring-sheet` preenchido (nova prop `initial`), com data inicial 4 dias depois da última cobrança, para não prever de novo a que já veio.
+- Dispensar e desfazer usam `POST`/`DELETE /api/recurring/suggestions/dismissal` (parte 2).
+
+Validação:
+
+- `npm run lint` e `npm run typecheck`: sem erros.
+- `npm test -- --maxWorkers=4`: 283 arquivos passaram e 11 foram pulados; 3898 testes passaram e 104 foram pulados.
+- `npm run guard:data`: 4 arquivos, 195 testes, tudo passou.
+- `prettier --check` nas pastas alteradas: sem avisos.
+- Não verificado: navegador (390 px e 1440 px), rotas de dispensa (parte 2) e leitura com o banco real.

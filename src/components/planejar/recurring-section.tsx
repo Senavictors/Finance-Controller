@@ -1,4 +1,5 @@
-import { CalendarClock, Trash2 } from 'lucide-react'
+import Link from 'next/link'
+import { CalendarClock, ChevronRight, Trash2 } from 'lucide-react'
 
 import {
   AmountText,
@@ -44,6 +45,13 @@ export function RecurringSection({
       title="Contas fixas previstas"
       hint={`Contas e assinaturas neste ciclo: ${formatAmountText(fixedCents)}`}
     >
+      <Button asChild variant="glass" className="justify-between">
+        <Link href="/planejar/recorrencias">
+          Ver todas as recorrências
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </Link>
+      </Button>
+
       {outstanding.length > 0 ? (
         <GlassCard aria-label="Atrasados" className="border-fc-pend/40 flex flex-col gap-1">
           <h3 className="fc-text-label text-fc-pend">Atrasados</h3>
