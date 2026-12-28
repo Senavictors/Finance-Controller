@@ -5,8 +5,11 @@
  * - A ocorrência avaliada é a última com `data + tolerância < hoje`; anuais seguem a RRULE.
  * - Casada: lançamento real ligado à série (previsto promovido sem cobrança não conta) ou, sem
  *   vínculo, cobrança da mesma conta perto do dia com o mesmo valor ou o mesmo favorecido.
- * - `sem-dados`: a conta não tem lançamento real com data >= data prevista + tolerância.
+ * - `sem-dados`: a conta não tem lançamento de extrato (importado) com data >= data prevista +
+ *   tolerância. Lançamento manual não prova que o extrato chegou.
  */
+import { requestAlias } from '@/server/modules/ledger'
+
 import { addDays, diffDays, maxIso } from './dates'
 import { payeeKey } from './detect-recurrences'
 import { periodicityOf } from './known-commitments'
@@ -31,7 +34,7 @@ export interface SeriesHealth {
   ultimaOcorrencia: { transacaoId: string; data: string; valorCents: number } | null
   /** Só em `mudou-de-valor`. Nada é alterado sem o dono aprovar. */
   mudanca: { antigoCents: number; novoCents: number } | null
-  /** Até onde há lançamento real na conta. */
+  /** Até onde há lançamento de extrato na conta. */
   dadosAte: string | null
 }
 
@@ -53,6 +56,15 @@ export function isRealMovement(
   return txn.statementId === null && txn.kind !== 'CARD_PAYMENT'
 }
 
+/**
+ * Veio de importação ou Open Finance, ou foi casado com uma linha importada (`importHash`; o
+ * `alias:` é só a chave de um pedido manual ou do bot absorvido por um previsto).
+ */
+function isFromStatement(txn: RecurrenceTxn): boolean {
+  if (txn.source === 'IMPORT' || txn.source === 'OPEN_FINANCE') return true
+  return txn.importHash !== null && !txn.importHash.startsWith(requestAlias(''))
+}
+
 const textOf = (txn: RecurrenceTxn) => txn.rawDescription?.trim() || txn.description
 
 export function seriesHealth(input: {
@@ -65,7 +77,7 @@ export function seriesHealth(input: {
   const real = input.txns
     .filter((t) => t.date <= today && isRealMovement(t, byId))
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
-  const coverage = new Map(real.map((t) => [t.accountId, t.date]))
+  const coverage = new Map(real.filter(isFromStatement).map((t) => [t.accountId, t.date]))
   const taken = new Set<string>()
 
   return input.series

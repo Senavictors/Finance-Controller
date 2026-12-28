@@ -3,9 +3,7 @@ import { NextResponse } from 'next/server'
 
 import { dismissSuggestion, undoDismissal } from '../application/dismiss-suggestion'
 import type { RecurrenceInsightDeps } from '../application/insight-ports'
-import { recurrenceHealth } from '../application/recurrence-health'
-import { recurrenceOverview } from '../application/recurrence-overview'
-import { suggestRecurrences } from '../application/suggest-recurrences'
+import { recurrenceInsights } from '../application/recurrence-insights'
 import { RecurringError } from '../domain/errors'
 import { readJsonBody, recurringRoute } from './route'
 import { suggestionKeySchema } from './schemas'
@@ -14,11 +12,7 @@ export function recurrenceInsightRoutes(deps: () => RecurrenceInsightDeps) {
   return {
     insights: () =>
       recurringRoute(async ({ userId }) => {
-        const [overview, health, suggestions] = await Promise.all([
-          recurrenceOverview(userId, deps()),
-          recurrenceHealth(userId, deps()),
-          suggestRecurrences(userId, deps()),
-        ])
+        const { overview, health, suggestions } = await recurrenceInsights(userId, deps())
         return NextResponse.json(
           { overview, health, suggestions },
           { headers: { 'Cache-Control': 'no-store' } },

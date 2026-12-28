@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { PrismaClient } from '@/generated/prisma/client'
 import type { LedgerTxn } from '@/server/modules/ledger'
@@ -21,6 +21,7 @@ import {
   type World,
 } from './insight-test-helpers'
 import { recurrenceHealth } from './recurrence-health'
+import { recurrenceInsights } from './recurrence-insights'
 import { recurrenceOverview } from './recurrence-overview'
 import { isAwaitingRealCharge } from './shared'
 import { suggestRecurrences } from './suggest-recurrences'
@@ -149,23 +150,189 @@ describe('dispensa', () => {
     })
   })
 
-  it('o repositório grava só chaves e data, em chave reservada', async () => {
-    const rows = new Map<string, { key: string; scope: string; value: unknown }>()
+  it('o repositório grava uma linha por dispensa, só hashes e data', async () => {
+    type Row = { key: string; scope: string; value: unknown }
+    const rows = new Map<string, Row>()
     const db = {
       memory: {
-        findUnique: async () => rows.get('u') ?? null,
-        upsert: async ({ create }: { create: { key: string; scope: string; value: unknown } }) => {
-          rows.set('u', create)
+        findMany: async ({ where }: { where: { key: { startsWith: string } } }) =>
+          [...rows.values()].filter((r) => r.key.startsWith(where.key.startsWith)),
+        findUnique: async ({ where }: { where: { userId_key: { key: string } } }) =>
+          rows.get(where.userId_key.key) ?? null,
+        create: async ({ data }: { data: Row }) => {
+          if (rows.has(data.key)) throw Object.assign(new Error('unique'), { code: 'P2002' })
+          rows.set(data.key, data)
         },
+        deleteMany: async ({ where }: { where: { key: string } }) => ({
+          count: rows.delete(where.key) ? 1 : 0,
+        }),
       },
     } as unknown as PrismaClient
     const repo = createPrismaDismissalRepository(db)
     expect(await repo.list('u')).toEqual([])
     const item = { chave: 'k', chaves: ['k'], dismissedAt: '2026-12-20T12:00:00.000Z' }
-    await repo.save('u', [{ ...item, extra: 'nao grava' } as typeof item])
-    expect(rows.get('u')).toMatchObject({ key: DISMISSED_SUGGESTIONS_KEY, scope: 'system' })
-    expect(rows.get('u')!.value).toEqual({ items: [item] })
-    expect(await repo.list('u')).toEqual([item])
+    await repo.add('u', { ...item, extra: 'nao grava' } as typeof item)
+    await repo.add('u', { ...item, chave: 'l' })
+    const row = rows.get(`${DISMISSED_SUGGESTIONS_KEY}:k`)!
+    expect(row).toMatchObject({ scope: 'system' })
+    expect(row.value).toEqual(item)
+    // Repetir devolve o que já estava gravado.
+    expect(await repo.add('u', { ...item, dismissedAt: 'depois' })).toEqual(item)
+    expect(await repo.list('u')).toHaveLength(2)
+    expect(await repo.remove('u', 'k')).toBe(true)
+    expect(await repo.remove('u', 'k')).toBe(false)
+    expect(await repo.list('u')).toEqual([{ ...item, chave: 'l' }])
+  })
+})
+
+describe('dispensa vale só para a própria sugestão', () => {
+  const on = (day: string, cents: number) =>
+    ['09', '10', '11'].map((month) => txn(`2026-${month}-${day}`, cents))
+  const list = async (deps: ReturnType<typeof makeDeps>['deps']) =>
+    (await suggestRecurrences('u', deps)).sugestoes
+
+  it('faixas com valor típico no mesmo degrau têm chaves e impressões disjuntas', async () => {
+    const { deps } = makeDeps({
+      txns: [
+        txn('2026-09-10', 3200),
+        txn('2026-10-10', 3600),
+        txn('2026-11-10', 3600),
+        ...on('20', 3700),
+      ],
+    })
+    const [a, b] = await list(deps)
+    expect(a!.chave).not.toBe(b!.chave)
+    expect(a!.chaves.filter((key) => b!.chaves.includes(key))).toEqual([])
+  })
+
+  it('a chave não muda com ocorrência nova de outro valor dentro da faixa', async () => {
+    const { deps, state } = makeDeps({ txns: monthly() })
+    const [before] = await list(deps)
+    state.txns.push(txn('2026-12-10', 3400))
+    const [after] = await list(deps)
+    expect(after!.chave).toBe(before!.chave)
+  })
+
+  it('continua dispensada quando o estabelecimento é vinculado depois', async () => {
+    const { deps, state } = makeDeps({ txns: monthly() })
+    const [first] = await list(deps)
+    await dismissSuggestion('u', { chave: first!.chave }, deps)
+    state.txns = state.txns.map((t) => ({ ...t, merchantId: 'm1' }))
+    expect(await list(deps)).toEqual([])
+    const [listed] = await listDismissedSuggestions('u', deps)
+    expect(listed!.sugestao!.estabelecimentoId).toBe('m1')
+  })
+
+  it('duas assinaturas no favorecido seguem sugeridas; a terceira cobrança é consumo', async () => {
+    const two = [...on('05', 3000), ...on('20', 9000)]
+    expect(await list(makeDeps({ txns: two }).deps)).toHaveLength(2)
+    expect(await list(makeDeps({ txns: [...two, ...on('12', 20_000)] }).deps)).toEqual([])
+  })
+})
+
+describe('leitura única', () => {
+  it('devolve o mesmo que os casos de uso, lendo cada dado uma vez', async () => {
+    const env = makeDeps({
+      txns: [...monthly(), ...monthly(9000, 'SINTETICO Beta')],
+      series: [series({ id: 's1', amount: -9000 })],
+    })
+    const [first] = (await suggestRecurrences('u', env.deps)).sugestoes
+    await dismissSuggestion('u', { chave: first!.chave }, env.deps)
+    const expected = {
+      overview: await recurrenceOverview('u', env.deps),
+      health: await recurrenceHealth('u', env.deps),
+      suggestions: await suggestRecurrences('u', env.deps),
+      dismissed: await listDismissedSuggestions('u', env.deps),
+    }
+    const spies = [
+      vi.spyOn(env.deps.reader, 'listTransactions'),
+      vi.spyOn(env.deps.series, 'listSeries'),
+      vi.spyOn(env.deps.reader, 'listAccounts'),
+      vi.spyOn(env.deps.dismissals, 'list'),
+    ]
+    expect(await recurrenceInsights('u', env.deps)).toEqual(expected)
+    for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('extrato, fatura e empréstimo', () => {
+  const overview = (world: Partial<World>) => recurrenceOverview('u', makeDeps(world).deps)
+
+  it.each([
+    ['OPEN_FINANCE', null, 'parou'],
+    ['MANUAL', 'hash-casado', 'parou'],
+    ['BOT', 'alias:pedido', 'sem-dados'],
+    ['QUICKADD', null, 'sem-dados'],
+  ])('origem %s com importHash %s: %s', async (source, importHash, situacao) => {
+    const { deps } = makeDeps({
+      txns: [txn('2026-12-19', 111, 'SINTETICO outro', { source, importHash })],
+      series: [series({ id: 's1' })],
+    })
+    expect((await recurrenceHealth('u', deps)).recorrencias[0]!.situacao).toBe(situacao)
+  })
+
+  it('série com lançamento CARD_PAYMENT é fatura mesmo sem palavra no nome', async () => {
+    const result = await overview({
+      series: [series({ id: 'f', kind: 'BILL', name: 'SINTETICO Banco', amount: -12_000 })],
+      txns: [
+        txn('2026-11-10', 12_000, 'SINTETICO quitacao', {
+          kind: 'CARD_PAYMENT',
+          counterpartAccountId: 'cartao',
+          seriesId: 'f',
+        }),
+      ],
+    })
+    expect(result.fixas.itens).toEqual([])
+  })
+
+  it.each([
+    ['Fatura de energia SINTETICO', 'conta'],
+    ['Seguro do cartao SINTETICO', 'cartao'],
+  ])('%s continua nas fixas', async (name, accountId) => {
+    const result = await overview({ series: [series({ id: 'f', kind: 'BILL', name, accountId })] })
+    expect(result.fixas.totalCents).toBe(3000)
+  })
+
+  it('empréstimo em atraso com encargos conta uma vez; valor distante conta à parte', async () => {
+    const loanSeries = (amount: number) =>
+      series({ id: 'l', kind: 'LOAN_INSTALLMENT', amount, rrule: 'FREQ=MONTHLY;BYMONTHDAY=13' })
+    const late = await overview({
+      loanInstallments: [loanInstallment()],
+      obligations: [{ loanId: 'emp', number: 1, amountDueNow: 62_000 } as never],
+      series: [loanSeries(-50_000)],
+    })
+    expect(late.emprestimos.totalCents).toBe(62_000)
+    const other = await overview({
+      loanInstallments: [loanInstallment()],
+      series: [loanSeries(-20_000)],
+    })
+    expect(other.emprestimos.totalCents).toBe(70_000)
+  })
+
+  it('parcelas restantes não contam a já lançada antes do ciclo', async () => {
+    const dates = ['2026-12-02', '2027-01-02', '2027-02-02', '2027-03-02']
+    const env = makeDeps({
+      txns: dates.map((date, i) =>
+        installment(date, i + 1, {
+          installment: { purchaseId: 'c4', number: i + 1, count: 4, description: 'SINTETICO c4' },
+        }),
+      ),
+    })
+    // Ciclo que começa depois da primeira parcela, no mesmo mês civil.
+    env.deps.resolveCycle = async () => ({ start: '2026-12-05', end: '2027-01-04' })
+    const result = await recurrenceOverview('u', env.deps)
+    expect(result.terminos).toMatchObject([{ parcelasRestantes: 3, mesFinal: '2027-03' }])
+  })
+
+  it('empréstimo: só as parcelas não pagas', async () => {
+    const result = await overview({
+      loanInstallments: [
+        loanInstallment({ number: 1, status: 'PAID', dueDate: '2026-12-02' }),
+        loanInstallment({ number: 2, dueDate: '2027-01-02' }),
+        loanInstallment({ number: 3, dueDate: '2027-02-02' }),
+      ],
+    })
+    expect(result.terminos).toMatchObject([{ parcelasRestantes: 2, mesFinal: '2027-02' }])
   })
 })
 

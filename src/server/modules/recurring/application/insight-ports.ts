@@ -26,15 +26,19 @@ export interface RecurrenceReader {
 
 export interface Dismissal {
   chave: string
-  /** Todas as chaves que a dispensa cobre. */
+  /** Hashes que identificam a sugestão dispensada. */
   chaves: string[]
   /** Instante ISO. */
   dismissedAt: string
 }
 
+/** Um registro por dispensa: gravar e apagar são atômicos e não tocam nas outras. */
 export interface DismissalRepository {
   list(userId: string): Promise<Dismissal[]>
-  save(userId: string, items: Dismissal[]): Promise<void>
+  /** Cria se a `chave` ainda não existe; devolve o registro que ficou gravado. */
+  add(userId: string, item: Dismissal): Promise<Dismissal>
+  /** `false` se não havia registro com a `chave`. */
+  remove(userId: string, chave: string): Promise<boolean>
 }
 
 export interface RecurrenceInsightDeps {

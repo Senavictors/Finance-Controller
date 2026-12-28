@@ -262,3 +262,25 @@ Conferido: única escrita nova é `memory.upsert` (`prisma-dismissal-repository.
 Testes do QA: `application/recurrence-insights-qa.test.ts` (8 casos `it.fails` reproduzem os achados 1, 2, 3, 4 (dois), 5, 6 e 7) e `app/(app)/planejar/recorrencias-qa.test.ts`.
 
 Comandos: `lint` e `typecheck` sem erros; `npm test -- --maxWorkers=4` 287 arquivos passaram e 11 pulados (3921 passaram, 8 falhas esperadas, 104 pulados); `guard:data` 195 passaram; `prettier --check` ok nos arquivos da task. `next build` compilou e gerou as rotas novas (`DATABASE_URL` falsa).
+
+## Correções pós-QA
+
+Feitas em 2026-12-28. `prisma/`, telas (fora a troca de chamada), saldos, faturas, Flex, Disponível e relatórios não mudaram. Os critérios abaixo substituem os da parte 1 onde divergem.
+
+1. **Chave.** `chave` = sha256 (32 hex) de conta + favorecido + `floor(ln(menor valor da faixa) / ln(1,15))`. Faixas do mesmo favorecido têm menores valores separados por mais de 15%, logo não colidem. O dia não entra: não é preciso para a unicidade e mudaria com a oscilação da data. `chaves` = a `chave` mais um hash por (favorecido ou estabelecimento, valor exato) da faixa. Cada dispensa cobre no máximo uma sugestão, a que mais compartilha hashes, e assim sobrevive a histórico antigo importado e a estabelecimento vinculado depois.
+2. **Atomicidade.** Uma linha de `Memory` por dispensa (`recurrence-dismissed:<chave>`), com `create` e `deleteMany`; a unicidade `(userId, key)` resolve a corrida. Grava só `chave`, `chaves` e `dismissedAt`. A porta passou de `save` para `add` e `remove`.
+3. **Mercado.** Favorecido com mediana acima de 2 cobranças por mês (todas as faixas, 4 meses) sai inteiro. O limite de 1 por mês por faixa continua.
+4. **Dupla contagem.** Série é pagamento de fatura se o destino é cartão, se tem lançamento `CARD_PAYMENT` ou com a outra perna em cartão, ou pelo nome ("fatura" ou "cartão", só quando há cartão, a série não é cobrada nele e não é conta de consumo, como energia ou telefone). Série de empréstimo sem dívida que coincide com parcela cadastrada (conta, 3 dias, 15% do valor original ou devido hoje) conta uma vez, pela dívida.
+5. **Sem dados.** Só conta como extrato `source` `IMPORT` ou `OPEN_FINANCE`, ou `importHash` que não seja `alias:` (linha casada com importação).
+6. **Estabelecimento.** Com `merchantId`, ele é a base; cobrança de mesmo nome ainda sem vínculo acompanha, se o nome aponta para um só.
+7. **Dispensadas.** A lista usa a mesma ligação que oculta.
+8. **Leitura única.** `recurrenceInsights(userId, deps, { today? })` devolve `{ overview, health, suggestions, dismissed }`; usado pela tela, pela rota (mesma resposta de antes) e por `resumo_das_recorrencias`.
+9. **Parcelas restantes.** Conta a parcela não quitada que está por lançar ou que é do ciclo atual em diante. A já lançada antes do ciclo sai, mesmo no mesmo mês civil. Empréstimos já contavam só as pendentes.
+
+Limites:
+
+- Série de fatura sem as palavras "fatura" ou "cartão" e sem nenhum `CARD_PAYMENT` ligado continua somando.
+- Aumento acima de 15% cria outra faixa, que pode ser sugerida mesmo com a anterior dispensada.
+- `sugerir_recorrencias` ainda lê o histórico duas vezes (chama `suggestRecurrences` e `listDismissedSuggestions`).
+
+Validação: os 8 casos do QA viraram `it` e passam. `npm run lint` e `npm run typecheck` sem erros; `npm test -- --maxWorkers=4` 287 arquivos passaram e 11 foram pulados (3944 testes passaram, 104 pulados); `npm run guard:data` 195 passaram; `prettier --check` nos arquivos alterados sem avisos.

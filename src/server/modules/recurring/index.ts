@@ -65,6 +65,10 @@ export {
   recurrenceOverview,
   type RecurrenceOverviewResult,
 } from './application/recurrence-overview'
+export {
+  recurrenceInsights,
+  type RecurrenceInsightsResult,
+} from './application/recurrence-insights'
 export type {
   Dismissal,
   DismissalRepository,

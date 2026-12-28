@@ -1,6 +1,5 @@
 /**
- * QA da FC2-EX-24. Dados sintéticos. Os casos `it.fails` descrevem o comportamento esperado e
- * reproduzem um defeito aberto: ao corrigir, o vitest acusa e o caso deve virar `it`.
+ * QA da FC2-EX-24. Dados sintéticos. Os casos reproduzem os achados do parecer, já corrigidos.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -45,7 +44,7 @@ describe('QA: dispensa', () => {
     }
   })
 
-  it.fails('dispensar um plano não esconde o outro plano do mesmo favorecido', async () => {
+  it('dispensar um plano não esconde o outro plano do mesmo favorecido', async () => {
     const { deps } = makeDeps({ txns: twoPlans() })
     const before = (await suggestRecurrences('u', deps)).sugestoes
     expect(before).toHaveLength(2)
@@ -70,7 +69,7 @@ describe('QA: dispensa', () => {
     expect((await suggestRecurrences('u', deps)).sugestoes).toHaveLength(1)
   })
 
-  it.fails('a lista de dispensadas acha a sugestão escondida por chave secundária', async () => {
+  it('a lista de dispensadas acha a sugestão escondida por chave secundária', async () => {
     const { deps, state } = makeDeps({ txns: monthly() })
     const [first] = (await suggestRecurrences('u', deps)).sugestoes
     await dismissSuggestion('u', { chave: first!.chave }, deps)
@@ -79,7 +78,7 @@ describe('QA: dispensa', () => {
     expect(listed!.sugestao).not.toBeNull()
   })
 
-  it.fails('duas dispensas em paralelo ficam as duas gravadas', async () => {
+  it('duas dispensas em paralelo ficam as duas gravadas', async () => {
     const { deps, state } = makeDeps({
       txns: [...on('05', 3000, 'SINTETICO Alfa'), ...on('20', 9000, 'SINTETICO Beta')],
     })
@@ -104,14 +103,14 @@ describe('QA: detecção', () => {
     },
   )
 
-  it.fails('estabelecimento com seis compras por mês não vira seis sugestões', () => {
+  it('estabelecimento com seis compras por mês não vira seis sugestões', () => {
     const rows = [1000, 2000, 3000, 4000, 5000, 6000].flatMap((cents, i) =>
       on(String(3 + i * 4).padStart(2, '0'), cents, 'SINTETICO Mercado'),
     )
     expect(detectRecurrences(rows, { today: TODAY })).toEqual([])
   })
 
-  it.fails('mesmo estabelecimento com descrições diferentes é agrupado', () => {
+  it('mesmo estabelecimento com descrições diferentes é agrupado', () => {
     const rows = ['Alfa', 'Beta', 'Gama'].map((name, i) =>
       txn(`2026-${String(9 + i).padStart(2, '0')}-10`, 3000, `SINTETICO${name}`, {
         merchantId: 'm1',
@@ -169,7 +168,7 @@ describe('QA: dupla contagem e saúde', () => {
     expect(overview.repasses.itens).toEqual([])
   })
 
-  it.fails('série "Fatura <emissor>" não soma com as parcelas do cartão', async () => {
+  it('série "Fatura <emissor>" não soma com as parcelas do cartão', async () => {
     const { deps } = makeDeps({
       txns: [installment('2026-12-05', 12_000)],
       series: [series({ id: 'f', kind: 'BILL', name: 'Fatura SINTETICO', amount: -12_000 })],
@@ -194,12 +193,12 @@ describe('QA: dupla contagem e saúde', () => {
     expect((await recurrenceOverview('u', deps)).emprestimos.totalCents).toBe(50_000)
   })
 
-  it.fails('empréstimo com série cadastrada e 10 centavos de diferença conta uma vez', async () => {
+  it('empréstimo com série cadastrada e 10 centavos de diferença conta uma vez', async () => {
     const { deps } = makeDeps(loanWorld(50_010))
     expect((await recurrenceOverview('u', deps)).emprestimos.totalCents).toBe(50_010)
   })
 
-  it.fails('lançamento manual não prova que o extrato chegou: é "sem dados"', async () => {
+  it('lançamento manual não prova que o extrato chegou: é "sem dados"', async () => {
     const { deps } = makeDeps({
       txns: [
         ...on('10', 3000, undefined, { seriesId: 's' }),

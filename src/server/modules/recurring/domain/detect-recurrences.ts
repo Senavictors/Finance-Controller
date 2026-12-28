@@ -3,12 +3,14 @@
  *
  * - Entra só gasto (`EXPENSE`) efetivado; IOF, juros, multa, tarifa, estorno, ajuste,
  *   transferência, pagamento de fatura, aporte em meta e gasto devolvido por inteiro ficam fora.
- * - Grupo = conta + favorecido normalizado + faixa de valor (até 15% acima do menor).
+ * - Grupo = conta + favorecido (`merchantId`; sem ele, o nome normalizado) + faixa de valor (até
+ *   15% acima do menor).
  * - Mensal: 3 ocorrências em 4 meses seguidos, com o dia até 3 do habitual (virada de mês
  *   inclusive). A janela termina no último mês com dados da conta ou no anterior.
  * - Anual: 2 ou mais cobranças seguidas separadas por um ano (até 3 dias), a última há menos de
  *   um ano.
- * - Grupo com mediana acima de 1 cobrança por mês é descartado.
+ * - Faixa com mediana acima de 1 cobrança por mês é descartada. Favorecido com mediana acima de
+ *   2 (todas as faixas juntas) sai inteiro: mercado, corridas.
  */
 import { createHash } from 'node:crypto'
 
@@ -29,6 +31,8 @@ export const SUGGESTION_AMOUNT_TOLERANCE_PCT = 15
 export const SUGGESTION_DAY_TOLERANCE = 3
 export const SUGGESTION_WINDOW_MONTHS = 4
 export const SUGGESTION_MIN_MONTHS = 3
+/** Duas assinaturas ou linhas no mesmo favorecido ainda passam; mais que isso é consumo. */
+const MAX_PAYEE_CHARGES_PER_MONTH = 2
 const ANNUAL_MAX_AGE_DAYS = 366 + SUGGESTION_DAY_TOLERANCE
 
 export type Periodicity = 'mensal' | 'anual'
@@ -41,9 +45,9 @@ export interface SuggestionOccurrence {
 }
 
 export interface RecurrenceSuggestion {
-  /** Chave estável (hash): conta + favorecido + faixa de valor. */
+  /** Hash de conta + favorecido + faixa do menor valor: única por sugestão. */
   chave: string
-  /** Chaves gravadas na dispensa (a principal primeiro). */
+  /** A `chave` e as impressões (hash) dos valores da faixa; é o que a dispensa grava. */
   chaves: string[]
   nome: string
   contaId: string
@@ -93,11 +97,75 @@ function isCandidate(txn: RecurrenceTxn): boolean {
 const valueBucket = (cents: number) =>
   Math.floor(Math.log(cents) / Math.log(1 + SUGGESTION_AMOUNT_TOLERANCE_PCT / 100))
 
-export function suggestionKey(accountId: string, payee: string, cents: number): string {
-  return createHash('sha256')
-    .update(`${accountId}\u0000${payee}\u0000${valueBucket(cents)}`)
-    .digest('hex')
-    .slice(0, 32)
+const hash = (...parts: Array<string | number>) =>
+  createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 32)
+
+/**
+ * Chave da sugestão. As faixas de um favorecido têm menores valores separados por mais de 15%,
+ * logo caem em degraus diferentes e nunca colidem. Ocorrência nova na faixa não a muda.
+ */
+export function suggestionKey(accountId: string, payee: string, lowestCents: number): string {
+  return hash(accountId, payee, valueBucket(lowestCents))
+}
+
+/**
+ * Impressões dos valores cobrados na faixa, por nome e por estabelecimento. Faixas simultâneas
+ * não repetem valor; é por elas que a dispensa reencontra a sugestão quando a chave muda
+ * (histórico mais barato importado, estabelecimento vinculado depois).
+ */
+function valueFingerprints(identity: string, rows: readonly RecurrenceTxn[]): string[] {
+  return rows.flatMap((row) =>
+    [identity, payeeKey(originalText(row))]
+      .filter(Boolean)
+      .map((alias) => hash(row.accountId, alias, 'valor', Math.abs(row.amountCents))),
+  )
+}
+
+/** Cobranças por favorecido e conta: com `merchantId` ele é a base; sem ele, o nome. */
+function payeeGroups(
+  txns: readonly RecurrenceTxn[],
+  today: string,
+): Array<{ identity: string; rows: RecurrenceTxn[] }> {
+  const candidates = txns
+    .filter((txn) => isCandidate(txn) && txn.date <= today)
+    .map((txn) => ({ txn, payee: payeeKey(originalText(txn)) }))
+  // Cobrança ainda sem estabelecimento acompanha as de mesmo nome, se apontarem para um só.
+  const merchantsOf = new Map<string, Set<string>>()
+  for (const { txn, payee } of candidates) {
+    if (!txn.merchantId || payee === '') continue
+    const key = `${txn.accountId}\u0000${payee}`
+    merchantsOf.set(key, (merchantsOf.get(key) ?? new Set()).add(txn.merchantId))
+  }
+  const groups = new Map<string, { identity: string; rows: RecurrenceTxn[] }>()
+  for (const { txn, payee } of candidates) {
+    const inherited = merchantsOf.get(`${txn.accountId}\u0000${payee}`)
+    const merchantId = txn.merchantId ?? (inherited?.size === 1 ? [...inherited][0] : null)
+    const identity = merchantId ? `merchant:${merchantId}` : payee
+    if (identity === '') continue
+    const key = `${txn.accountId}\u0000${identity}`
+    const group = groups.get(key) ?? { identity, rows: [] }
+    group.rows.push(txn)
+    groups.set(key, group)
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, group]) => group)
+}
+
+/** Mediana sem arredondar (1,5 cobrança por mês é mais que 1). */
+function middleCount(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  if (sorted.length === 0) return 0
+  return (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[sorted.length >> 1]!) / 2
+}
+
+/** Várias cobranças por mês no favorecido, somando as faixas, na janela recente. */
+function isFrequentPayee(rows: readonly RecurrenceTxn[], lastData: string): boolean {
+  const first = addMonthsToMonth(monthOf(lastData), 1 - SUGGESTION_WINDOW_MONTHS)
+  const perMonth = new Map<string, number>()
+  for (const row of rows) {
+    const month = monthOf(row.date)
+    if (month >= first) perMonth.set(month, (perMonth.get(month) ?? 0) + 1)
+  }
+  return middleCount([...perMonth.values()]) > MAX_PAYEE_CHARGES_PER_MONTH
 }
 
 /** Faixas de valor: cada uma vai do menor valor até 15% acima dele. */
@@ -166,9 +234,7 @@ function monthlyPattern(rows: readonly RecurrenceTxn[], lastData: string): Patte
 
   if (!best) return null
   // Mediana de cobranças por mês acima de 1: corrida, mercado e afins.
-  const counts = [...bestCounts].sort((a, b) => a - b)
-  const middle = (counts[Math.floor((counts.length - 1) / 2)]! + counts[counts.length >> 1]!) / 2
-  if (middle > 1) return null
+  if (middleCount(bestCounts) > 1) return null
   const shifted = best.day + median(bestOffsets)
   const dia = shifted > 31 ? shifted - 31 : shifted < 1 ? shifted + 31 : shifted
   return { periodicidade: 'mensal', dia, used: best.used }
@@ -213,39 +279,23 @@ export function detectRecurrences(
     if (date > (lastData.get(txn.accountId) ?? '')) lastData.set(txn.accountId, date)
   }
 
-  const groups = new Map<string, { payee: string; rows: RecurrenceTxn[] }>()
-  for (const txn of txns) {
-    if (!isCandidate(txn) || txn.date > opts.today) continue
-    const payee = payeeKey(originalText(txn))
-    if (payee === '') continue
-    const id = `${txn.accountId}\u0000${payee}`
-    const group = groups.get(id) ?? { payee, rows: [] }
-    group.rows.push(txn)
-    groups.set(id, group)
-  }
-
-  const taken = new Set<string>()
   const suggestions: RecurrenceSuggestion[] = []
-  for (const [, group] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const group of payeeGroups(txns, opts.today)) {
+    const accountId = group.rows[0]!.accountId
+    const last = lastData.get(accountId)!
+    if (isFrequentPayee(group.rows, last)) continue
     for (const rows of valueBands(group.rows)) {
-      const accountId = rows[0]!.accountId
-      const last = lastData.get(accountId)!
       const pattern = monthlyPattern(rows, last) ?? annualPattern(rows, last)
       if (!pattern) continue
 
       const value = (row: RecurrenceTxn) => Math.abs(row.amountCents)
       const typical = median(pattern.used.map(value))
       const latest = pattern.used.at(-1)!
-      const keys = [value(rows[0]!), typical, value(latest)].map((cents) =>
-        suggestionKey(accountId, group.payee, cents),
-      )
-      let chave = keys[0]!
-      for (let n = 2; taken.has(chave); n += 1) chave = `${keys[0]}-${n}`
-      taken.add(chave)
+      const chave = suggestionKey(accountId, group.identity, value(rows[0]!))
 
       suggestions.push({
         chave,
-        chaves: [...new Set([chave, ...(chave === keys[0] ? keys : keys.slice(1))])],
+        chaves: [...new Set([chave, ...valueFingerprints(group.identity, rows)])],
         nome: merchantDisplayName(merchantName(originalText(latest))) || latest.description,
         contaId: accountId,
         estabelecimentoId:
@@ -273,10 +323,35 @@ export function detectRecurrences(
   )
 }
 
-/** Dispensada por qualquer uma das chaves de faixa do grupo. */
-export function isDismissed(
-  suggestion: Pick<RecurrenceSuggestion, 'chaves'>,
-  dismissed: ReadonlySet<string>,
-): boolean {
-  return suggestion.chaves.some((key) => dismissed.has(key))
+/**
+ * Liga cada dispensa a no máximo uma sugestão (e vice-versa): a que mais compartilha chaves; no
+ * empate, a de mesma chave. Retorna chave da dispensa -> sugestão.
+ */
+export function matchDismissals<T extends Pick<RecurrenceSuggestion, 'chave' | 'chaves'>>(
+  suggestions: readonly T[],
+  dismissals: ReadonlyArray<{ chave: string; chaves: readonly string[] }>,
+): Map<string, T> {
+  const pairs = dismissals.flatMap((dismissal) => {
+    const stored = new Set(dismissal.chaves)
+    return suggestions.flatMap((suggestion) => {
+      const shared = suggestion.chaves.filter((key) => stored.has(key)).length
+      const same = suggestion.chave === dismissal.chave ? 1 : 0
+      return shared > 0 ? [{ dismissal, suggestion, shared, same }] : []
+    })
+  })
+  pairs.sort(
+    (a, b) =>
+      b.shared - a.shared ||
+      b.same - a.same ||
+      a.dismissal.chave.localeCompare(b.dismissal.chave) ||
+      a.suggestion.chave.localeCompare(b.suggestion.chave),
+  )
+  const claims = new Map<string, T>()
+  const taken = new Set<T>()
+  for (const { dismissal, suggestion } of pairs) {
+    if (claims.has(dismissal.chave) || taken.has(suggestion)) continue
+    claims.set(dismissal.chave, suggestion)
+    taken.add(suggestion)
+  }
+  return claims
 }

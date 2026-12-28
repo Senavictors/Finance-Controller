@@ -130,7 +130,8 @@ Somente leitura, fora a dispensa. Os critérios completos e o contrato estão na
 | Caso de uso | O que faz | Regra em |
 | --- | --- | --- |
 | `suggestRecurrences` | sugere o que se repete e separa o que já tem cadastro | `domain/detect-recurrences.ts`, `domain/known-commitments.ts` |
-| `dismissSuggestion`, `undoDismissal`, `listDismissedSuggestions` | dispensa por chave (hash), na tabela `Memory` | `application/dismiss-suggestion.ts` |
+| `dismissSuggestion`, `undoDismissal`, `listDismissedSuggestions` | dispensa por chave (hash), uma linha da tabela `Memory` por dispensa | `application/dismiss-suggestion.ts` |
+| `recurrenceInsights` | os quatro resultados acima com uma leitura e uma detecção (tela, rota e resumo) | `application/recurrence-insights.ts` |
 | `recurrenceHealth` | em dia, parou, sem dados ou mudou de valor | `domain/series-health.ts` |
 | `recurrenceOverview` | resumo do ciclo, peso de 12 meses e términos | `domain/cycle-overview.ts` |
 

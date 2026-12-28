@@ -10,8 +10,7 @@ import {
   dismissSuggestion,
   isRecurringError,
   listDismissedSuggestions,
-  recurrenceHealth,
-  recurrenceOverview,
+  recurrenceInsights,
   suggestRecurrences,
   undoDismissal,
   type OverviewGroup,
@@ -114,8 +113,8 @@ export const RECORRENCIAS_TOOLS: readonly DomainTool<RecorrenciasDeps>[] = [
     write: false,
     schema: z.object({}),
     run: async (deps: RecorrenciasDeps, ctx) => {
-      const overview = await recurrenceOverview(ctx.userId, deps)
-      const { recorrencias } = await recurrenceHealth(ctx.userId, deps, { today: overview.hoje })
+      const { overview, health } = await recurrenceInsights(ctx.userId, deps)
+      const { recorrencias } = health
       const bySeries = new Map(recorrencias.map((h) => [h.serieId, h]))
       const group = (g: OverviewGroup) => ({
         ...totalsOut(g),

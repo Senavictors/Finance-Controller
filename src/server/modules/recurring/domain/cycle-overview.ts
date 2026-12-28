@@ -7,6 +7,7 @@
  * - `repasses`: transferência de saída para conta que não é cartão, poupança, investimento nem de
  *   meta, vinda de série TRANSFER ou de previsto. Ficam fora do total e do peso.
  * - Pagamento de fatura nunca entra; o que está na fatura conta só pelo próprio item.
+ * - Série de empréstimo sem dívida que coincide com parcela cadastrada conta uma vez (a da dívida).
  * - No cartão, "paga" significa fatura quitada.
  */
 import { inferNonSpendingKind } from '@/server/modules/imports/domain/file/classify'
@@ -26,6 +27,10 @@ import type {
 export const OVERVIEW_MONTHS = 12
 const DEFAULT_TOLERANCE = 3
 const SIBLING_AMOUNT_PCT = 15
+const LOAN_DAY_TOLERANCE = 3
+const LOAN_AMOUNT_PCT = 15
+/** "Fatura de energia" é conta de consumo, não pagamento de cartão. */
+const UTILITY_BILL = /\b(energia|luz|agua|esgoto|gas|internet|telefone|celular|condominio)\b/
 
 export type OverviewGroupKey = 'fixas' | 'parcelasDeCartao' | 'emprestimos' | 'repasses'
 export type ItemStatus = 'paga' | 'prevista' | 'atrasada'
@@ -102,11 +107,33 @@ export interface OverviewInput {
   goalAccountIds: readonly string[]
 }
 
-function isCardBill(series: RecurrenceSeries): boolean {
+/**
+ * A série paga uma fatura de cartão. Primeiro pelo modelo (destino em cartão; lançamento dela é
+ * `CARD_PAYMENT` ou tem a outra perna num cartão), depois pelo nome, como reforço.
+ */
+function isCardBill(
+  series: RecurrenceSeries,
+  linked: readonly RecurrenceTxn[],
+  cardIds: ReadonlySet<string>,
+): boolean {
+  if (series.toAccountId !== null && cardIds.has(series.toAccountId)) return true
+  const paysCard = (t: RecurrenceTxn) =>
+    t.kind === 'CARD_PAYMENT' ||
+    (t.counterpartAccountId !== null && cardIds.has(t.counterpartAccountId))
+  if (linked.some(paysCard)) return true
   const plain = series.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-  return (
+  if (
     inferNonSpendingKind(series.name, false) === 'CARD_PAYMENT' ||
     /\bfatura\b.*\b(cartao|credito)\b/.test(plain)
+  ) {
+    return true
+  }
+  // Palavra solta só vale se há cartão e a série não é uma cobrança feita nele.
+  return (
+    cardIds.size > 0 &&
+    !cardIds.has(series.accountId) &&
+    /\b(fatura|cartao)\b/.test(plain) &&
+    !UTILITY_BILL.test(plain)
   )
 }
 
@@ -120,6 +147,7 @@ export function buildCycleOverview(input: OverviewInput): CycleOverview {
   const statements = new Map(input.statements.map((s) => [s.id, s]))
   const seriesById = new Map(input.series.map((s) => [s.id, s]))
   const goals = new Set(input.goalAccountIds)
+  const cardIds = new Set(input.accounts.filter((a) => a.type === 'CREDIT_CARD').map((a) => a.id))
 
   const statusOf = (
     accountId: string | null,
@@ -206,7 +234,12 @@ export function buildCycleOverview(input: OverviewInput): CycleOverview {
         }),
       )
     }
-    const remaining = list.filter((t) => t.date >= `${firstMonth}-01`)
+    // Falta: não quitada e ainda por lançar, ou lançada do ciclo atual em diante.
+    const remaining = list.filter(
+      (t) =>
+        (t.status === 'PLANNED' || t.date >= cycle.start) &&
+        statusOf(t.accountId, t.date, t) !== 'paga',
+    )
     if (remaining.length > 0) {
       endings.push({
         tipo: 'parcela',
@@ -326,24 +359,48 @@ export function buildCycleOverview(input: OverviewInput): CycleOverview {
   for (const series of input.series) {
     if (!series.isActive || series.amountCents >= 0 || series.loanId) continue
     if (series.kind === 'BILL' || series.kind === 'SUBSCRIPTION') {
-      if (!isCardBill(series)) fixedItems.push(...seriesItems(series, 'fixas'))
+      if (!isCardBill(series, bySeries.get(series.id) ?? [], cardIds)) {
+        fixedItems.push(...seriesItems(series, 'fixas'))
+      }
     } else if (series.kind === 'TRANSFER') {
       if (isRepasseRoute(series.accountId, series.toAccountId)) {
         repasseItems.push(...seriesItems(series, 'repasses'))
       }
     } else if (series.kind === 'LOAN_INSTALLMENT') {
-      standaloneLoanItems.push(
-        ...seriesItems(series, 'emprestimos').filter(
-          (candidate) =>
-            !loanItems.some(
-              (loan) =>
-                (loan.contaId === null || loan.contaId === candidate.contaId) &&
-                loan.valorCents === candidate.valorCents &&
-                Math.abs(diffDays(loan.data, candidate.data)) <= series.dayTolerance,
-            ),
-        ),
-      )
+      standaloneLoanItems.push(...seriesItems(series, 'emprestimos'))
     }
+  }
+
+  // Cada parcela cadastrada absorve no máximo uma ocorrência de série, a mais parecida. Vale o
+  // valor original ou o devido hoje (atraso com encargos).
+  const baseAmount = new Map(
+    input.loanInstallments.map((l) => [`emprestimo:${l.loanId}:${l.number}`, l.amountCents]),
+  )
+  const sameInstallment = standaloneLoanItems
+    .flatMap((candidate) =>
+      loanItems
+        .filter(
+          (loan) =>
+            (loan.contaId === null || loan.contaId === candidate.contaId) &&
+            Math.abs(diffDays(loan.data, candidate.data)) <= LOAN_DAY_TOLERANCE &&
+            [loan.valorCents, baseAmount.get(loan.id)!].some((cents) =>
+              withinPct(candidate.valorCents, cents, LOAN_AMOUNT_PCT),
+            ),
+        )
+        .map((loan) => ({
+          candidate,
+          loan,
+          days: Math.abs(diffDays(loan.data, candidate.data)),
+          gap: Math.abs(loan.valorCents - candidate.valorCents),
+        })),
+    )
+    .sort((a, b) => a.days - b.days || a.gap - b.gap || a.loan.id.localeCompare(b.loan.id))
+  const duplicated = new Set<OverviewItem>()
+  const absorbing = new Set<OverviewItem>()
+  for (const { candidate, loan } of sameInstallment) {
+    if (duplicated.has(candidate) || absorbing.has(loan)) continue
+    duplicated.add(candidate)
+    absorbing.add(loan)
   }
 
   // ---- repasses avulsos ----------------------------------------------------------------
@@ -397,7 +454,13 @@ export function buildCycleOverview(input: OverviewInput): CycleOverview {
     const pagoCents = items.reduce((sum, i) => sum + (i.situacao === 'paga' ? i.valorCents : 0), 0)
     return { totalCents, pagoCents, faltaCents: totalCents - pagoCents }
   }
-  const all = [...fixedItems, ...cardItems, ...loanItems, ...standaloneLoanItems, ...repasseItems]
+  const all = [
+    ...fixedItems,
+    ...cardItems,
+    ...loanItems,
+    ...standaloneLoanItems.filter((i) => !duplicated.has(i)),
+    ...repasseItems,
+  ]
   const inCycle = (grupo: OverviewGroupKey): OverviewGroup => {
     const itens = sorted(
       all.filter((i) => i.grupo === grupo && i.data >= cycle.start && i.data <= cycle.end),

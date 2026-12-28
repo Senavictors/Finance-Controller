@@ -134,9 +134,17 @@ export function makeDeps(world: Partial<World> = {}) {
     },
     series: { listSeries: async () => state.series },
     dismissals: {
-      list: async () => state.dismissals,
-      save: async (_userId, items) => {
-        state.dismissals = items
+      list: async () => [...state.dismissals],
+      add: async (_userId, item) => {
+        const current = state.dismissals.find((d) => d.chave === item.chave)
+        if (current) return current
+        state.dismissals.push(item)
+        return item
+      },
+      remove: async (_userId, chave) => {
+        const before = state.dismissals.length
+        state.dismissals = state.dismissals.filter((d) => d.chave !== chave)
+        return state.dismissals.length < before
       },
     },
     clock: () => noon(TODAY),
