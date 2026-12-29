@@ -39,4 +39,13 @@ describe.skipIf(!hasGit)('.gitignore protege dados reais e libera o necessário 
     expect(ignored('.claude/settings.local.json')).toBe(true)
     expect(ignored('.claude/worktrees/x/y.ts')).toBe(true)
   })
+
+  it('ignora a saída dos testadores e versiona só o accounts.json (FC2-EX-25)', () => {
+    expect(ignored('.env.testers')).toBe(true)
+    expect(ignored('web-agent-testers/runs/tom/01.png')).toBe(true)
+    expect(ignored('web-agent-testers/REPORT.md')).toBe(true)
+    expect(ignored('web-agent-testers/signin/tom.json')).toBe(true)
+    expect(ignored('web-agent-testers/tests/tom-caminho.spec.ts')).toBe(true)
+    expect(ignored('web-agent-testers/accounts.json')).toBe(false)
+  })
 })

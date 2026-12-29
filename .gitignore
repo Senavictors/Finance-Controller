@@ -76,3 +76,9 @@ credentials/**
 *.pfx
 backups/**
 dumps/**
+
+# ---- Testadores (web-agent-testers, FC2-EX-25) ----
+# Capturas de tela, relatórios, logins salvos e testes gerados ficam fora do Git.
+# Só o accounts.json entra: ele guarda nomes de variáveis, nunca valores.
+/web-agent-testers/*
+!/web-agent-testers/accounts.json

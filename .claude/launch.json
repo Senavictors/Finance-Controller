@@ -6,6 +6,12 @@
       "runtimeExecutable": "npx",
       "runtimeArgs": ["next", "dev", "-p", "3100"],
       "port": 3100
+    },
+    {
+      "name": "fc2-testers",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "testers:dev"],
+      "port": 3110
     }
   ]
 }

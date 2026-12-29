@@ -20,6 +20,8 @@
     "owner:set-password": "tsx scripts/create-owner.ts --reset-password",
     "seed:categories": "tsx scripts/seed-categories.ts",
     "import:batch": "tsx scripts/import-batch.ts",
+    "testers:db": "tsx scripts/testers/db.ts",
+    "testers:dev": "tsx scripts/testers/dev.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

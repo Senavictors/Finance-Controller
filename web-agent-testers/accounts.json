@@ -1,0 +1,6 @@
+{
+  "dono": {
+    "email": { "env": "FC_TESTER_EMAIL" },
+    "password": { "env": "FC_TESTER_PASSWORD" }
+  }
+}

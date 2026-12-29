@@ -22,6 +22,8 @@ const eslintConfig = defineConfig([
     // Worktrees de agentes e adaptadores (cópias do repositório)
     '.claude/**',
     '.codex/**',
+    // Saída do plugin de testadores (FC2-EX-25), fora do Git
+    'web-agent-testers/**',
   ]),
 ])
 
