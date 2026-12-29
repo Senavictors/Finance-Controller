@@ -1,7 +1,7 @@
 ---
 id: FC2-EX-31
 title: Captura: Salvar sempre alcançável e busca na lista de categorias
-status: backlog
+status: active
 type: feature
 owner: telas-produto
 depends_on: [FC2-EX-30]
