@@ -1,7 +1,7 @@
 ---
 estado: vigente (primitivos da F0-04 implementados; TabBar, Fab, CardCarousel, InboxCard, Hero, StatusPill, Sparkline e gráficos seguem planejados)
 fonte: src/components/fc/
-ultima-revisao: FC2-EX-30 2026-12-29
+ultima-revisao: FC2-EX-27 2026-12-29
 ---
 
 # Catálogo de componentes
@@ -101,6 +101,8 @@ Painel modal inferior (captura, edição, filtros), sobre Base UI Dialog.
 
 - Formulário alterado: arrasto, Esc, scrim e botão Fechar não fecham; aparece "Descartar alterações?" (Continuar editando / Descartar). "Alterado" é qualquer `input`, `textarea` ou `select` com valor diferente do que tinha ao aparecer no sheet, um filho com `data-dirty` ou a prop `dirty`. `type="search"` e `data-dirty-ignore` não contam. Fechar por `open={false}` (depois de salvar) não pergunta.
 - Arrasto só pela alça e pelo cabeçalho; o corpo apenas rola. `aria-modal="true"`, foco preso e devolvido (Base UI).
+- Rolagem do fundo: travada pelo Base UI Dialog enquanto o sheet é `modal` (padrão; não passar `modal={false}`), e o corpo usa `overscroll-contain`. `window.scrollBy` por script ainda move a página; gesto e roda não.
+- Desfoque: o fallback sólido de `fc.css` só vale quando o motor não suporta `backdrop-filter`. Motor que declara suporte e não desenha (WebKit do Playwright no Windows) mostra o fundo translúcido sem desfoque; captura dele não serve para julgar legibilidade do vidro (FC2-EX-27).
 - Checkbox e radio: envolva em `label` (a regra de `fc.css` garante 44px de área clicável). Controles dentro de `Field` têm altura mínima de 44px.
 
 ## Toast, useToast e Toaster

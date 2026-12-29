@@ -1,7 +1,7 @@
 ---
 estado: vigente
 fonte: FC2-EX-25; plugin web-agent-testers (pierridotite, MIT)
-ultima-revisao: 2026-12-28
+ultima-revisao: 2026-12-29
 ---
 
 # Testadores de responsividade (web-agent-testers)
@@ -72,4 +72,6 @@ O relatório sai em `web-agent-testers/REPORT.md` e `web-agent-testers/report/in
 
 - Não mede desempenho (isso é Lighthouse, FC2-F6-04).
 - iPhone roda em WebKit do Playwright, não no Safari real: instalação como PWA, teclado e áreas seguras continuam sendo teste manual no aparelho.
+- O WebKit do Playwright no Windows declara suporte a `backdrop-filter` e não desenha o desfoque: barra de abas e sheets parecem mais transparentes do que são (medido na FC2-EX-27). Relato de "vidro transparente" vindo de persona de iPhone só vale depois de conferido no aparelho.
+- No Git Bash, `wat goto /rota` precisa de `MSYS_NO_PATHCONV=1`; e `wat save` falha se o caminho tiver verificação de acessibilidade medida (`a11y.ts has no declaration Measure`).
 - Os testes Playwright gerados em `web-agent-testers/tests/` ficam fora do Git por enquanto; versioná-los pede decisão própria (dependência nova e CI).

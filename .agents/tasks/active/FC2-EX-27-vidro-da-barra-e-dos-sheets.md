@@ -1,7 +1,7 @@
 ---
 id: FC2-EX-27
 title: Legibilidade do vidro da barra de abas e dos sheets, e rolagem de fundo
-status: backlog
+status: active
 type: bug
 owner: ui-design-system
 depends_on: []
@@ -78,14 +78,41 @@ Nenhum.
 Mudanças visuais isoladas; reverter o commit restaura o estado anterior.
 
 ## Registro de execução
+### Diagnóstico (2026-12-29, ambiente sintético, Chromium e WebKit do Playwright no Windows, 320 e 390 px)
+- Em repouso, barra e sheets (captura, edição de lançamento, edição de recorrência) têm o fundo dos tokens (`rgba(14,18,32,.72)` e `rgba(16,21,38,.92)`), `opacity` efetiva 1, `transform` neutro, nenhum ancestral que isole o desfoque, `backdrop-filter` declarado (30px e 40px). Nenhum defeito de classe, token ou estado preso.
+- O WebKit de teste declara suporte a `backdrop-filter` e não desenha (painel com blur sobre listras deixa as listras nítidas; no Chromium viram cinza). Relatos 1 e 2 vistos só nesse motor: artefato do motor de teste quanto ao desfoque. O que aparece no iPhone real continua em aberto (CA-01).
+- Sheet sem desfoque: o texto de trás mede 1,08:1 contra o fundo do sheet (os 8% do alfa 0,92), visível mas fraco; o pior caso calculado de `--fc-text-3` é 4,86:1.
+- Barra sem desfoque: com texto claro atrás, `--fc-text-3` (aba inativa) cai a 3,10:1 e `--fc-text-2` a 3,81:1. Só importa se o aparelho não desenhar o desfoque.
+- Relato 3 não reproduzido: o Base UI Dialog modal já trava o documento (`overflow: hidden` no `body`) e o corpo do sheet já tem `overscroll-contain`. `window.scrollY` não mudou com roda (dois motores) nem com toque (Chromium, com controle positivo: sem sheet a página rolou 600 para 785); a posição se mantém ao fechar. `window.scrollBy` por script move a página mesmo travada: hipótese para a "rolagem simulada" do relato, não confirmada.
+
 ### Alterações realizadas
+- Nenhuma mudança em componente, CSS ou token: o diagnóstico não confirmou defeito.
+- Guardas de regressão para a trava de rolagem e o fallback sem `backdrop-filter`.
+- Duas notas na seção Sheet de `docs/ui/componentes.md`.
+
 ### Arquivos principais
+- `src/components/fc/glass-legibility.test.ts` (novo)
+- `docs/ui/componentes.md`
+
 ### Decisões
+- Sem detecção por user agent para motor que declara `backdrop-filter` e não desenha: não há forma confiável.
+- Tokens não alterados. Se o CA-01 reproduzir o problema da barra sem desfoque, proposta para o CA-02 (emenda ao ADR-018): `--fc-glass-bar` de 0,72 para 0,90, alfa mínimo que leva `--fc-text-3` a 4,5:1 sobre fundo `--fc-text`. `--fc-glass-sheet` já passa.
+
 ### Divergências
+- O "Comportamento esperado" pedia a trava de rolagem; ela já existia.
+
 ### Pendências
+- CA-01 (iPhone real, Safari e PWA) e, por consequência, CA-02: pendentes do dono.
+- CA-04 no iOS real: toque não é automatizável no WebKit de teste; conferir no aparelho, também com o teclado aberto.
+- Salto de layout com barra de rolagem clássica no desktop não medido (navegador sem barra visível).
 
 ## Validação
-Comandos e resultados.
+- `npm run lint`: sem apontamentos. `npm run typecheck`: sem erros.
+- `npm test`: 293 arquivos passaram, 11 pulados; 4018 testes passaram, 104 pulados.
+- `npx prettier --check --end-of-line auto` nos arquivos alterados: ok.
+- `npx next build`: não rodado (fica com o QA).
+- CA-03: a regra do `@supports not`, aplicada à força no navegador, deixa barra e sheet em `rgb(14,20,36)` opaco nos dois motores. Motor que declara suporte e não desenha não é coberto (sheet segue acima de 4,5:1; barra não).
+- CA-04: atendido em Chromium (roda e toque) e WebKit (roda).
 
 ## Handoff
 Link para o handoff ativo, quando aplicável.
