@@ -10,7 +10,7 @@ import {
   RefundTag,
   REFUND_SITUATION_LABEL,
 } from '@/components/fc'
-import { MoneyField, useRevealError } from '@/components/fc/field'
+import { blockIllegibleMoney, MoneyField, useRevealError } from '@/components/fc/field'
 import { Money } from '@/components/fc/privacy/sensitive'
 import { shortDay } from '@/lib/period'
 import type { RefundLineDto, RefundLinkDto } from '@/server/modules/ledger/http/refund-route'
@@ -148,6 +148,7 @@ function Parts(props: RefundPanelViewProps) {
           className="flex flex-col gap-2"
           onSubmit={(event) => {
             event.preventDefault()
+            if (blockIllegibleMoney(event.currentTarget)) return
             onSaveDraft?.()
           }}
         >

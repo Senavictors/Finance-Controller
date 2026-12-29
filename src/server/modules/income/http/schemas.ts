@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 
 /**
  * Entradas das rotas de renda MEI (Zod 4). Dinheiro em centavos inteiros; datas `YYYY-MM-DD`
@@ -7,7 +8,8 @@ import { localDateSchema } from '@/lib/dates'
  * domínio (`normalizeIncomeRuleInput`): este é só o contrato da borda.
  */
 
-const cents = z.number().int().min(0).max(2_000_000_000)
+const MAX_CENTS = 2_000_000_000
+const cents = z.number().int().min(0).max(MAX_CENTS, maxValueMessage(MAX_CENTS))
 const dayOfMonth = z.number().int().min(1).max(31)
 const weekdays = z
   .array(z.number().int().min(0).max(6))
@@ -91,7 +93,12 @@ export const materializeSchema = z
 
 export const confirmIncomeSchema = z
   .object({
-    receivedAmount: z.number().int().positive().max(2_000_000_000).optional(),
+    receivedAmount: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_CENTS, maxValueMessage(MAX_CENTS))
+      .optional(),
     receivedDate: isoDate.optional(),
   })
   .strict()
@@ -99,7 +106,12 @@ export const confirmIncomeSchema = z
 export const meiProfileSchema = z
   .object({
     openedAt: isoDate.nullable().optional(),
-    annualCeilingCents: z.number().int().positive().max(2_000_000_000).optional(),
+    annualCeilingCents: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_CENTS, maxValueMessage(MAX_CENTS))
+      .optional(),
     dasAmountCents: cents,
     dasDueDay: dayOfMonth.optional(),
     dasAccountId: z.string().min(1).nullable().optional(),

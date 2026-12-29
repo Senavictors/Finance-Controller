@@ -57,7 +57,17 @@ describe('campo de valor', () => {
   })
 
   it('texto ilegível não vira saldo zero', () => {
-    for (const raw of ['abc', '.', ',', '1,234.56', '12,50,', '.234,56', '   ']) {
+    for (const raw of [
+      'abc',
+      '.',
+      ',',
+      '1,234.56',
+      '12,50,',
+      '.234,56',
+      '1,505',
+      '1.5000',
+      '   ',
+    ]) {
       expect(isAmountTyped(raw)).toBe(false)
     }
     expect(isAmountTyped('R$ 0,00')).toBe(true)

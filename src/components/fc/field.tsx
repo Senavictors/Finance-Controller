@@ -4,7 +4,12 @@ import * as React from 'react'
 
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
-import { acceptMoneyTyping, formatCentsToBrlInput, parseBrlToCents } from '@/lib/money'
+import {
+  acceptMoneyTyping,
+  formatCentsToBrlInput,
+  formatCentsToEditInput,
+  parseBrlToCents,
+} from '@/lib/money'
 
 export type FieldControlProps = {
   id: string
@@ -75,10 +80,26 @@ export function useRevealError<T extends HTMLElement>(signal: unknown) {
   return ref
 }
 
+/** Há texto no campo, mas não é um valor em reais. Vazio não é erro. */
+export function isIllegibleMoney(text: string): boolean {
+  return text !== '' && parseBrlToCents(text) === null
+}
+
+/**
+ * Para o envio quando há campo de valor ilegível dentro de `root`: leva o foco (e a rolagem) ao
+ * primeiro e devolve `true`. Chame no início de todo envio de formulário com `MoneyField`.
+ */
+export function blockIllegibleMoney(root: ParentNode | null): boolean {
+  const input = root?.querySelector<HTMLInputElement>('input[data-illegible]')
+  input?.focus()
+  return Boolean(input)
+}
+
 export type MoneyFieldProps = Omit<FieldProps, 'children' | 'htmlFor'> & {
   /** Valor em centavos (Int, ADR-002). */
   valueCents: number
-  onChangeCents: (cents: number) => void
+  /** Com texto ilegível, `cents` é 0 e `illegible` é `true`. */
+  onChangeCents: (cents: number, illegible: boolean) => void
   name?: string
   placeholder?: string
   disabled?: boolean
@@ -89,7 +110,8 @@ export type MoneyFieldProps = Omit<FieldProps, 'children' | 'htmlFor'> & {
 /**
  * Campo de valor em reais, no formato pt-BR (`1.234,56`), que expõe centavos. Texto com
  * `inputMode="decimal"`, fonte >= 16px (sem zoom do iOS), prefixo "R$" e número tabular. Valores
- * negativos não são digitáveis (o tipo do lançamento define o sinal).
+ * negativos não são digitáveis (o tipo do lançamento define o sinal). Texto ilegível mostra
+ * "Valor inválido" no campo; o formulário barra o envio com `blockIllegibleMoney`.
  */
 export function MoneyField({
   valueCents,
@@ -108,6 +130,7 @@ export function MoneyField({
     valueCents ? formatCentsToBrlInput(valueCents) : '',
   )
   const [lastExternal, setLastExternal] = React.useState(valueCents)
+  const illegible = isIllegibleMoney(text)
 
   // Sincroniza quando o pai muda o valor por fora, sem sobrescrever o que está sendo digitado.
   if (valueCents !== lastExternal) {
@@ -118,7 +141,12 @@ export function MoneyField({
   }
 
   return (
-    <Field label={label} error={error} hint={hint} className={className}>
+    <Field
+      label={label}
+      error={illegible ? 'Valor inválido' : error}
+      hint={hint}
+      className={className}
+    >
       {(control) => (
         <div className="relative">
           <span
@@ -139,14 +167,29 @@ export function MoneyField({
             required={required}
             autoFocus={autoFocus}
             value={text}
+            data-illegible={illegible || undefined}
             onChange={(event) => {
               // Letra, sinal ou lixo colado: ignora a alteração (não monta número com o resto).
               const raw = acceptMoneyTyping(event.currentTarget.value)
-              if (raw === null) return
+              // Também não sobe ao pai: quem escuta o texto cru (Conferir saldo) leria o colado
+              // `-12,50` como valor digitado e enviaria saldo 0 com o campo vazio.
+              if (raw === null) return event.stopPropagation()
               setText(raw)
               const cents = parseBrlToCents(raw) ?? 0
               setLastExternal(cents)
-              onChangeCents(cents)
+              onChangeCents(cents, isIllegibleMoney(raw))
+            }}
+            onFocus={(event) => {
+              // Ao editar, some o ponto de milhar: acrescentar um dígito a `1.250,00` não pode
+              // virar um milhar malformado (`1.2500,00`) e acusar "Valor inválido".
+              const cents = parseBrlToCents(text)
+              if (cents === null) return
+              const input = event.currentTarget
+              // Foco por Tab seleciona tudo; a troca do texto não pode desfazer a seleção.
+              const all = input.selectionStart === 0 && input.selectionEnd === input.value.length
+              input.value = formatCentsToEditInput(cents)
+              if (all) input.select()
+              setText(input.value)
             }}
             onBlur={() => {
               const cents = parseBrlToCents(text)

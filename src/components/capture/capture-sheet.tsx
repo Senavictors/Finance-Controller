@@ -35,6 +35,7 @@ export function CaptureSheet() {
   const { state, dispatch, view, context, memory, error } = useCaptureDraft()
   const preview = useStatementPreview(isOpen ? (view?.preview ?? null) : null)
   const [picker, setPicker] = React.useState<PickerKind | null>(null)
+  const warningsId = React.useId()
   const [saving, setSaving] = React.useState(false)
   const savingRef = React.useRef(false)
   const inputRef = React.useRef<HTMLInputElement | null>(null)
@@ -160,6 +161,7 @@ export function CaptureSheet() {
             type="text"
             aria-label="O que você quer lançar?"
             aria-invalid={view?.amountTooBig || undefined}
+            aria-describedby={view?.amountTooBig ? warningsId : undefined}
             placeholder="mercado 45,90 nubank ontem"
             value={state.text}
             onChange={(event) => changeText(event.currentTarget.value)}
@@ -197,7 +199,11 @@ export function CaptureSheet() {
                 <p className="fc-text-sub text-fc-text-3">{view.reasons.join(' · ')}</p>
               ) : null}
               {view.warnings.length > 0 ? (
-                <ul role="status" className="fc-text-sub text-fc-pend flex flex-col gap-1">
+                <ul
+                  id={warningsId}
+                  role="status"
+                  className="fc-text-sub text-fc-pend flex flex-col gap-1"
+                >
                   {view.warnings.map((warning) => (
                     <li key={warning}>
                       <Sensitive>{warning}</Sensitive>

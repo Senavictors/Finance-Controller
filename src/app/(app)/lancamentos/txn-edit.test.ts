@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TxnRow } from '@/components/insights/txn-row'
-import { formatCentsToInput, parseMoneyToCents } from '@/lib/money'
+import { formatCentsToInput, parseBrlToCents } from '@/lib/money'
 
 import { updateTransactionSchema } from '@/server/modules/ledger/http/schemas'
 
@@ -128,9 +128,9 @@ describe('buildPatch', () => {
   })
 
   it('valor inicial e digitação comum viram os centavos certos', () => {
-    expect(parseMoneyToCents(formatCentsToInput(125000))).toBe(125000)
-    expect(parseMoneyToCents('1250,00')).toBe(125000)
-    expect(parseMoneyToCents('42,90')).toBe(4290)
+    expect(parseBrlToCents(formatCentsToInput(125000))).toBe(125000)
+    expect(parseBrlToCents('1250,00')).toBe(125000)
+    expect(parseBrlToCents('42,90')).toBe(4290)
   })
 })
 

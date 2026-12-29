@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 import { MAX_INSTALLMENTS } from '../domain/installments'
 
 /**
@@ -14,7 +15,7 @@ const cents = z
   .number({ message: 'Valor inválido' })
   .int('O valor deve ser inteiro, em centavos')
   .min(1, 'O valor deve ser maior que zero')
-  .max(MAX_CENTS, 'Valor acima do limite')
+  .max(MAX_CENTS, maxValueMessage(MAX_CENTS))
 
 const id = z.string().min(1).max(64)
 const description = z.string().trim().min(1, 'Descrição obrigatória').max(255)
@@ -77,7 +78,7 @@ export const advanceSchema = z
       .min(1)
       .max(MAX_INSTALLMENTS),
     date: localDateSchema(),
-    discountAmount: z.number().int().min(0).max(MAX_CENTS).default(0),
+    discountAmount: z.number().int().min(0).max(MAX_CENTS, maxValueMessage(MAX_CENTS)).default(0),
     notes: z.string().trim().max(2000).optional(),
   })
   .strict()

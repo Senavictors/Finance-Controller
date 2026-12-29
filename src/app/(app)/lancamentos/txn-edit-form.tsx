@@ -2,7 +2,15 @@
 
 import * as React from 'react'
 
-import { Banner, Button, Field, MoneyField, Segmented, useRevealError } from '@/components/fc'
+import {
+  Banner,
+  blockIllegibleMoney,
+  Button,
+  Field,
+  MoneyField,
+  Segmented,
+  useRevealError,
+} from '@/components/fc'
 import { placeErrors, type PlacedErrors } from '@/lib/api-errors'
 
 import {
@@ -66,6 +74,7 @@ export function TxnEditForm({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (blockIllegibleMoney(event.currentTarget)) return
     const patch = buildPatch(txn, form)
     setFailure({ fields: patch.ok ? {} : patch.errors, message: null })
     if (!patch.ok) return

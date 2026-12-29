@@ -14,7 +14,6 @@ import {
   toast,
   type ButtonProps,
 } from '@/components/fc'
-import { parseMoneyToCents } from '@/lib/money'
 
 import {
   advanceBody,
@@ -413,9 +412,8 @@ export function AdvanceForm({
   const submit = useSubmit(props)
   const [numbers, setNumbers] = React.useState<number[]>([])
   const [date, setDate] = React.useState(data.today)
-  const [discountText, setDiscountText] = React.useState('')
-  const body = advanceBody({ numbers, date, discountText })
-  const discount = parseMoneyToCents(discountText)
+  const [discount, setDiscount] = React.useState<number | null>(0)
+  const body = advanceBody({ numbers, date, discountCents: discount })
 
   return (
     <div className="flex flex-col gap-4">
@@ -457,21 +455,14 @@ export function AdvanceForm({
           setDate(value)
         }}
       />
-      <Field label="Desconto (opcional)">
-        {(control) => (
-          <input
-            {...control}
-            inputMode="decimal"
-            placeholder="0,00"
-            value={discountText}
-            onChange={(event) => {
-              submit.clear()
-              setDiscountText(event.currentTarget.value)
-            }}
-            className={INPUT_CLASS}
-          />
-        )}
-      </Field>
+      <MoneyField
+        label="Desconto (opcional)"
+        valueCents={discount ?? 0}
+        onChangeCents={(cents, illegible) => {
+          submit.clear()
+          setDiscount(illegible ? null : cents)
+        }}
+      />
       {numbers.length > 0 ? (
         <dl className="fc-text-body flex flex-col gap-1">
           <div className="flex justify-between gap-3">
@@ -480,12 +471,14 @@ export function AdvanceForm({
               <AmountText cents={selectedTotal(purchase, numbers)} tone="neutral" />
             </dd>
           </div>
-          <div className="flex justify-between gap-3">
-            <dt className="text-fc-text-2">Desconto</dt>
-            <dd>
-              <AmountText cents={discount} tone={discount > 0 ? 'in' : 'neutral'} />
-            </dd>
-          </div>
+          {discount !== null ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-fc-text-2">Desconto</dt>
+              <dd>
+                <AmountText cents={discount} tone={discount > 0 ? 'in' : 'neutral'} />
+              </dd>
+            </div>
+          ) : null}
         </dl>
       ) : null}
       <ConfirmButton

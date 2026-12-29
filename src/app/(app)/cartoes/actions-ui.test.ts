@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
+import { parseBrlToCents } from '@/lib/money'
 import { USER, day, makeCardsEnv } from '@/server/modules/cards/application/test-helpers'
 
 import {
@@ -88,14 +89,22 @@ describe('view-model das ações', () => {
       amount: 5,
       date: '2026-10-05',
     })
-    expect(advanceBody({ numbers: [], date: '2026-10-05', discountText: '' })).toBeNull()
-    expect(advanceBody({ numbers: [3, 2], date: '2026-10-05', discountText: '1,50' })).toEqual({
+    expect(advanceBody({ numbers: [], date: '2026-10-05', discountCents: 0 })).toBeNull()
+    expect(advanceBody({ numbers: [3, 2], date: '2026-10-05', discountCents: 150 })).toEqual({
       installmentNumbers: [2, 3],
       date: '2026-10-05',
       discountAmount: 150,
     })
     expect(errorMessage({ status: 0, error: 'x' })).toContain('Confira a fatura')
     expect(errorMessage({ status: 409, error: 'Fatura paga.' })).toBe('Fatura paga.')
+  })
+
+  it('desconto digitado em pt-BR; ilegível não monta o pedido', () => {
+    const body = (text: string) =>
+      advanceBody({ numbers: [2], date: '2026-10-05', discountCents: parseBrlToCents(text) })
+    expect(body('1.250,00')).toMatchObject({ discountAmount: 125_000 })
+    expect(body('1.250')).toMatchObject({ discountAmount: 125_000 })
+    expect(body('1,505')).toBeNull()
   })
 
   it('duplo toque dispara uma vez só', async () => {

@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import {
   Banner,
+  blockIllegibleMoney,
   Button,
   Chip,
   Field,
@@ -112,6 +113,7 @@ function AccountForm({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (blockIllegibleMoney(event.currentTarget)) return
     setFailure(NO_ERRORS)
     setSaving(true)
     try {

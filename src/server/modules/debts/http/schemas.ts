@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 import { LOAN_KINDS, MAX_INSTALLMENT_COUNT, MAX_MONTHLY_RATE } from '../domain/types'
 
 /**
@@ -8,8 +9,11 @@ import { LOAN_KINDS, MAX_INSTALLMENT_COUNT, MAX_MONTHLY_RATE } from '../domain/t
  * (meio-dia UTC). O nome do credor/contrato rejeita sequências longas de dígitos (CPF/conta).
  */
 
+const MAX_CENTS = 2_000_000_000
 const cents = z.number({ message: 'Valor inválido' }).int('Use centavos inteiros')
-const positiveCents = cents.min(1, 'O valor deve ser maior que zero').max(2_000_000_000)
+const positiveCents = cents
+  .min(1, 'O valor deve ser maior que zero')
+  .max(MAX_CENTS, maxValueMessage(MAX_CENTS))
 const id = z.string().min(1).max(64)
 const monthlyRate = z
   .number({ message: 'Taxa inválida' })
@@ -78,8 +82,13 @@ const boolFromQuery = z
 export const listDebtsQuerySchema = z.object({ includeIdle: boolFromQuery.optional() })
 
 export const simulateQuerySchema = z.object({
-  extraMonthlyPayment: z.coerce.number().int().min(0).max(2_000_000_000).optional(),
-  lumpSum: z.coerce.number().int().min(0).max(2_000_000_000).optional(),
+  extraMonthlyPayment: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_CENTS, maxValueMessage(MAX_CENTS))
+    .optional(),
+  lumpSum: z.coerce.number().int().min(0).max(MAX_CENTS, maxValueMessage(MAX_CENTS)).optional(),
 })
 
 export const overdraftCostQuerySchema = z.object({

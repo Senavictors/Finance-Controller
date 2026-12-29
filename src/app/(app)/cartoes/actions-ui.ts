@@ -2,7 +2,6 @@
  * View-model das ações da tela Cartões (FC2-F3-08): dados serializáveis para os sheets e corpos
  * das rotas. Sem I/O. Regras de dinheiro ficam nos use-cases; aqui só se monta o pedido.
  */
-import { parseMoneyToCents } from '@/lib/money'
 import { addMonthsToKey } from '@/server/modules/cards/domain/calendar'
 import { overdraftWarning } from '@/server/modules/cards/domain/payment'
 import type { CardOverview, PurchaseWithInstallments } from '@/server/modules/cards'
@@ -187,12 +186,18 @@ export function refundBody(input: { amount: number; date: string; statementKey: 
   return statementKey ? { ...rest, statementKey } : rest
 }
 
-export function advanceBody(input: { numbers: number[]; date: string; discountText: string }) {
-  if (input.numbers.length === 0 || !isDay(input.date)) return null
+export function advanceBody(input: {
+  numbers: number[]
+  date: string
+  /** `null`: o que está no campo de desconto é ilegível. */
+  discountCents: number | null
+}) {
+  const { discountCents } = input
+  if (input.numbers.length === 0 || !isDay(input.date) || discountCents === null) return null
   return {
     installmentNumbers: [...input.numbers].sort((a, b) => a - b),
     date: input.date,
-    discountAmount: parseMoneyToCents(input.discountText),
+    discountAmount: discountCents,
   }
 }
 

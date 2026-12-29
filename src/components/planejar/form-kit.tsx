@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 
-import { Banner, useRevealError } from '@/components/fc'
+import { Banner, blockIllegibleMoney, useRevealError } from '@/components/fc'
 import { placeErrors, type ApiFailure, type FieldErrors, type PlacedErrors } from '@/lib/api-errors'
 
 const NO_ERRORS: PlacedErrors = { fields: {}, message: null }
@@ -22,7 +22,7 @@ export function useSubmit(fieldMap: Readonly<Record<string, string>> = {}) {
     setFailure({ fields, message })
 
   async function submit(send: () => Promise<string | ApiFailure | null>) {
-    if (running.current) return
+    if (running.current || blockIllegibleMoney(formRef.current)) return
     running.current = true
     setSaving(true)
     setFailure(NO_ERRORS)

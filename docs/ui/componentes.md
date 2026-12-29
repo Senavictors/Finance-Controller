@@ -1,7 +1,7 @@
 ---
 estado: vigente (primitivos da F0-04 implementados; TabBar, Fab, CardCarousel, InboxCard, Hero, StatusPill, Sparkline e gráficos seguem planejados)
 fonte: src/components/fc/
-ultima-revisao: FC2-EX-27 2026-12-29
+ultima-revisao: 2026-12-29
 ---
 
 # Catálogo de componentes
@@ -120,7 +120,7 @@ Painel modal inferior (captura, edição, filtros), sobre Base UI Dialog.
 ## Field e MoneyField
 
 - `Field`: `label`, `error`, `hint`, `children` (nó, ou função que recebe `{ id, 'aria-describedby', 'aria-invalid' }`), `htmlFor`. Erro tem `role="alert"`.
-- `MoneyField`: `label`, `error`, `hint`, `valueCents`, `onChangeCents`, `name`, `placeholder`, `disabled`, `required`, `autoFocus`. Campo de texto em pt-BR (`1.234,56`, `inputMode="decimal"`), fonte >= 16px, prefixo "R$", altura >= 44px. Estado local em texto (não sobrescreve a digitação; formata ao sair); não aceita negativo (o tipo do lançamento define o sinal); usa `parseBrlToCents` (com vírgula, o ponto é milhar; sem vírgula, um único ponto com até 2 casas é decimal). Texto ilegível vale 0 centavos.
+- `MoneyField`: `label`, `error`, `hint`, `valueCents`, `onChangeCents`, `name`, `placeholder`, `disabled`, `required`, `autoFocus`. Campo de texto em pt-BR (`1.234,56`, `inputMode="decimal"`), fonte >= 16px, prefixo "R$", altura >= 44px. Estado local em texto (não sobrescreve a digitação; formata ao sair e, ao focar, tira o ponto de milhar: `1250,00`, mantendo a seleção do foco por Tab); não aceita negativo (o tipo do lançamento define o sinal); alteração com outro caractere é ignorada e não sobe ao pai; usa `parseBrlToCents` (com vírgula, o ponto é milhar; sem vírgula, um único ponto com até 2 casas é decimal). Nada é arredondado: mais de 2 casas ou milhar malformado é ilegível. Texto ilegível mostra "Valor inválido" no campo, entrega 0 centavos e `illegible = true` no segundo argumento de `onChangeCents`; campo vazio não é erro. Todo envio de formulário com `MoneyField` começa por `blockIllegibleMoney(raiz)`, que foca o campo e barra o envio.
 
 ## Shell de navegação
 
