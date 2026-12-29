@@ -4,7 +4,17 @@ import { Sensitive } from '@/components/fc/privacy/sensitive'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-import { AmountText, Banner, Button, Field, MoneyField, Segmented, Sheet } from '@/components/fc'
+import {
+  AmountText,
+  Banner,
+  Button,
+  Field,
+  MoneyField,
+  Segmented,
+  Sheet,
+  useRevealError,
+} from '@/components/fc'
+import { placeErrors, type ApiFailure, type PlacedErrors } from '@/lib/api-errors'
 import { todayInBusinessZone } from '@/lib/period'
 import type { AccountView } from '@/server/modules/accounts'
 import type { ReconciliationPreview, ReconciliationResult } from '@/server/modules/ledger'
@@ -24,6 +34,19 @@ import {
 
 const INPUT_CLASS =
   'fc-text-body min-h-fc-touch w-full rounded-fc-sm border border-fc-rim bg-fc-glass px-4 text-fc-text outline-none focus-visible:border-fc-iris'
+
+const FIELD_MAP = { bankBalance: 'amount', asOfDate: 'date' }
+
+/** Onde o erro aconteceu: o aviso fica junto do botão que foi tocado. */
+type Failure = PlacedErrors & { at: 'check' | 'register' | 'undo' }
+
+function FailureBanner({ failure, at }: { failure: Failure | null; at: Failure['at'] }) {
+  return failure?.at === at && failure.message ? (
+    <Banner tone="out" title="Não foi possível concluir">
+      {failure.message}
+    </Banner>
+  ) : null
+}
 
 export type ReconcileSheetProps = {
   /** `null`: fechado. */
@@ -58,7 +81,10 @@ function ReconcileForm({ account }: { account: AccountView }) {
   const [preview, setPreview] = useState<{ key: string; data: ReconciliationPreview } | null>(null)
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
   const [done, setDone] = useState<{ before: number; after: number } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const rootRef = useRevealError<HTMLDivElement>(failure)
+  const fail = (at: Failure['at'], result: ApiFailure) =>
+    setFailure({ at, ...placeErrors(result, FIELD_MAP) })
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState<ReconciliationDto[] | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
@@ -91,21 +117,21 @@ function ReconcileForm({ account }: { account: AccountView }) {
 
   const set = (patch: Partial<ReconcileFormState>) => {
     setForm((state) => ({ ...state, ...patch }))
-    setError(null)
+    setFailure(null)
     setDone(null)
   }
 
   async function check(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!body || !key) return
-    setError(null)
+    setFailure(null)
     setDone(null)
     setConfirmKey(null)
     setBusy(true)
     try {
       const result = await callApi('POST', `/api/accounts/${account.id}/reconcile`, body)
       if (!result.ok) {
-        setError(result.error)
+        fail('check', result)
         return
       }
       const data = result.data as unknown as ReconciliationPreview
@@ -113,7 +139,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
       if (data.difference !== 0) {
         const found = await callApi('POST', `/api/accounts/${account.id}/suspects`, body)
         if (found.ok) setSuspects({ key, data: found.data.suspects as SuspectDto[] })
-        else setError(found.error)
+        else fail('check', found)
       }
     } finally {
       setBusy(false)
@@ -126,7 +152,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
       setConfirmKey(key)
       return
     }
-    setError(null)
+    setFailure(null)
     setBusy(true)
     try {
       const result = await callApi('POST', `/api/accounts/${account.id}/reconcile`, {
@@ -134,7 +160,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
         createAdjustment: true,
       })
       if (!result.ok) {
-        setError(result.error)
+        fail('register', result)
         setConfirmKey(null)
         return
       }
@@ -154,7 +180,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
       setUndoId(reconciliationId)
       return
     }
-    setError(null)
+    setFailure(null)
     setDone(null)
     setBusy(true)
     try {
@@ -162,7 +188,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
         reconciliationId,
       })
       if (!result.ok) {
-        setError(result.error)
+        fail('undo', result)
         return
       }
       setPreview(null)
@@ -179,15 +205,9 @@ function ReconcileForm({ account }: { account: AccountView }) {
   const lastActiveId = history?.find((row) => row.status !== 'UNDONE')?.id
 
   return (
-    <div className="flex flex-col gap-4">
-      {error ? (
-        <Banner tone="out" title="Não foi possível concluir">
-          {error}
-        </Banner>
-      ) : null}
-
+    <div ref={rootRef} className="flex flex-col gap-4">
       <form onSubmit={check} noValidate className="flex flex-col gap-4">
-        <Field label="Data do saldo">
+        <Field label="Data do saldo" error={failure?.fields.date}>
           {(control) => (
             <input
               {...control}
@@ -213,6 +233,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
                 ? 'Tudo o que você deve até a data, incluindo a fatura aberta, sem parcelas futuras.'
                 : 'O saldo que o banco mostra nessa data.'
             }
+            error={failure?.fields.amount}
             valueCents={form.cents}
             onChangeCents={(cents) => set({ cents })}
           />
@@ -228,6 +249,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
             onChange={(value) => set({ negative: value === 'negative' })}
           />
         ) : null}
+        <FailureBanner failure={failure} at="check" />
         <Button type="submit" size="lg" variant="glass" loading={busy} disabled={!body}>
           Conferir
         </Button>
@@ -289,6 +311,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
           <p className="fc-text-sub text-fc-text-3">
             Registrar trava os lançamentos efetivados até a data. Dá para desfazer.
           </p>
+          <FailureBanner failure={failure} at="register" />
           <Button size="lg" loading={busy} onClick={register}>
             <Sensitive>{confirming ? summary.confirmLabel : summary.actionLabel}</Sensitive>
           </Button>
@@ -304,6 +327,7 @@ function ReconcileForm({ account }: { account: AccountView }) {
 
       <section aria-label="Histórico de conferências" className="flex flex-col gap-2">
         <h3 className="fc-text-label text-fc-text-2">Conferências anteriores</h3>
+        <FailureBanner failure={failure} at="undo" />
         {historyError ? (
           <p className="fc-text-sub text-fc-out">{historyError}</p>
         ) : history === null ? (

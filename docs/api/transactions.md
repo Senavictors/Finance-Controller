@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: FC 1.x (commit 5cfb2c9) — src/app/api/transactions/
-ultima-revisao: migrado de .docs/ em bootstrap-init 2026-10-05
+ultima-revisao: FC2-EX-30 2026-12-29
 ---
 
 > **Legado 1.x.** Descreve o comportamento do FC 1.x. O FC 2.0 substitui este módulo conforme ADR-025 e FC2-F2-03; manter só como referência até a task correspondente concluir.
@@ -90,7 +90,7 @@ Este documento nao cobre outros modulos HTTP nem props da UI cliente.
 
 - Validation:
   - as rotas usam `safeParse` com Zod
-  - erro de validacao retorna `400` com shape `{ error: "Validation failed", details: { ...fieldErrors } }`
+  - erro de validacao retorna `400` com shape `{ error: "Dados inválidos", details: { ...fieldErrors } }`
   - JSON malformado nao e tratado separadamente; hoje cai no `catch` geral e retorna `500`
 - Idempotency:
   - nenhuma rota oferece chave de idempotencia
@@ -204,7 +204,7 @@ Listar transacoes do usuario autenticado com filtros simples, busca textual por 
 
 | Status | Condition               | Body Shape                                             |
 | ------ | ----------------------- | ------------------------------------------------------ |
-| `400`  | Query string invalida   | `{ "error": "Validation failed", "details": { ... } }` |
+| `400`  | Query string invalida   | `{ "error": "Dados inválidos", "details": { ... } }` |
 | `401`  | Sessao ausente/invalida | `{ "error": "Unauthorized" }`                          |
 | `500`  | Falha inesperada        | `{ "error": "Internal server error" }`                 |
 
@@ -263,7 +263,7 @@ Criar uma transacao simples do tipo `INCOME` ou `EXPENSE`.
 
 | Status | Condition                                 | Body Shape                                             |
 | ------ | ----------------------------------------- | ------------------------------------------------------ |
-| `400`  | Body invalido                             | `{ "error": "Validation failed", "details": { ... } }` |
+| `400`  | Body invalido                             | `{ "error": "Dados inválidos", "details": { ... } }` |
 | `400`  | Conta inexistente ou de outro usuario     | `{ "error": "Conta nao encontrada" }`                  |
 | `400`  | Categoria inexistente ou de outro usuario | `{ "error": "Categoria nao encontrada" }`              |
 | `401`  | Sessao ausente/invalida                   | `{ "error": "Unauthorized" }`                          |
@@ -328,7 +328,7 @@ Atualizar parcialmente uma transacao existente do usuario.
 
 | Status | Condition                                     | Body Shape                                                         |
 | ------ | --------------------------------------------- | ------------------------------------------------------------------ |
-| `400`  | Body invalido                                 | `{ "error": "Validation failed", "details": { ... } }`             |
+| `400`  | Body invalido                                 | `{ "error": "Dados inválidos", "details": { ... } }`             |
 | `400`  | Conta inexistente ou de outro usuario         | `{ "error": "Conta nao encontrada" }`                              |
 | `400`  | Categoria inexistente ou de outro usuario     | `{ "error": "Categoria nao encontrada" }`                          |
 | `400`  | Tentativa de editar transferencia diretamente | `{ "error": "Transferencias nao podem ser editadas diretamente" }` |
@@ -455,7 +455,7 @@ Criar uma transferencia atomica entre duas contas do mesmo usuario.
 
 | Status | Condition                                        | Body Shape                                             |
 | ------ | ------------------------------------------------ | ------------------------------------------------------ |
-| `400`  | Body invalido                                    | `{ "error": "Validation failed", "details": { ... } }` |
+| `400`  | Body invalido                                    | `{ "error": "Dados inválidos", "details": { ... } }` |
 | `400`  | Conta de origem inexistente ou de outro usuario  | `{ "error": "Conta de origem nao encontrada" }`        |
 | `400`  | Conta de destino inexistente ou de outro usuario | `{ "error": "Conta de destino nao encontrada" }`       |
 | `401`  | Sessao ausente/invalida                          | `{ "error": "Unauthorized" }`                          |
@@ -482,7 +482,7 @@ Criar uma transferencia atomica entre duas contas do mesmo usuario.
 - Metrics or traces:
   - nao ha metricas especificas de endpoint implementadas no codigo atual
 - Failure signatures:
-  - `Validation failed` indica rejeicao do schema Zod
+  - `Dados inválidos` indica rejeicao do schema Zod
   - `Conta nao encontrada`, `Categoria nao encontrada`, `Conta de origem nao encontrada` e `Conta de destino nao encontrada` indicam falha de ownership ou referencia inexistente
   - `Transferencias nao podem ser editadas diretamente` indica tentativa de usar `PATCH` numa linha com `transferId`
   - `Transacao nao encontrada` em `PATCH`/`DELETE` indica `id` inexistente ou de outro usuario

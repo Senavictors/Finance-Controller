@@ -1,4 +1,5 @@
 import { formatAmountText } from '@/components/fc/lib/amount'
+import { parseBrlToCents } from '@/lib/money'
 import type { AccountType } from '@/server/modules/accounts'
 import type { ReconciliationPreview, ReconciliationStatus } from '@/server/modules/ledger'
 
@@ -21,9 +22,12 @@ export function emptyReconcileForm(today: string): ReconcileFormState {
   return { date: today, cents: 0, negative: false, typed: false }
 }
 
-/** Texto cru do campo de valor: apagado não é zero; "0" digitado é. */
+/**
+ * Texto cru do campo de valor: apagado ou ilegível não é zero; "0" digitado é. Filtra os mesmos
+ * caracteres que o `MoneyField` descarta.
+ */
 export function isAmountTyped(raw: string): boolean {
-  return raw.trim() !== ''
+  return parseBrlToCents(raw.replace(/[^\d.,]/g, '')) !== null
 }
 
 /** Saldo assinado. Cartão: o valor digitado é o devido (dívida, negativa). */

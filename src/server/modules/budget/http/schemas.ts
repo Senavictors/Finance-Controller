@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { maxValueMessage } from '@/lib/money'
 import { BUDGET_BUCKETS, MAX_BUDGET_CENTS } from '../domain/types'
 
 /** Contrato HTTP do orçamento (Zod 4). Dinheiro em centavos inteiros. */
@@ -7,7 +8,7 @@ const cents = z
   .number({ message: 'Valor inválido' })
   .int('Use centavos inteiros')
   .min(0, 'O valor não pode ser negativo')
-  .max(MAX_BUDGET_CENTS, 'Valor acima do permitido')
+  .max(MAX_BUDGET_CENTS, maxValueMessage(MAX_BUDGET_CENTS))
 const id = z.string().min(1).max(64)
 /** Rejeita 11+ dígitos seguidos (ignorando separadores): CPF, CNPJ, conta, cartão. */
 const label = z

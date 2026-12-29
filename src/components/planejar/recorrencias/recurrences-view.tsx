@@ -84,7 +84,7 @@ export function RecurrencesView({
 
   async function createRecurring(body: Record<string, unknown>) {
     const result = await callApi('POST', '/api/recurring', body)
-    if (!result.ok) return result.error
+    if (!result.ok) return result
     const id = (result.data.series as { id?: string } | undefined)?.id
     done('Recorrência criada.', id ? () => callApi('DELETE', `/api/recurring/${id}`) : undefined)
     return null

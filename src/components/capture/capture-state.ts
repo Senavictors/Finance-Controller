@@ -2,6 +2,7 @@
  * Estado e derivação da sheet de captura (FC2-F2-04). Puro: nada de rede, DOM ou relógio
  * (hora e ids são injetados). O parser e as sugestões rodam aqui, de forma síncrona.
  */
+import { maxValueMessage } from '@/lib/money'
 import { formatAmountText } from '@/components/fc/lib/amount'
 import { buildAccountRefs, parseQuickAdd } from '@/server/modules/capture/domain'
 import type { AccountSource, Draft, DraftKind, DraftWarning } from '@/server/modules/capture/domain'
@@ -191,6 +192,8 @@ export type CaptureView = {
   missing: MissingField[]
   warnings: string[]
   canSave: boolean
+  /** O valor do texto passa do teto: a linha de texto é o campo com erro. */
+  amountTooBig: boolean
   body: CaptureBody | null
   signature: string | null
   preview: PreviewBody | null
@@ -392,7 +395,9 @@ export function deriveView(
     )
   }
   const amountTooBig = amountCents !== null && amountCents > MAX_AMOUNT_CENTS
-  if (amountTooBig) warnings.push('Valor acima do limite aceito: confira o número')
+  if (amountTooBig) {
+    warnings.push(`${maxValueMessage(MAX_AMOUNT_CENTS)}. Confira o número.`)
+  }
   if (date > context.today) warnings.push('Data futura: entra como previsto')
   if (installmentsWithoutCard) {
     warnings.push('Parcelamento só em cartão: escolha um cartão ou tire as parcelas do texto')
@@ -533,6 +538,7 @@ export function deriveView(
     missing,
     warnings,
     canSave,
+    amountTooBig,
     body,
     signature,
     preview,

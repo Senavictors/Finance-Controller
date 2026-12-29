@@ -1,7 +1,7 @@
 ---
 estado: real
 fonte: src/app/(app)/lancamentos/ (task FC2-F2-05)
-ultima-revisao: FC2-F2-05 2026-12-23
+ultima-revisao: FC2-EX-30 2026-12-29
 ---
 
 # Tela Lançamentos
@@ -28,6 +28,5 @@ Categorias oferecidas: despesa para saída e estorno, receita para entrada, mais
 Não há soft delete: a exclusão é adiada (`deferred-delete.ts`). A linha some na hora, um toast oferece "Desfazer" por 6 s e o `DELETE` só sai quando a janela acaba, ou de imediato em `pagehide` e ao sair da tela (`keepalive`). Falha reexibe a linha e mostra um toast de erro. Os totais do cabeçalho mudam quando o `DELETE` é confirmado.
 
 ## Limitações
-- Valor com ponto de milhar digitado ("1.250,00") não é aceito corretamente por `MoneyField`; digite "1250,00".
 - Encerrar o app à força durante os 6 s pode descartar a exclusão (o lançamento reaparece).
 - Conta do lançamento e parcelas não são editáveis aqui.

@@ -1,8 +1,18 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
-import { Banner, Button, Chip, Field, MoneyField, Segmented, Sheet } from '@/components/fc'
+import {
+  Banner,
+  Button,
+  Chip,
+  Field,
+  MoneyField,
+  Segmented,
+  Sheet,
+  useRevealError,
+} from '@/components/fc'
+import { placeErrors, type PlacedErrors } from '@/lib/api-errors'
 import { BrandPicker } from '@/lib/brands'
 import type { AccountView } from '@/server/modules/accounts'
 
@@ -24,7 +34,21 @@ import { callApi } from './api-client'
 const INPUT_CLASS =
   'fc-text-body min-h-fc-touch w-full rounded-fc-sm border border-fc-rim bg-fc-glass px-4 text-fc-text outline-none placeholder:text-fc-text-3 focus-visible:border-fc-iris aria-invalid:border-fc-out'
 
-type FieldErrors = Partial<Record<string, string[]>>
+/** Campos com mensagem própria; o corpo da API usa os mesmos nomes. */
+const FIELD_MAP = Object.fromEntries(
+  [
+    'name',
+    'type',
+    'overdraftLimit',
+    'creditLimit',
+    'closingDay',
+    'dueDay',
+    'openingBalance',
+    'issuerKey',
+    'networkKey',
+  ].map((field) => [field, field]),
+)
+const NO_ERRORS: PlacedErrors = { fields: {}, message: null }
 
 export type AccountSheetProps = {
   open: boolean
@@ -74,17 +98,13 @@ function AccountForm({
   const [form, setForm] = useState<AccountFormState>(() =>
     account ? formFromAccount(account) : EMPTY_FORM,
   )
-  const [errors, setErrors] = useState<FieldErrors>({})
-  const [message, setMessage] = useState<string | null>(null)
+  const [failure, setFailure] = useState(NO_ERRORS)
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [applyDays, setApplyDays] = useState<ApplyDays>('open')
 
-  const bannerRef = useRef<HTMLDivElement>(null)
-  // Leva o aviso de erro à vista (o formulário é longo e o botão fica no fim).
-  useEffect(() => {
-    if (message) bannerRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [message])
+  const formRef = useRevealError<HTMLFormElement>(failure)
+  const { fields: errors, message } = failure
 
   const set = <K extends keyof AccountFormState>(key: K, value: AccountFormState[K]) =>
     setForm((current) => ({ ...current, [key]: value }))
@@ -92,16 +112,14 @@ function AccountForm({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setErrors({})
-    setMessage(null)
+    setFailure(NO_ERRORS)
     setSaving(true)
     try {
       const result = account
         ? await saveAccountEdit(callApi, account, form, applyDays)
         : await callApi('POST', '/api/accounts', buildCreateBody(form))
       if (!result.ok) {
-        setErrors(result.details ?? {})
-        setMessage(result.details ? 'Corrija os campos destacados.' : result.error)
+        setFailure(placeErrors(result, FIELD_MAP))
         return
       }
       onSaved('tone' in result ? result : { tone: 'success', message: 'Conta criada.' })
@@ -117,11 +135,11 @@ function AccountForm({
       return
     }
     setSaving(true)
-    setMessage(null)
+    setFailure(NO_ERRORS)
     try {
       const result = await callApi('DELETE', `/api/accounts/${account.id}`)
       if (!result.ok) {
-        setMessage(result.error)
+        setFailure({ fields: {}, message: result.error })
         setConfirmDelete(false)
         return
       }
@@ -132,16 +150,8 @@ function AccountForm({
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-      {message ? (
-        <div ref={bannerRef}>
-          <Banner tone="out" title="Não foi possível salvar">
-            {message}
-          </Banner>
-        </div>
-      ) : null}
-
-      <Field label="Nome" error={errors.name?.[0]}>
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <Field label="Nome" error={errors.name}>
         {(control) => (
           <input
             {...control}
@@ -158,7 +168,7 @@ function AccountForm({
         )}
       </Field>
 
-      <Field label="Tipo" error={errors.type?.[0]} htmlFor="account-type">
+      <Field label="Tipo" error={errors.type} htmlFor="account-type">
         <div
           id="account-type"
           role="group"
@@ -181,7 +191,7 @@ function AccountForm({
         <MoneyField
           label="Cheque especial (limite)"
           hint="Deixe em branco se não tiver."
-          error={errors.overdraftLimit?.[0]}
+          error={errors.overdraftLimit}
           valueCents={form.overdraftCents}
           onChangeCents={(cents) => set('overdraftCents', cents)}
         />
@@ -191,12 +201,12 @@ function AccountForm({
         <>
           <MoneyField
             label="Limite do cartão"
-            error={errors.creditLimit?.[0]}
+            error={errors.creditLimit}
             valueCents={form.creditCents}
             onChangeCents={(cents) => set('creditCents', cents)}
           />
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Dia do fechamento" error={errors.closingDay?.[0]}>
+            <Field label="Dia do fechamento" error={errors.closingDay}>
               {(control) => (
                 <input
                   {...control}
@@ -211,7 +221,7 @@ function AccountForm({
                 />
               )}
             </Field>
-            <Field label="Dia do vencimento" error={errors.dueDay?.[0]}>
+            <Field label="Dia do vencimento" error={errors.dueDay}>
               {(control) => (
                 <input
                   {...control}
@@ -246,7 +256,7 @@ function AccountForm({
           <MoneyField
             label="Dívida atual do cartão"
             hint="Só a dívida que você NÃO vai lançar nem importar depois: se importar as compras dessa mesma fatura, o valor dobra. Deixe em branco se estiver zerado."
-            error={errors.openingBalance?.[0]}
+            error={errors.openingBalance}
             valueCents={form.openingCents}
             onChangeCents={(cents) => set('openingCents', cents)}
           />
@@ -255,7 +265,7 @@ function AccountForm({
             <MoneyField
               label="Saldo inicial"
               hint="O saldo que a conta tem hoje no banco."
-              error={errors.openingBalance?.[0]}
+              error={errors.openingBalance}
               valueCents={form.openingCents}
               onChangeCents={(cents) => set('openingCents', cents)}
             />
@@ -272,7 +282,7 @@ function AccountForm({
         )
       ) : null}
 
-      <Field label="Banco ou emissor" error={errors.issuerKey?.[0]} htmlFor="account-issuer">
+      <Field label="Banco ou emissor" error={errors.issuerKey} htmlFor="account-issuer">
         <div id="account-issuer">
           <BrandPicker
             value={form.issuerKey}
@@ -284,7 +294,7 @@ function AccountForm({
       </Field>
 
       {isCard ? (
-        <Field label="Bandeira" error={errors.networkKey?.[0]} htmlFor="account-network">
+        <Field label="Bandeira" error={errors.networkKey} htmlFor="account-network">
           <div id="account-network">
             <BrandPicker
               value={form.networkKey}
@@ -294,6 +304,12 @@ function AccountForm({
             />
           </div>
         </Field>
+      ) : null}
+
+      {message ? (
+        <Banner tone="out" title="Não foi possível salvar">
+          {message}
+        </Banner>
       ) : null}
 
       <div className="flex flex-col gap-2">

@@ -1,7 +1,7 @@
 ---
 estado: vigente (primitivos da F0-04 implementados; TabBar, Fab, CardCarousel, InboxCard, Hero, StatusPill, Sparkline e gráficos seguem planejados)
 fonte: src/components/fc/
-ultima-revisao: FC2-EX-26 2026-12-29
+ultima-revisao: FC2-EX-30 2026-12-29
 ---
 
 # Catálogo de componentes
@@ -118,7 +118,7 @@ Painel modal inferior (captura, edição, filtros), sobre Base UI Dialog.
 ## Field e MoneyField
 
 - `Field`: `label`, `error`, `hint`, `children` (nó, ou função que recebe `{ id, 'aria-describedby', 'aria-invalid' }`), `htmlFor`. Erro tem `role="alert"`.
-- `MoneyField`: `label`, `error`, `hint`, `valueCents`, `onChangeCents`, `name`, `placeholder`, `disabled`, `required`, `autoFocus`. Envolve `ui/money-input` (`inputMode="decimal"`), fonte >= 16px, prefixo "R$", altura >= 44px. Estado local em texto (não sobrescreve a digitação); não aceita negativo (o tipo do lançamento define o sinal); usa `parseMoneyToCents`.
+- `MoneyField`: `label`, `error`, `hint`, `valueCents`, `onChangeCents`, `name`, `placeholder`, `disabled`, `required`, `autoFocus`. Campo de texto em pt-BR (`1.234,56`, `inputMode="decimal"`), fonte >= 16px, prefixo "R$", altura >= 44px. Estado local em texto (não sobrescreve a digitação; formata ao sair); não aceita negativo (o tipo do lançamento define o sinal); usa `parseBrlToCents` (com vírgula, o ponto é milhar; sem vírgula, um único ponto com até 2 casas é decimal). Texto ilegível vale 0 centavos.
 
 ## Shell de navegação
 

@@ -3,8 +3,8 @@
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
-import { MoneyInput } from '@/components/ui/money-input'
-import { formatCentsToInput, parseMoneyToCents } from '@/lib/money'
+import { Input } from '@/components/ui/input'
+import { acceptMoneyTyping, formatCentsToBrlInput, parseBrlToCents } from '@/lib/money'
 
 export type FieldControlProps = {
   id: string
@@ -37,7 +37,11 @@ export function Field({ label, error, hint, children, htmlFor, className }: Fiel
   }
 
   return (
-    <div data-slot="field" className={cn('flex flex-col gap-2', className)}>
+    <div
+      data-slot="field"
+      data-invalid={error ? true : undefined}
+      className={cn('flex flex-col gap-2', className)}
+    >
       <label htmlFor={id} className="fc-text-label text-fc-text-2">
         {label}
       </label>
@@ -55,6 +59,22 @@ export function Field({ label, error, hint, children, htmlFor, className }: Fiel
   )
 }
 
+/**
+ * Traz à vista o primeiro campo com erro (ou o aviso geral) dentro do elemento que recebe o
+ * `ref`. Roda a cada troca de `signal`: passe o objeto de erros, novo a cada envio.
+ */
+export function useRevealError<T extends HTMLElement>(signal: unknown) {
+  const ref = React.useRef<T>(null)
+  React.useEffect(() => {
+    const root = ref.current
+    const target =
+      root?.querySelector('[data-invalid]') ??
+      root?.querySelector('[data-slot="banner"][data-tone="out"]')
+    target?.scrollIntoView({ block: 'nearest' })
+  }, [signal])
+  return ref
+}
+
 export type MoneyFieldProps = Omit<FieldProps, 'children' | 'htmlFor'> & {
   /** Valor em centavos (Int, ADR-002). */
   valueCents: number
@@ -67,9 +87,9 @@ export type MoneyFieldProps = Omit<FieldProps, 'children' | 'htmlFor'> & {
 }
 
 /**
- * Campo de valor em reais que expõe centavos. Envolve `ui/money-input` (`inputMode="decimal"`),
- * fonte >= 16px (sem zoom do iOS), prefixo "R$" e número tabular. Valores negativos não são
- * digitáveis (o tipo do lançamento define o sinal).
+ * Campo de valor em reais, no formato pt-BR (`1.234,56`), que expõe centavos. Texto com
+ * `inputMode="decimal"`, fonte >= 16px (sem zoom do iOS), prefixo "R$" e número tabular. Valores
+ * negativos não são digitáveis (o tipo do lançamento define o sinal).
  */
 export function MoneyField({
   valueCents,
@@ -84,14 +104,16 @@ export function MoneyField({
   required,
   autoFocus,
 }: MoneyFieldProps) {
-  const [text, setText] = React.useState(() => (valueCents ? formatCentsToInput(valueCents) : ''))
+  const [text, setText] = React.useState(() =>
+    valueCents ? formatCentsToBrlInput(valueCents) : '',
+  )
   const [lastExternal, setLastExternal] = React.useState(valueCents)
 
   // Sincroniza quando o pai muda o valor por fora, sem sobrescrever o que está sendo digitado.
   if (valueCents !== lastExternal) {
     setLastExternal(valueCents)
-    if (valueCents !== parseMoneyToCents(text)) {
-      setText(valueCents ? formatCentsToInput(valueCents) : '')
+    if (valueCents !== (parseBrlToCents(text) ?? 0)) {
+      setText(valueCents ? formatCentsToBrlInput(valueCents) : '')
     }
   }
 
@@ -105,21 +127,30 @@ export function MoneyField({
           >
             R$
           </span>
-          <MoneyInput
+          <Input
             {...control}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            maxLength={20}
             name={name}
-            allowZero
             placeholder={placeholder}
             disabled={disabled}
             required={required}
             autoFocus={autoFocus}
             value={text}
             onChange={(event) => {
-              const raw = event.currentTarget.value
+              // Letra, sinal ou lixo colado: ignora a alteração (não monta número com o resto).
+              const raw = acceptMoneyTyping(event.currentTarget.value)
+              if (raw === null) return
               setText(raw)
-              const cents = parseMoneyToCents(raw)
+              const cents = parseBrlToCents(raw) ?? 0
               setLastExternal(cents)
               onChangeCents(cents)
+            }}
+            onBlur={() => {
+              const cents = parseBrlToCents(text)
+              if (cents !== null) setText(formatCentsToBrlInput(cents))
             }}
             className={cn(
               'h-fc-touch min-h-fc-touch rounded-fc-sm border-fc-rim bg-fc-glass pr-4 pl-11',

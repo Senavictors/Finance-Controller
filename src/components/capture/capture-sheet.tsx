@@ -159,6 +159,7 @@ export function CaptureSheet() {
             ref={attachInput}
             type="text"
             aria-label="O que você quer lançar?"
+            aria-invalid={view?.amountTooBig || undefined}
             placeholder="mercado 45,90 nubank ontem"
             value={state.text}
             onChange={(event) => changeText(event.currentTarget.value)}
@@ -170,7 +171,7 @@ export function CaptureSheet() {
             spellCheck={false}
             enterKeyHint="send"
             // `fc-text-h2` tem 22px: acima dos 16px em que o iOS daria zoom.
-            className="fc-text-h2 rounded-fc-md border-fc-rim bg-fc-glass text-fc-text placeholder:text-fc-text-3 focus-visible:border-fc-iris min-h-14 w-full min-w-0 border px-4 outline-none"
+            className="fc-text-h2 rounded-fc-md border-fc-rim bg-fc-glass text-fc-text placeholder:text-fc-text-3 focus-visible:border-fc-iris aria-invalid:border-fc-out min-h-14 w-full min-w-0 border px-4 outline-none"
           />
 
           {error && (!context || !memory) ? (

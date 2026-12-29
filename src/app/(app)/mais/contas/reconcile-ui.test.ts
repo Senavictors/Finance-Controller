@@ -55,6 +55,13 @@ describe('campo de valor', () => {
     const zero = { ...form, cents: 0, typed: isAmountTyped('0') }
     expect(buildReconcileBody('CHECKING', zero, today)?.bankBalance).toBe(0)
   })
+
+  it('texto ilegível não vira saldo zero', () => {
+    for (const raw of ['abc', '.', ',', '1,234.56', '12,50,', '.234,56', '   ']) {
+      expect(isAmountTyped(raw)).toBe(false)
+    }
+    expect(isAmountTyped('R$ 0,00')).toBe(true)
+  })
 })
 
 describe('summarizePreview', () => {

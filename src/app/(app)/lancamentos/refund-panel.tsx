@@ -10,7 +10,7 @@ import {
   RefundTag,
   REFUND_SITUATION_LABEL,
 } from '@/components/fc'
-import { MoneyField } from '@/components/fc/field'
+import { MoneyField, useRevealError } from '@/components/fc/field'
 import { Money } from '@/components/fc/privacy/sensitive'
 import { shortDay } from '@/lib/period'
 import type { RefundLineDto, RefundLinkDto } from '@/server/modules/ledger/http/refund-route'
@@ -107,7 +107,8 @@ function ExpensePicker({
 
 /** Reembolso: as partes, o que falta ligar e o campo de valor. */
 function Parts(props: RefundPanelViewProps) {
-  const { links, picking, busy, draft, onDraft, onSaveDraft, onUnlink, onOpenTxn } = props
+  const { links, picking, busy, error, draft, onDraft, onSaveDraft, onUnlink, onOpenTxn } = props
+  const draftRef = useRevealError<HTMLFormElement>(error)
   return (
     <div className="flex w-full flex-col gap-2">
       {links.parts.length > 0 ? (
@@ -143,6 +144,7 @@ function Parts(props: RefundPanelViewProps) {
       ) : null}
       {draft ? (
         <form
+          ref={draftRef}
           className="flex flex-col gap-2"
           onSubmit={(event) => {
             event.preventDefault()
@@ -152,6 +154,7 @@ function Parts(props: RefundPanelViewProps) {
           <MoneyField
             key={draft.expense.id}
             label={`Valor em ${draft.expense.description}`}
+            error={error ?? undefined}
             valueCents={draft.cents}
             onChangeCents={(cents) => onDraft?.({ ...draft, cents })}
           />
@@ -183,13 +186,14 @@ function Parts(props: RefundPanelViewProps) {
 
 /** Vínculos do lançamento aberto. Sem estorno nem vínculo, não aparece nada. */
 export function RefundPanelView(props: RefundPanelViewProps) {
-  const { links, picking, busy, error, onPick, onLink, onUnlink, onOpenTxn } = props
+  const { links, picking, busy, error, draft, onPick, onLink, onUnlink, onOpenTxn } = props
   // Havendo vínculo, o desvincular aparece mesmo que o papel não seja reconhecido.
   const linked = links.refundOf !== null || links.parts.length > 0
   if (!links.role && !linked && links.refunds.length === 0) return null
   return (
     <section className="flex flex-col gap-3" aria-label="Estorno">
-      {error ? (
+      {/* Com um valor em edição, o erro aparece no campo. */}
+      {error && !(links.divisible && draft) ? (
         <Banner tone="out" title="Não foi possível concluir">
           {error}
         </Banner>

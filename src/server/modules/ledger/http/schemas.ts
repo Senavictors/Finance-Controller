@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 import { MAX_ABS_AMOUNT } from '../domain/types'
 
 /**
@@ -13,13 +14,13 @@ const centsAbs = z
   .number({ message: 'Valor inválido' })
   .int('O valor deve ser inteiro, em centavos')
   .min(1, 'O valor deve ser maior que zero')
-  .max(MAX_ABS_AMOUNT, 'Valor acima do limite')
+  .max(MAX_ABS_AMOUNT, maxValueMessage(MAX_ABS_AMOUNT))
 
 const centsSigned = z
   .number({ message: 'Valor inválido' })
   .int('O valor deve ser inteiro, em centavos')
-  .min(-MAX_ABS_AMOUNT, 'Valor abaixo do limite')
-  .max(MAX_ABS_AMOUNT, 'Valor acima do limite')
+  .min(-MAX_ABS_AMOUNT, maxValueMessage(MAX_ABS_AMOUNT))
+  .max(MAX_ABS_AMOUNT, maxValueMessage(MAX_ABS_AMOUNT))
   .refine((v) => v !== 0, 'O valor não pode ser zero')
 
 const id = z.string().min(1).max(64)

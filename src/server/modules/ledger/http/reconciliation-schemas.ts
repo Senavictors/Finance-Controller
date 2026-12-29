@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 import { MAX_ABS_AMOUNT } from '../domain/types'
 
 /** `GET /api/accounts/[id]/balance-as-of`. */
@@ -19,8 +20,8 @@ export const suspectsSchema = z
     bankBalance: z
       .number({ message: 'Informe o saldo em centavos.' })
       .int('O saldo deve ser inteiro, em centavos.')
-      .min(-MAX_ABS_AMOUNT, 'Saldo abaixo do limite.')
-      .max(MAX_ABS_AMOUNT, 'Saldo acima do limite.'),
+      .min(-MAX_ABS_AMOUNT, maxValueMessage(MAX_ABS_AMOUNT))
+      .max(MAX_ABS_AMOUNT, maxValueMessage(MAX_ABS_AMOUNT)),
   })
   .strict()
 
@@ -31,8 +32,8 @@ export const reconcileSchema = z
     bankBalance: z
       .number({ message: 'Informe o saldo em centavos.' })
       .int('O saldo deve ser inteiro, em centavos.')
-      .min(-MAX_ABS_AMOUNT, 'Saldo abaixo do limite.')
-      .max(MAX_ABS_AMOUNT, 'Saldo acima do limite.'),
+      .min(-MAX_ABS_AMOUNT, maxValueMessage(MAX_ABS_AMOUNT))
+      .max(MAX_ABS_AMOUNT, maxValueMessage(MAX_ABS_AMOUNT)),
     createAdjustment: z.boolean({ message: 'Use true ou false.' }).optional(),
     note: z.string().trim().max(2000, 'Observação longa demais.').optional(),
   })

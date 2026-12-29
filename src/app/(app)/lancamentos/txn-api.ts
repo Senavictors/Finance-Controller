@@ -2,13 +2,16 @@
  * Chamadas finas às rotas `/api/transactions/[id]`: a tela só manda o corpo e mostra a
  * resposta, com a mensagem de erro sempre em pt-BR.
  */
+import { ptMessage } from '@/lib/api-errors'
 import { periodFetch, type PeriodContext } from '@/lib/period-fetch'
 import type { TransactionDto } from '@/server/modules/ledger/http/dto'
 import type { RefundLinkDto } from '@/server/modules/ledger/http/refund-route'
 
 import type { TxnPatchBody } from './txn-edit'
 
-export type TxnApiResult<T = null> = { ok: true; data: T } | { ok: false; error: string }
+export type TxnApiResult<T = null> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; details?: unknown }
 
 const OFFLINE = 'Sem conexão. Tente novamente.'
 const GENERIC = 'Não foi possível concluir. Tente novamente.'
@@ -22,7 +25,9 @@ export function apiErrorMessage(status: number, body: unknown): string {
   }
   if (status === 401) return 'Sua sessão expirou. Entre de novo.'
   if (data.code === 'VALIDATION_FAILED') {
-    const messages = Object.values(data.details ?? {}).flatMap((list) => list ?? [])
+    const messages = Object.values(data.details ?? {}).flatMap((list) =>
+      (list ?? []).map(ptMessage),
+    )
     return messages.length > 0 ? messages.join('. ') : 'Confira os campos e tente de novo.'
   }
   // Erros de domínio do ledger já vêm em pt-BR; 500 e afins não.
@@ -103,7 +108,14 @@ export async function patchTxn(id: string, body: TxnPatchBody): Promise<TxnApiRe
     body: JSON.stringify(body),
   })
   if (!response) return { ok: false, error: OFFLINE }
-  if (!response.ok) return { ok: false, error: apiErrorMessage(response.status, response.body) }
+  if (!response.ok) {
+    const { details } = response.body as { details?: unknown }
+    return {
+      ok: false,
+      error: apiErrorMessage(response.status, response.body),
+      ...(details ? { details } : {}),
+    }
+  }
   return { ok: true, data: null }
 }
 

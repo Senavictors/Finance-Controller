@@ -56,7 +56,7 @@ export type { EmptyStateProps } from './empty-state'
 export { Banner } from './banner'
 export type { BannerProps, BannerTone } from './banner'
 
-export { Field, MoneyField } from './field'
+export { Field, MoneyField, useRevealError } from './field'
 export type { FieldProps, FieldControlProps, MoneyFieldProps } from './field'
 
 export {

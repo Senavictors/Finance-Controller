@@ -1,8 +1,9 @@
 import { z } from 'zod'
 
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 
-import { ACCOUNT_TYPES } from '../domain/types'
+import { ACCOUNT_TYPES, MAX_CENTS } from '../domain/types'
 import { validateAccountFields, validateOpeningBalance } from '../domain/validation'
 
 /**
@@ -15,6 +16,8 @@ import { validateAccountFields, validateOpeningBalance } from '../domain/validat
 const cents = z
   .number({ message: 'Informe um valor em centavos.' })
   .int('Use um valor inteiro, em centavos.')
+  .min(-MAX_CENTS, { message: maxValueMessage(MAX_CENTS), abort: true })
+  .max(MAX_CENTS, { message: maxValueMessage(MAX_CENTS), abort: true })
 const day = z.number({ message: 'Informe um dia do mês.' }).int('Use um número inteiro.')
 const key = z
   .string({ message: 'Valor inválido.' })

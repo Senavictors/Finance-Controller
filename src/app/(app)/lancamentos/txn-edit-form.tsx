@@ -2,7 +2,8 @@
 
 import * as React from 'react'
 
-import { Banner, Button, Field, MoneyField, Segmented } from '@/components/fc'
+import { Banner, Button, Field, MoneyField, Segmented, useRevealError } from '@/components/fc'
+import { placeErrors, type PlacedErrors } from '@/lib/api-errors'
 
 import {
   buildPatch,
@@ -12,10 +13,17 @@ import {
   type CategoryChoice,
   type TxnDetail,
   type TxnForm,
-  type TxnFormErrors,
   type TxnPatchBody,
 } from './txn-edit'
 import type { TxnApiResult } from './txn-api'
+
+/** Nome no corpo do `PATCH` -> campo do formulário. */
+const FIELD_MAP = {
+  description: 'description',
+  amount: 'amount',
+  categoryId: 'category',
+  date: 'date',
+}
 
 // Sem `fc-text-*` (15px): os campos herdam os >= 16px do `globals.css`, sem zoom do iOS.
 const INPUT_CLASS =
@@ -48,49 +56,35 @@ export function TxnEditForm({
 }: TxnEditFormProps) {
   const rules = editRules(txn)
   const [form, setForm] = React.useState<TxnForm>(() => formFromDetail(txn))
-  const [errors, setErrors] = React.useState<TxnFormErrors>({})
-  const [message, setMessage] = React.useState<string | null>(null)
+  const [failure, setFailure] = React.useState<PlacedErrors>({ fields: {}, message: null })
   const [saving, setSaving] = React.useState(false)
-  const bannerRef = React.useRef<HTMLDivElement>(null)
-
-  // O botão fica no fim: leva o erro à vista.
-  React.useEffect(() => {
-    if (message) bannerRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [message])
+  const formRef = useRevealError<HTMLFormElement>(failure)
+  const { fields: errors, message } = failure
 
   const set = <K extends keyof TxnForm>(key: K, value: TxnForm[K]) =>
     setForm((current) => ({ ...current, [key]: value }))
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setMessage(null)
     const patch = buildPatch(txn, form)
-    setErrors(patch.ok ? {} : patch.errors)
+    setFailure({ fields: patch.ok ? {} : patch.errors, message: null })
     if (!patch.ok) return
     if (!patch.body) return onClose()
 
     setSaving(true)
     const result = await save(patch.body)
     setSaving(false)
-    if (!result.ok) return setMessage(result.error)
+    if (!result.ok) return setFailure(placeErrors(result, FIELD_MAP))
     onSaved()
   }
 
   const canSave = Object.values(rules.editable).some(Boolean)
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
       {rules.notices.map((notice) => (
         <Banner key={notice} tone="info" title={notice} />
       ))}
-      {message ? (
-        <div ref={bannerRef}>
-          <Banner tone="out" title="Não foi possível salvar">
-            {message}
-          </Banner>
-        </div>
-      ) : null}
-
       <Field label="Descrição" error={errors.description}>
         {(control) => (
           <input
@@ -117,7 +111,7 @@ export function TxnEditForm({
       />
 
       {rules.showCategory ? (
-        <Field label="Categoria">
+        <Field label="Categoria" error={errors.category}>
           {(control) => (
             <select
               {...control}
@@ -163,6 +157,12 @@ export function TxnEditForm({
             onChange={(value) => set('status', value)}
           />
         </fieldset>
+      ) : null}
+
+      {message ? (
+        <Banner tone="out" title="Não foi possível salvar">
+          {message}
+        </Banner>
       ) : null}
 
       <div className="flex flex-col gap-2">

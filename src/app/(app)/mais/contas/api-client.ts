@@ -23,10 +23,13 @@ export async function callApi(method: string, url: string, body?: unknown): Prom
     })
     const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
     if (response.ok) return { ok: true, data }
+    // 401 e 5xx podem vir em inglês de um mapeador genérico.
+    const fallback = 'Não foi possível concluir a ação.'
+    const message = typeof data.error === 'string' && response.status < 500 ? data.error : fallback
     return {
       ok: false,
       status: response.status,
-      error: typeof data.error === 'string' ? data.error : 'Não foi possível concluir a ação.',
+      error: response.status === 401 ? 'Sua sessão expirou. Entre de novo.' : message,
       code: typeof data.code === 'string' ? data.code : undefined,
       details: data.details as Record<string, string[] | undefined> | undefined,
     }

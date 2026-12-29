@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 import { MAX_INSTALLMENTS } from '@/server/modules/cards'
 
 const id = z.string().min(1).max(64)
@@ -8,7 +9,7 @@ const draftShape = z.object({
   clientRequestId: z.uuid('Identificador da captura deve ser um UUID'),
   kind: z.enum(['EXPENSE', 'INCOME', 'TRANSFER']),
   isRefund: z.boolean().default(false),
-  amountCents: z.number().int().positive().max(2_000_000_000),
+  amountCents: z.number().int().positive().max(2_000_000_000, maxValueMessage(2_000_000_000)),
   installments: z
     .object({ count: z.number().int().min(2).max(MAX_INSTALLMENTS) })
     .nullable()

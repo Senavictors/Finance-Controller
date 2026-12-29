@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 import { MAX_GOAL_NAME } from '../domain/rules'
 import { GOAL_KINDS, MAX_GOAL_CENTS } from '../domain/types'
 
@@ -7,7 +8,9 @@ import { GOAL_KINDS, MAX_GOAL_CENTS } from '../domain/types'
 
 const id = z.string().min(1).max(64)
 const cents = z.number({ message: 'Valor inválido' }).int('Use centavos inteiros')
-const positiveCents = cents.min(1, 'O valor deve ser maior que zero').max(MAX_GOAL_CENTS)
+const positiveCents = cents
+  .min(1, 'O valor deve ser maior que zero')
+  .max(MAX_GOAL_CENTS, maxValueMessage(MAX_GOAL_CENTS))
 const name = z.string().trim().min(1, 'Informe o nome').max(MAX_GOAL_NAME)
 const notes = z.string().trim().max(500).nullish()
 
@@ -39,8 +42,8 @@ export const updateGoalSchema = z
 export const contributionSchema = z
   .object({
     amountCents: cents
-      .min(-MAX_GOAL_CENTS)
-      .max(MAX_GOAL_CENTS)
+      .min(-MAX_GOAL_CENTS, maxValueMessage(MAX_GOAL_CENTS))
+      .max(MAX_GOAL_CENTS, maxValueMessage(MAX_GOAL_CENTS))
       .refine((value) => value !== 0, { message: 'O valor não pode ser zero' }),
     date: localDateSchema().optional(),
     linkTransfer: z.boolean().optional(),

@@ -43,7 +43,7 @@ export function mapErrorToHttp(error: unknown): HttpErrorMapping {
     return {
       status: 400,
       body: {
-        error: 'Validation failed',
+        error: 'Dados inválidos',
         code: 'VALIDATION_FAILED',
         details: error.flatten().fieldErrors as Record<string, string[] | undefined>,
       },

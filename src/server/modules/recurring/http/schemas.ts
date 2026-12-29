@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localDateSchema } from '@/lib/dates'
+import { maxValueMessage } from '@/lib/money'
 import { SERIES_KINDS } from '../domain/series'
 
 const id = z.string().min(1).max(64)
@@ -9,7 +10,7 @@ const amount = z
   .number({ message: 'Valor inválido' })
   .int('O valor deve ser inteiro, em centavos')
   .min(1, 'O valor deve ser maior que zero')
-  .max(2_000_000_000, 'Valor acima do limite')
+  .max(2_000_000_000, maxValueMessage(2_000_000_000))
 const dayOfMonth = z.union([z.number().int().min(1).max(31), z.literal('LAST')])
 
 const fields = {

@@ -6,6 +6,8 @@ import { Button, Chip, Field, MoneyField, Sheet } from '@/components/fc'
 import type { PlanView } from '@/server/modules/budget'
 import type { SeriesView } from '@/server/modules/recurring'
 
+import type { ApiFailure } from '@/lib/api-errors'
+
 import { ErrorBanner, useSubmit } from './form-kit'
 
 import {
@@ -29,13 +31,25 @@ const FREQUENCIES: { value: RecurringFrequency; label: string }[] = [
   { value: 'YEARLY', label: 'Anual' },
 ]
 
-type Save = (body: Record<string, unknown>) => Promise<string | null>
+/** Nome no corpo da API -> campo do formulário. */
+const FIELD_MAP = {
+  name: 'name',
+  amount: 'amount',
+  accountId: 'accountId',
+  toAccountId: 'toAccountId',
+  categoryId: 'categoryId',
+  rrule: 'rrule',
+  dayOfMonth: 'rrule',
+  dtstart: 'dtstart',
+}
+
+type Save = (body: Record<string, unknown>) => Promise<ApiFailure | null>
 /** Edição: recebe só o que mudou e os valores anteriores (Desfazer). */
 export type SaveSeries = (
   series: SeriesView,
   patch: Record<string, unknown>,
   previous: Record<string, unknown>,
-) => Promise<string | null>
+) => Promise<ApiFailure | null>
 
 export function RecurringSheet({
   open,
@@ -53,11 +67,11 @@ export function RecurringSheet({
   series?: SeriesView | null
   /** Criação já preenchida (sugestão detectada); `key` remonta o formulário. */
   initial?: { key: string; form: RecurringFormState }
-  /** Devolve a mensagem de erro, ou `null` quando salvou. */
+  /** Devolve o erro da API, ou `null` quando salvou. */
   onSave: Save
   onUpdate: SaveSeries
 }) {
-  const close = (error: string | null) => {
+  const close = (error: ApiFailure | null) => {
     if (error === null) onOpenChange(false)
     return error
   }
@@ -98,8 +112,8 @@ export function RecurringForm({
       ? formFromSeries(series)
       : (initial ?? emptyRecurringForm(plan.today, plan.accounts[0]?.id ?? '')),
   )
-  const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
-  const { saving, message, setMessage, submit: send } = useSubmit()
+  const { saving, errors, message, fail, submit: send, formRef } = useSubmit(FIELD_MAP)
+  const dayField = form.frequency === 'MONTHLY_DAY'
 
   const set = <K extends keyof RecurringFormState>(key: K, value: RecurringFormState[K]) =>
     setForm((current) => ({ ...current, [key]: value }))
@@ -129,24 +143,19 @@ export function RecurringForm({
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setMessage(null)
     if (series) {
       const result = buildSeriesPatch(series, form)
-      setErrors(result.ok ? {} : result.errors)
-      if (!result.ok) return
+      if (!result.ok) return fail(result.errors)
       void send(() => onUpdate(series, result.patch, result.previous))
       return
     }
     const result = buildRecurringBody(form)
-    setErrors(result.ok ? {} : result.errors)
-    if (!result.ok) return
+    if (!result.ok) return fail(result.errors)
     void send(() => onSave(result.body))
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-      <ErrorBanner message={message} />
-
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
       <Field label="Nome" error={errors.name}>
         {(control) => (
           <input
@@ -214,7 +223,7 @@ export function RecurringForm({
           )}
         </Field>
       ) : (
-        <Field label="Categoria">
+        <Field label="Categoria" error={errors.categoryId}>
           {(control) => (
             <select
               {...control}
@@ -236,7 +245,11 @@ export function RecurringForm({
         </Field>
       )}
 
-      <Field label="Frequência" htmlFor="recurring-frequency" error={errors.rrule}>
+      <Field
+        label="Frequência"
+        htmlFor="recurring-frequency"
+        error={dayField ? undefined : errors.rrule}
+      >
         <div
           id="recurring-frequency"
           role="group"
@@ -256,7 +269,7 @@ export function RecurringForm({
       </Field>
 
       {form.frequency === 'MONTHLY_DAY' ? (
-        <Field label="Dia do mês" hint={hint ?? undefined}>
+        <Field label="Dia do mês" error={errors.rrule} hint={hint ?? undefined}>
           {(control) => (
             <input
               {...control}
@@ -318,6 +331,7 @@ export function RecurringForm({
         Confirmar automaticamente
       </label>
 
+      <ErrorBanner message={message} />
       <Button type="submit" size="lg" loading={saving}>
         Salvar
       </Button>

@@ -1,6 +1,7 @@
 'use client'
 
 import { Button, Sheet } from '@/components/fc'
+import type { ApiFailure } from '@/lib/api-errors'
 
 import { ErrorBanner, useSubmit } from './form-kit'
 
@@ -8,8 +9,8 @@ export interface Confirmation {
   title: string
   description: string
   confirmLabel: string
-  /** Devolve a mensagem de erro, ou `null` quando concluiu. */
-  run: () => Promise<string | null>
+  /** Devolve o erro da API, ou `null` quando concluiu. */
+  run: () => Promise<ApiFailure | null>
 }
 
 /** Segundo passo das ações que apagam ou arquivam. `null`: fechada. */

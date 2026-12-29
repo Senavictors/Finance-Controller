@@ -246,7 +246,7 @@ describe('linhas, flex e confirmação', () => {
       flexCents: 90_000,
       cushionCents: 5_000,
       expectedIncomeCents: null,
-      onSave: async () => true,
+      onSave: save,
     })
     expect(out).toContain('Colchão')
     expect(out).toContain('Renda esperada')

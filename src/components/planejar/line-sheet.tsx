@@ -5,8 +5,13 @@ import { useState } from 'react'
 import { Button, Chip, Field, MoneyField, Sheet } from '@/components/fc'
 import type { BudgetBucket, BudgetLineView, PlanView } from '@/server/modules/budget'
 
+import type { ApiFailure } from '@/lib/api-errors'
+
 import { ErrorBanner, useSubmit } from './form-kit'
 import { BUCKET_LABEL, INPUT_CLASS } from './ui'
+
+/** Nome no corpo da API -> campo do formulário. */
+const FIELD_MAP = { categoryId: 'category', label: 'label', plannedCents: 'amount' }
 
 const BUCKETS: BudgetBucket[] = ['FIXED', 'NON_MONTHLY', 'FLEX']
 
@@ -23,7 +28,7 @@ export interface LineBody {
   plannedCents: number
 }
 
-export type SaveLine = (line: BudgetLineView | null, body: LineBody) => Promise<string | null>
+export type SaveLine = (line: BudgetLineView | null, body: LineBody) => Promise<ApiFailure | null>
 
 interface LineProps {
   /** `null`: cria. */
@@ -64,7 +69,7 @@ export function LineForm({ line, lines, categories, onSave }: LineProps) {
   const [categoryId, setCategoryId] = useState(line?.categoryId ?? '')
   const [label, setLabel] = useState(line?.label ?? '')
   const [plannedCents, setPlannedCents] = useState(line?.plannedCents ?? 0)
-  const { saving, message, setMessage, submit } = useSubmit()
+  const { saving, errors, message, fail, submit, formRef } = useSubmit(FIELD_MAP)
 
   const used = new Set(lines.filter((item) => item.id !== line?.id).map((item) => item.categoryId))
   const options = categories.filter(
@@ -74,20 +79,20 @@ export function LineForm({ line, lines, categories, onSave }: LineProps) {
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
         const name = label.trim() || categoryName
-        if (bucket === 'FLEX' && !categoryId) return setMessage('Escolha a categoria.')
-        if (!name) return setMessage('Informe o nome ou escolha uma categoria.')
-        if (plannedCents <= 0) return setMessage('Informe o valor.')
+        if (bucket === 'FLEX' && !categoryId) return fail({ category: 'Escolha a categoria.' })
+        if (!name) return fail({ label: 'Informe o nome ou escolha uma categoria.' })
+        if (plannedCents <= 0) return fail({ amount: 'Informe o valor.' })
         void submit(() =>
           onSave(line, { bucket, categoryId: categoryId || null, label: name, plannedCents }),
         )
       }}
     >
-      <ErrorBanner message={message} />
       <div role="group" aria-label="Tipo de linha" className="flex flex-wrap gap-2">
         {BUCKETS.map((option) => (
           <Chip key={option} selected={bucket === option} onPress={() => setBucket(option)}>
@@ -96,7 +101,7 @@ export function LineForm({ line, lines, categories, onSave }: LineProps) {
         ))}
       </div>
       <p className="fc-text-sub text-fc-text-2">{BUCKET_HINT[bucket]}</p>
-      <Field label="Categoria">
+      <Field label="Categoria" error={errors.category}>
         {(control) => (
           <select
             {...control}
@@ -116,7 +121,7 @@ export function LineForm({ line, lines, categories, onSave }: LineProps) {
           </select>
         )}
       </Field>
-      <Field label="Nome" hint="Vazio usa o nome da categoria.">
+      <Field label="Nome" error={errors.label} hint="Vazio usa o nome da categoria.">
         {(control) => (
           <input
             {...control}
@@ -132,9 +137,11 @@ export function LineForm({ line, lines, categories, onSave }: LineProps) {
       </Field>
       <MoneyField
         label={bucket === 'NON_MONTHLY' ? 'Valor por ano' : 'Valor no ciclo'}
+        error={errors.amount}
         valueCents={plannedCents}
         onChangeCents={setPlannedCents}
       />
+      <ErrorBanner message={message} />
       <Button type="submit" size="lg" loading={saving}>
         Salvar
       </Button>

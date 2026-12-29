@@ -61,7 +61,7 @@ describe('achados da revisão de QA (FC2-F2-04)', () => {
     const result = view('loja 21000000 nubank')
     expect(result.canSave).toBe(false)
     expect(result.body).toBeNull()
-    expect(result.warnings).toContain('Valor acima do limite aceito: confira o número')
+    expect(result.warnings).toContain('Valor máximo: R$ 20.000.000,00. Confira o número.')
   })
 
   it('valor no teto ainda é aceito', () => {

@@ -96,14 +96,14 @@ export function PlanningView({
     router.refresh()
   }
 
-  /** Chama a rota e, no sucesso, avisa e recarrega. Devolve a mensagem de erro ou `null`. */
+  /** Chama a rota e, no sucesso, avisa e recarrega. Devolve o erro da API ou `null`. */
   async function mutate(
     request: () => Promise<ApiResult>,
     message: string,
     undo?: (result: ApiResult) => Promise<ApiResult>,
   ) {
     const result = await request()
-    if (!result.ok) return result.error
+    if (!result.ok) return result
     done(message, undo && (() => undo(result)))
     return null
   }
@@ -119,17 +119,14 @@ export function PlanningView({
     setBusyFlex(true)
     const result = await callApi('PUT', '/api/budget', values)
     setBusyFlex(false)
-    if (!result.ok) {
-      toast({ message: result.error, tone: 'error' })
-      return false
-    }
+    if (!result.ok) return result
     done('Flex salvo.', previous ? () => callApi('PUT', '/api/budget', previous) : undefined)
-    return true
+    return null
   }
 
   async function createRecurring(body: Record<string, unknown>) {
     const result = await callApi('POST', '/api/recurring', body)
-    if (!result.ok) return result.error
+    if (!result.ok) return result
     const id = idOf(result, 'series')
     done('Recorrência criada.', id ? () => callApi('DELETE', `/api/recurring/${id}`) : undefined)
     return null
@@ -173,7 +170,7 @@ export function PlanningView({
       () => callApi('DELETE', url),
     )
     setBusyId(null)
-    if (error) toast({ message: error, tone: 'error' })
+    if (error) toast({ message: error.error, tone: 'error' })
   }
 
   async function updateGoal(
@@ -249,7 +246,7 @@ export function PlanningView({
 
   async function createGoal(body: Record<string, unknown>) {
     const result = await callApi('POST', '/api/goals', body)
-    if (!result.ok) return result.error
+    if (!result.ok) return result
     const id = idOf(result, 'goal')
     done('Meta criada.', id ? () => callApi('DELETE', `/api/goals/${id}`) : undefined)
     return null
@@ -258,7 +255,7 @@ export function PlanningView({
   async function contribute(goal: GoalView, amountCents: number) {
     const url = `/api/goals/${goal.id}/contributions`
     const result = await callApi('POST', url, { amountCents })
-    if (!result.ok) return result.error
+    if (!result.ok) return result
     done('Aporte registrado.', () => callApi('POST', url, { amountCents: -amountCents }))
     return null
   }
@@ -279,7 +276,11 @@ export function PlanningView({
           plan={plan}
           busy={busyFlex}
           onEdit={() => setFlexOpen(true)}
-          onUseSuggestion={(flexCents) => void saveFlex({ flexCents })}
+          onUseSuggestion={(flexCents) =>
+            void saveFlex({ flexCents }).then((error) => {
+              if (error) toast({ message: error.error, tone: 'error' })
+            })
+          }
         />
         <LinesSection
           budget={budget}
