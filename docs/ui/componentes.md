@@ -1,7 +1,7 @@
 ---
 estado: vigente (primitivos da F0-04 implementados; TabBar, Fab, CardCarousel, InboxCard, Hero, StatusPill, Sparkline e gráficos seguem planejados)
 fonte: src/components/fc/
-ultima-revisao: FC2-F1-08 2026-10-06
+ultima-revisao: FC2-EX-26 2026-12-29
 ---
 
 # Catálogo de componentes
@@ -40,6 +40,7 @@ Decoração da tela Hoje.
 - `tone="auto"`: positivo `--fc-in`, negativo `--fc-out`, zero `--fc-text-2`. `neutral` usa `--fc-text`.
 - `hidden`: mostra `R$ ••••`; nenhum dígito no DOM. `animate`: conta até o valor em `--fc-dur-count` (rAF, só texto); instantâneo com reduced motion.
 - Acessibilidade: texto visual `aria-hidden`, mais `sr-only` com "menos 1.234 reais e 56 centavos".
+- `size="hero"`: nunca é cortado. O primitivo mede o texto em `em` (`lib/amount-fit.ts`) e o CSS ajusta a fonte à largura do contêiner (`clamp(--fc-hero-size-min, 100cqi / em, --fc-hero-size-max)`); abaixo do piso, quebra a linha. O número usa o respiro direito do `GlassCard` (`--fc-hero-bleed`, igual ao padding: 24px no `lg`, 16px no `md`) só quando isso o mantém em 54px; encolhido, fica dentro do padding. A caixa mantém a altura de 54px, então não há salto ao ocultar. Precisa de um pai com largura própria (bloco ou coluna flex), não de um item encolhido ao conteúdo.
 - Utilitários puros (`lib/amount.ts`): `toneForCents`, `formatAmountParts`, `formatAmountText`, `describeAmount`, `clampProgress`.
 
 ## Button e IconButton

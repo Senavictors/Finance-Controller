@@ -96,6 +96,52 @@
   }
 }
 
+/* ---------- Valor em destaque: cabe no contêiner (lib/amount-fit.ts) ---------- */
+.fc-hero-amount {
+  display: flex;
+  align-items: center;
+  width: calc(100% + var(--fc-hero-bleed, 0px));
+  min-width: 0;
+  /* Altura fixa: encolher o número ou ocultá-lo não desloca o que vem abaixo. */
+  min-height: var(--fc-hero-size-max);
+}
+
+/* Respiro direito do card (igual ao padding) que o número pode usar para continuar no tamanho
+   máximo: é o espaço que ele já ocupava em 54px sem ser cortado. */
+[data-slot='glass-card'][data-padding='md'] {
+  --fc-hero-bleed: var(--fc-space-4);
+}
+
+[data-slot='glass-card'][data-padding='lg'] {
+  --fc-hero-bleed: var(--fc-space-6);
+}
+
+.fc-hero-amount > [data-slot='amount-text'] {
+  min-width: 0;
+  /* Último recurso, abaixo do piso: quebra a linha, nunca corta. */
+  overflow-wrap: anywhere;
+}
+
+@supports (font-size: 1cqi) {
+  .fc-hero-amount {
+    container-type: inline-size;
+  }
+
+  .fc-hero-amount > [data-slot='amount-text'] {
+    --fc-hero-em: var(--fc-fit-em-count, var(--fc-fit-em));
+    /* Cabe no máximo com o respiro (o termo `max()` estoura o teto do clamp): tamanho máximo.
+       Não cabe: encolhe para dentro do padding, com folga para variação da fonte. */
+    font-size: clamp(
+      var(--fc-hero-size-min),
+      calc(
+        (100cqi - var(--fc-hero-bleed, 0px) - var(--fc-space-1)) / var(--fc-hero-em) +
+          max(0px, 100cqi + 1px - var(--fc-hero-size-max) * var(--fc-hero-em)) * 999
+      ),
+      var(--fc-hero-size-max)
+    );
+  }
+}
+
 /* ---------- Skeleton ---------- */
 .fc-skeleton {
   position: relative;

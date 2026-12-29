@@ -82,6 +82,8 @@
   --fc-text-label: 600 13px/1.2 var(--fc-font-ui);
   --fc-text-caption: 500 11px/1.2 var(--fc-font-mono); /* uppercase, letter-spacing .06em */
   --fc-text-amount: 600 15px/1 var(--fc-font-num); /* sempre tabular-nums */
+  --fc-hero-size-max: 54px; /* igual ao tamanho de --fc-text-hero */
+  --fc-hero-size-min: 20px; /* piso do ajuste do número principal */
 
   /* ---------- Espaço (grade de 4px) ---------- */
   --fc-space-1: 4px;

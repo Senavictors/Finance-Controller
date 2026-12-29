@@ -44,6 +44,7 @@ export function GlassCard({
   return (
     <Element
       data-slot="glass-card"
+      data-padding={padding ?? 'md'}
       className={cn(glassCardVariants({ variant, padding }), className)}
       {...props}
     />
