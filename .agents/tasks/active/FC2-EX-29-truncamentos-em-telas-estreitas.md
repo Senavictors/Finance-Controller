@@ -1,7 +1,7 @@
 ---
 id: FC2-EX-29
 title: Textos e valores cortados em telas de 320 a 412 px
-status: backlog
+status: active
 type: bug
 owner: telas-produto
 depends_on: [FC2-EX-26]
