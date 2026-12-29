@@ -223,10 +223,10 @@ describe('dispensa vale só para a própria sugestão', () => {
     expect(listed!.sugestao!.estabelecimentoId).toBe('m1')
   })
 
-  it('duas assinaturas no favorecido seguem sugeridas; a terceira cobrança é consumo', async () => {
+  it('três assinaturas de preço fixo no favorecido são sugeridas', async () => {
     const two = [...on('05', 3000), ...on('20', 9000)]
     expect(await list(makeDeps({ txns: two }).deps)).toHaveLength(2)
-    expect(await list(makeDeps({ txns: [...two, ...on('12', 20_000)] }).deps)).toEqual([])
+    expect(await list(makeDeps({ txns: [...two, ...on('12', 20_000)] }).deps)).toHaveLength(3)
   })
 })
 

@@ -142,6 +142,57 @@ describe('ruído', () => {
   })
 })
 
+describe('favorecido frequente', () => {
+  const months = ['09', '10', '11']
+  const fixed = (day: string, cents: number) =>
+    months.map((month) => txn(`2026-${month}-${day}`, cents, 'SINTETICO Loja'))
+  const loose = [
+    txn('2026-09-14', 31_000, 'SINTETICO Loja'),
+    txn('2026-10-25', 47_000, 'SINTETICO Loja'),
+    txn('2026-11-02', 63_000, 'SINTETICO Loja'),
+  ]
+
+  it('três assinaturas de preço fixo e compras avulsas dão três sugestões', () => {
+    const rows = [...fixed('05', 2000), ...fixed('12', 4000), ...fixed('20', 9000), ...loose]
+    expect(detect(rows).map((s) => s.valorTipicoCents)).toEqual([9000, 4000, 2000])
+  })
+
+  it('duas linhas de operadora dão duas sugestões', () => {
+    expect(detect([...fixed('05', 5000), ...fixed('20', 8000)])).toHaveLength(2)
+  })
+
+  it('mercado com valores variados não vira sugestão', () => {
+    const rows = months.flatMap((month, m) =>
+      ['03', '10', '17', '24'].map((day, d) =>
+        txn(`2026-${month}-${day}`, 8000 + d * 4000 + m * 500, 'SINTETICO Mercado'),
+      ),
+    )
+    expect(detect(rows)).toEqual([])
+  })
+
+  it('preço que varia mais de 1% não é sugerido; até 1% é', () => {
+    const others = [...fixed('05', 2000), ...fixed('12', 4000)]
+    const third = (cents: number) => [
+      txn('2026-09-20', 10_000, 'SINTETICO Loja'),
+      txn('2026-10-20', 10_000, 'SINTETICO Loja'),
+      txn('2026-11-20', cents, 'SINTETICO Loja'),
+    ]
+    expect(detect([...others, ...third(10_100)])).toHaveLength(3)
+    expect(detect([...others, ...third(10_101)])).toHaveLength(2)
+  })
+
+  it.each([
+    [4, 4],
+    [5, 0],
+    [6, 0],
+  ])('%i faixas fixas no mesmo favorecido dão %i sugestões', (bands, expected) => {
+    const rows = Array.from({ length: bands }, (_, i) =>
+      fixed(String(3 + i * 4).padStart(2, '0'), 1000 * 2 ** i),
+    ).flat()
+    expect(detect(rows)).toHaveLength(expected)
+  })
+})
+
 describe('anual', () => {
   const pad = txn('2026-12-18', 55, 'Zz')
 

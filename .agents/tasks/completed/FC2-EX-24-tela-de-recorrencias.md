@@ -1,7 +1,7 @@
 ---
 id: FC2-EX-24
 title: Tela de recorrências, com resumo, peso por mês e sugestões
-status: active
+status: completed
 type: feature
 owner: dominio-financeiro
 created_at: 2026-12-28
@@ -41,7 +41,7 @@ Tela Planejar > Recorrências com quatro blocos (1 resumo do ciclo; 2 lista por 
 - [x] Em dia, parou, sem dados e mudou de valor, sem escrita.
 - [x] Resumo do ciclo e peso por mês num cálculo só.
 - [x] Parte 2: tools do conector e rota.
-- [ ] Parte 3: tela.
+- [x] Parte 3: tela (verificada em navegador pelo orquestrador em 390 px e 1440 px: sem estouro, alvos >= 44 px, sem erro de console).
 
 ## Critérios escolhidos
 
@@ -312,3 +312,21 @@ Achados:
 Testes: `application/recurrence-rodada2-qa.test.ts` (4 casos `it.fails` para os achados 1, 2 (dois) e 3) e um caso novo em `http/insight-routes.test.ts`.
 
 Comandos: `lint` e `typecheck` sem erros; `npm test -- --maxWorkers=4` 288 arquivos passaram e 11 pulados (3949 passaram, 4 falhas esperadas, 104 pulados); `guard:data` 195 passaram; `prettier --check` ok nos testes. `next build` e navegador não conferidos nesta rodada; o critério "Parte 3: tela" segue desmarcado.
+
+## Correções pós-QA (2ª rodada)
+
+Feitas em 2026-12-28. `prisma/`, saldos, faturas, Flex, Disponível e relatórios não mudaram; nenhuma escrita nova. Os critérios abaixo substituem os anteriores onde divergem.
+
+1. **Dispensa antiga.** `matchDismissals` compara primeiro só os hashes de favorecido + valor exato; a `chave` só vale para a dispensa cujos valores não aparecem em sugestão alguma.
+2. **Várias assinaturas.** Favorecido frequente (mediana acima de 2 cobranças por mês) deixou de sair inteiro: sugere as faixas de preço fixo (usadas iguais dentro de 1%, no máximo 1 por mês, dia até 3). Com mais de 4 faixas assim, nenhuma. O teste que esperava o descarte com a terceira cobrança fixa passou a esperar 3 sugestões.
+3. **"Fatura <operadora>".** O nome não vale contra um gasto efetivado e categorizado, fora do cartão, ligado à série. Previsto não conta como evidência, porque só repete o cadastro.
+4. **Empréstimo sem dívida.** Parcela de dívida com série própria ativa não absorve outra série; cada parcela já absorvia uma só (agora com teste).
+5. **Falha de leitura.** A página já tratava; ganhou teste do estado de erro. Degradar por bloco não foi feito (aceito).
+
+Limites:
+
+- Duas assinaturas do mesmo favorecido com preços a menos de 15% um do outro caem na mesma faixa e não são sugeridas.
+- Assinatura em favorecido frequente que reajusta mais de 1% só volta a ser sugerida quando as ocorrências usadas tiverem o mesmo preço.
+- Pagamento de fatura importado como gasto categorizado e ligado a uma série "Fatura <emissor>" passaria a somar.
+
+Validação: os 4 casos da 2ª rodada viraram `it`. `npm run lint` e `npm run typecheck` sem erros; `npm test -- --maxWorkers=4` 288 arquivos passaram e 11 foram pulados (3965 testes passaram, 104 pulados, nenhuma falha esperada); `npm run guard:data` 195 passaram; `prettier --check` nos arquivos alterados sem avisos.

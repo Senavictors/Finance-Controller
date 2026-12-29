@@ -9,8 +9,9 @@
  *   inclusive). A janela termina no último mês com dados da conta ou no anterior.
  * - Anual: 2 ou mais cobranças seguidas separadas por um ano (até 3 dias), a última há menos de
  *   um ano.
- * - Faixa com mediana acima de 1 cobrança por mês é descartada. Favorecido com mediana acima de
- *   2 (todas as faixas juntas) sai inteiro: mercado, corridas.
+ * - Faixa com mediana acima de 1 cobrança por mês é descartada.
+ * - Favorecido frequente (mediana acima de 2 por mês, todas as faixas juntas): só vale faixa de
+ *   preço fixo (usadas iguais dentro de 1%); com mais de 4 faixas assim, nenhuma (consumo).
  */
 import { createHash } from 'node:crypto'
 
@@ -31,8 +32,11 @@ export const SUGGESTION_AMOUNT_TOLERANCE_PCT = 15
 export const SUGGESTION_DAY_TOLERANCE = 3
 export const SUGGESTION_WINDOW_MONTHS = 4
 export const SUGGESTION_MIN_MONTHS = 3
-/** Duas assinaturas ou linhas no mesmo favorecido ainda passam; mais que isso é consumo. */
+/** Acima disso o favorecido é frequente (mercado, corridas, loja de aplicativos). */
 const MAX_PAYEE_CHARGES_PER_MONTH = 2
+const FIXED_PRICE_TOLERANCE_PCT = 1
+/** Mais faixas fixas que isto num favorecido frequente é padrão de consumo. */
+const MAX_FIXED_BANDS_PER_FREQUENT_PAYEE = 4
 const ANNUAL_MAX_AGE_DAYS = 366 + SUGGESTION_DAY_TOLERANCE
 
 export type Periodicity = 'mensal' | 'anual'
@@ -258,6 +262,31 @@ function annualPattern(rows: readonly RecurrenceTxn[], lastData: string): Patter
   return { periodicidade: 'anual', dia: Number(used.at(-1)!.date.slice(8, 10)), used }
 }
 
+/** Em favorecido frequente, assinatura é preço fixo com no máximo uma cobrança por mês. */
+function isFixedPrice(band: readonly RecurrenceTxn[], used: readonly RecurrenceTxn[]): boolean {
+  const values = used.map((row) => Math.abs(row.amountCents))
+  if (Math.max(...values) * 100 > Math.min(...values) * (100 + FIXED_PRICE_TOLERANCE_PCT)) {
+    return false
+  }
+  const perMonth = new Map<string, number>()
+  for (const row of band) {
+    const month = monthOf(row.date)
+    perMonth.set(month, (perMonth.get(month) ?? 0) + 1)
+  }
+  return middleCount([...perMonth.values()]) <= 1
+}
+
+/** As faixas do favorecido que se repetem, cada uma com o seu padrão. */
+function recurringBands(rows: readonly RecurrenceTxn[], lastData: string) {
+  const found = valueBands(rows).flatMap((band) => {
+    const pattern = monthlyPattern(band, lastData) ?? annualPattern(band, lastData)
+    return pattern ? [{ band, pattern }] : []
+  })
+  if (!isFrequentPayee(rows, lastData)) return found
+  const fixed = found.filter(({ band, pattern }) => isFixedPrice(band, pattern.used))
+  return fixed.length > MAX_FIXED_BANDS_PER_FREQUENT_PAYEE ? [] : fixed
+}
+
 function mostFrequentCategory(used: readonly RecurrenceTxn[]): string | null {
   const counts = new Map<string, number>()
   // Do mais recente para o mais antigo: no empate vence a categoria mais nova.
@@ -283,11 +312,7 @@ export function detectRecurrences(
   for (const group of payeeGroups(txns, opts.today)) {
     const accountId = group.rows[0]!.accountId
     const last = lastData.get(accountId)!
-    if (isFrequentPayee(group.rows, last)) continue
-    for (const rows of valueBands(group.rows)) {
-      const pattern = monthlyPattern(rows, last) ?? annualPattern(rows, last)
-      if (!pattern) continue
-
+    for (const { band: rows, pattern } of recurringBands(group.rows, last)) {
       const value = (row: RecurrenceTxn) => Math.abs(row.amountCents)
       const typical = median(pattern.used.map(value))
       const latest = pattern.used.at(-1)!
@@ -324,31 +349,40 @@ export function detectRecurrences(
 }
 
 /**
- * Liga cada dispensa a no máximo uma sugestão (e vice-versa): a que mais compartilha chaves; no
- * empate, a de mesma chave. Retorna chave da dispensa -> sugestão.
+ * Liga cada dispensa a no máximo uma sugestão (e vice-versa). Primeiro só pelas impressões de
+ * valor: a que mais compartilha; no empate, a de mesma chave. A `chave` (faixa) só liga a dispensa
+ * cujos valores não aparecem em sugestão alguma, porque outra faixa pode herdá-la.
+ * Retorna chave da dispensa -> sugestão.
  */
 export function matchDismissals<T extends Pick<RecurrenceSuggestion, 'chave' | 'chaves'>>(
   suggestions: readonly T[],
   dismissals: ReadonlyArray<{ chave: string; chaves: readonly string[] }>,
 ): Map<string, T> {
-  const pairs = dismissals.flatMap((dismissal) => {
+  const candidates = dismissals.flatMap((dismissal) => {
     const stored = new Set(dismissal.chaves)
-    return suggestions.flatMap((suggestion) => {
-      const shared = suggestion.chaves.filter((key) => stored.has(key)).length
-      const same = suggestion.chave === dismissal.chave ? 1 : 0
-      return shared > 0 ? [{ dismissal, suggestion, shared, same }] : []
+    const byValue = suggestions.flatMap((suggestion) => {
+      const shared = suggestion.chaves.filter(
+        (key) => key !== suggestion.chave && stored.has(key),
+      ).length
+      return shared > 0 ? [{ dismissal, suggestion, shared }] : []
     })
+    if (byValue.length > 0) return byValue
+    return suggestions
+      .filter((suggestion) => stored.has(suggestion.chave))
+      .map((suggestion) => ({ dismissal, suggestion, shared: 0 }))
   })
-  pairs.sort(
+  const same = (pair: (typeof candidates)[number]) =>
+    pair.suggestion.chave === pair.dismissal.chave ? 1 : 0
+  candidates.sort(
     (a, b) =>
       b.shared - a.shared ||
-      b.same - a.same ||
+      same(b) - same(a) ||
       a.dismissal.chave.localeCompare(b.dismissal.chave) ||
       a.suggestion.chave.localeCompare(b.suggestion.chave),
   )
   const claims = new Map<string, T>()
   const taken = new Set<T>()
-  for (const { dismissal, suggestion } of pairs) {
+  for (const { dismissal, suggestion } of candidates) {
     if (claims.has(dismissal.chave) || taken.has(suggestion)) continue
     claims.set(dismissal.chave, suggestion)
     taken.add(suggestion)

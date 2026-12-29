@@ -1,7 +1,4 @@
-/**
- * QA da FC2-EX-24, 2ª rodada. Dados sintéticos. Os casos `it.fails` descrevem o comportamento
- * esperado e reproduzem um defeito aberto: ao corrigir, o vitest acusa e o caso deve virar `it`.
- */
+/** QA da FC2-EX-24, 2ª rodada. Dados sintéticos. Reproduzem os achados do parecer, já corrigidos. */
 import { describe, expect, it, vi } from 'vitest'
 
 import type { PrismaClient } from '@/generated/prisma/client'
@@ -93,21 +90,21 @@ describe('QA2: dispensa', () => {
     expect(all.find((s) => s.chave === oldKey)!.valorTipicoCents).toBe(3700)
   })
 
-  it.fails('dispensa antiga não esconde a sugestão nova que herdou a chave', async () => {
+  it('dispensa antiga não esconde a sugestão nova que herdou a chave', async () => {
     const { env } = await reusedKey()
     expect((await list(env.deps)).map((s) => s.valorTipicoCents)).toEqual([3700])
   })
 })
 
 describe('QA2: várias assinaturas no mesmo favorecido', () => {
-  it.fails('três assinaturas regulares no mesmo favorecido são sugeridas', async () => {
+  it('três assinaturas regulares no mesmo favorecido são sugeridas', async () => {
     const { deps } = makeDeps({
       txns: [...on(RECENT, '05', 2000), ...on(RECENT, '12', 4000), ...on(RECENT, '20', 9000)],
     })
     expect(await list(deps)).toHaveLength(3)
   })
 
-  it.fails('duas assinaturas e uma compra avulsa por mês não somem', async () => {
+  it('duas assinaturas e uma compra avulsa por mês não somem', async () => {
     const { deps } = makeDeps({
       txns: [
         ...on(RECENT, '05', 2000),
@@ -122,7 +119,7 @@ describe('QA2: várias assinaturas no mesmo favorecido', () => {
 })
 
 describe('QA2: conta de consumo com "Fatura" no nome', () => {
-  it.fails('lançamento de gasto ligado à série não a deixa sair das fixas', async () => {
+  it('lançamento de gasto ligado à série não a deixa sair das fixas', async () => {
     const { deps } = makeDeps({
       series: [series({ id: 'f', kind: 'BILL', name: 'Fatura SINTETICO Operadora' })],
       txns: [txn('2026-12-10', 3000, 'SINTETICO operadora', { seriesId: 'f', categoryId: 'cat' })],

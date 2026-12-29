@@ -125,7 +125,7 @@ Sem `CRON_SECRET` no serviço web a rota responde 401. A resposta traz só conta
 
 ## Análises (FC2-EX-24)
 
-Somente leitura, fora a dispensa. Os critérios completos e o contrato estão na task `.agents/tasks/active/FC2-EX-24-tela-de-recorrencias.md`.
+Somente leitura, fora a dispensa. Os critérios completos e o contrato estão na task `.agents/tasks/completed/FC2-EX-24-tela-de-recorrencias.md`.
 
 | Caso de uso | O que faz | Regra em |
 | --- | --- | --- |
@@ -134,6 +134,23 @@ Somente leitura, fora a dispensa. Os critérios completos e o contrato estão na
 | `recurrenceInsights` | os quatro resultados acima com uma leitura e uma detecção (tela, rota e resumo) | `application/recurrence-insights.ts` |
 | `recurrenceHealth` | em dia, parou, sem dados ou mudou de valor | `domain/series-health.ts` |
 | `recurrenceOverview` | resumo do ciclo, peso de 12 meses e términos | `domain/cycle-overview.ts` |
+
+### O que vira sugestão
+
+- Mensal: 3 ocorrências em 4 meses seguidos, valor até 15% e dia até 3 (virada de mês inclusive), com no máximo 1 cobrança por mês na faixa (mediana). Anual: cobranças separadas por um ano, até 3 dias.
+- Favorecido não frequente (mediana até 2 cobranças por mês, somando as faixas): vale o critério acima.
+- Favorecido frequente (mediana acima de 2): a faixa só é sugerida se for de preço fixo, com todas as ocorrências usadas iguais dentro de 1%. Mercado e corridas, de valor variado, ficam fora; várias assinaturas na mesma loja de aplicativos ou duas linhas da mesma operadora aparecem, e compras avulsas em outras faixas não as derrubam.
+- Mais de 4 faixas fixas no mesmo favorecido frequente: nenhuma é sugerida (padrão de consumo).
+- Limite: duas assinaturas do mesmo favorecido com preços a menos de 15% um do outro caem na mesma faixa, contam como várias cobranças por mês e não são sugeridas.
+
+### Dispensa
+
+A dispensa reencontra a sugestão primeiro pelos hashes de favorecido + valor exato. A chave da faixa só é usada quando nenhum desses hashes aparece em sugestão alguma, para uma faixa nova que herde a chave não sumir no lugar da dispensada.
+
+### Totais
+
+- Série é pagamento de fatura (fica fora) se o destino ou a outra perna é um cartão ou se há lançamento `CARD_PAYMENT`. Pelo nome ("fatura", "cartão") só quando não há gasto efetivado e categorizado, pago fora do cartão, ligado à série: esse é conta de consumo e entra nas fixas.
+- Série de empréstimo sem dívida que coincide com uma parcela cadastrada (conta, 3 dias, 15%) conta uma vez, pela dívida. Cada parcela absorve uma só, e dívida com série própria ativa não absorve nenhuma.
 
 As dependências ligadas ao banco vêm de `getRecurrenceInsightDeps()` (`infra/insight-deps.ts`).
 

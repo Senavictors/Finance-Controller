@@ -6,8 +6,10 @@
  *   `emprestimos`: cadastro de dívidas (e séries LOAN_INSTALLMENT sem dívida).
  * - `repasses`: transferência de saída para conta que não é cartão, poupança, investimento nem de
  *   meta, vinda de série TRANSFER ou de previsto. Ficam fora do total e do peso.
- * - Pagamento de fatura nunca entra; o que está na fatura conta só pelo próprio item.
- * - Série de empréstimo sem dívida que coincide com parcela cadastrada conta uma vez (a da dívida).
+ * - Pagamento de fatura nunca entra; o que está na fatura conta só pelo próprio item. O nome
+ *   "fatura"/"cartão" não vale contra um gasto categorizado, fora do cartão, ligado à série.
+ * - Série de empréstimo sem dívida que coincide com parcela cadastrada conta uma vez (a da dívida),
+ *   salvo se a dívida já tem série própria. Cada parcela absorve uma só.
  * - No cartão, "paga" significa fatura quitada.
  */
 import { inferNonSpendingKind } from '@/server/modules/imports/domain/file/classify'
@@ -109,18 +111,27 @@ export interface OverviewInput {
 
 /**
  * A série paga uma fatura de cartão. Primeiro pelo modelo (destino em cartão; lançamento dela é
- * `CARD_PAYMENT` ou tem a outra perna num cartão), depois pelo nome, como reforço.
+ * `CARD_PAYMENT` ou tem a outra perna num cartão), depois pelo nome, como reforço. O nome perde
+ * para a evidência de conta de consumo: gasto efetivado e categorizado, pago fora do cartão.
  */
 function isCardBill(
   series: RecurrenceSeries,
   linked: readonly RecurrenceTxn[],
   cardIds: ReadonlySet<string>,
+  seriesById: ReadonlyMap<string, RecurrenceSeries>,
 ): boolean {
   if (series.toAccountId !== null && cardIds.has(series.toAccountId)) return true
   const paysCard = (t: RecurrenceTxn) =>
     t.kind === 'CARD_PAYMENT' ||
     (t.counterpartAccountId !== null && cardIds.has(t.counterpartAccountId))
   if (linked.some(paysCard)) return true
+  // Previsto não prova nada: ele só repete o cadastro.
+  const isConsumption = (t: RecurrenceTxn) =>
+    t.kind === 'EXPENSE' &&
+    t.categoryId !== null &&
+    !cardIds.has(t.accountId) &&
+    isRealMovement(t, seriesById)
+  if (!cardIds.has(series.accountId) && linked.some(isConsumption)) return false
   const plain = series.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   if (
     inferNonSpendingKind(series.name, false) === 'CARD_PAYMENT' ||
@@ -359,7 +370,7 @@ export function buildCycleOverview(input: OverviewInput): CycleOverview {
   for (const series of input.series) {
     if (!series.isActive || series.amountCents >= 0 || series.loanId) continue
     if (series.kind === 'BILL' || series.kind === 'SUBSCRIPTION') {
-      if (!isCardBill(series, bySeries.get(series.id) ?? [], cardIds)) {
+      if (!isCardBill(series, bySeries.get(series.id) ?? [], cardIds, seriesById)) {
         fixedItems.push(...seriesItems(series, 'fixas'))
       }
     } else if (series.kind === 'TRANSFER') {
@@ -376,11 +387,18 @@ export function buildCycleOverview(input: OverviewInput): CycleOverview {
   const baseAmount = new Map(
     input.loanInstallments.map((l) => [`emprestimo:${l.loanId}:${l.number}`, l.amountCents]),
   )
+  // Dívida com série própria já tem a sua: não absorve a de outro empréstimo.
+  const loansWithSeries = new Set(
+    input.series.flatMap((s) => (s.isActive && s.loanId ? [`emprestimo:${s.loanId}`] : [])),
+  )
+  const hasOwnSeries = (loan: OverviewItem) =>
+    loansWithSeries.has(loan.id.slice(0, loan.id.lastIndexOf(':')))
   const sameInstallment = standaloneLoanItems
     .flatMap((candidate) =>
       loanItems
         .filter(
           (loan) =>
+            !hasOwnSeries(loan) &&
             (loan.contaId === null || loan.contaId === candidate.contaId) &&
             Math.abs(diffDays(loan.data, candidate.data)) <= LOAN_DAY_TOLERANCE &&
             [loan.valorCents, baseAmount.get(loan.id)!].some((cents) =>

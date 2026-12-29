@@ -19,7 +19,8 @@ vi.mock('next/navigation', () => ({
     throw new Error(`redirect:${url}`)
   },
 }))
-vi.mock('@/server/auth', () => ({ validateSession: async () => null }))
+const auth = vi.hoisted(() => ({ session: null as { userId: string } | null }))
+vi.mock('@/server/auth', () => ({ validateSession: async () => auth.session }))
 vi.mock('@/server/modules/budget/infra/default-deps', () => ({ getPlanDeps: () => ({}) }))
 vi.mock('@/server/modules/recurring/infra/insight-deps', () => ({
   getRecurrenceInsightDeps: () => ({}),
@@ -292,6 +293,20 @@ describe('tela Recorrências (SSR)', () => {
 
   it('a página exige sessão', async () => {
     await expect(RecorrenciasPage()).rejects.toThrow('redirect:/login')
+  })
+
+  it('a página trata a falha das leituras com o estado de erro', async () => {
+    auth.session = { userId: 'sintetico-usuario' }
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      // As dependências mockadas são vazias: todas as leituras falham.
+      const out = renderToStaticMarkup(await RecorrenciasPage())
+      expect(out).toContain('Não foi possível carregar o resumo')
+      expect(out).toContain('Tentar de novo')
+      expect(log).toHaveBeenCalledWith('[recorrencias] leitura falhou:', 'TypeError')
+    } finally {
+      auth.session = null
+    }
   })
 })
 

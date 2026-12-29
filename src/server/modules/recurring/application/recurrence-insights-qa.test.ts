@@ -198,6 +198,35 @@ describe('QA: dupla contagem e saúde', () => {
     expect((await recurrenceOverview('u', deps)).emprestimos.totalCents).toBe(50_010)
   })
 
+  it('dívida com série própria não absorve a série de outro empréstimo', async () => {
+    const world = loanWorld(50_000)
+    const own = series({ id: 'p', kind: 'LOAN_INSTALLMENT', loanId: 'emp', amount: -50_000 })
+    const { deps } = makeDeps({ ...world, series: [...world.series, own] })
+    expect((await recurrenceOverview('u', deps)).emprestimos.totalCents).toBe(100_000)
+  })
+
+  it('uma parcela de dívida absorve só uma das séries parecidas', async () => {
+    const world = loanWorld(50_000)
+    const twin = { ...world.series[0]!, id: 'outra' }
+    const { deps } = makeDeps({ ...world, series: [...world.series, twin] })
+    expect((await recurrenceOverview('u', deps)).emprestimos.totalCents).toBe(100_000)
+  })
+
+  it('previsto categorizado não basta para "Fatura <emissor>" entrar nas fixas', async () => {
+    const planned = txn('2026-12-10', 3000, 'Fatura SINTETICO', {
+      seriesId: 'f',
+      categoryId: 'cat',
+      status: 'PLANNED',
+      source: 'RECURRING',
+      importHash: null,
+    })
+    const { deps } = makeDeps({
+      series: [series({ id: 'f', kind: 'BILL', name: 'Fatura SINTETICO' })],
+      txns: [planned],
+    })
+    expect((await recurrenceOverview('u', deps)).fixas.totalCents).toBe(0)
+  })
+
   it('lançamento manual não prova que o extrato chegou: é "sem dados"', async () => {
     const { deps } = makeDeps({
       txns: [
