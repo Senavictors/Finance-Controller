@@ -4,7 +4,7 @@ title: Design system Dark Glass com tokens únicos
 status: accepted
 date: 2026-10-05
 deciders: [Victor (dono do produto), orquestrador]
-related_tasks: [FC2-F0-03, FC2-F0-04, FC2-F0-05, FC2-F6-01, FC2-F6-04]
+related_tasks: [FC2-F0-03, FC2-F0-04, FC2-F0-05, FC2-F6-01, FC2-F6-04, FC2-EX-26]
 supersedes: []
 ---
 
@@ -62,3 +62,12 @@ O 1.x tinha tema claro/escuro alternável (`src/lib/theme.ts`), um tema "Apex" e
 
 ## Revisão
 Ao fechar a F6, ou se o dono pedir modo claro.
+
+## Emendas
+### 2026-12-29 — Tamanho ajustável do número principal (FC2-EX-26)
+Aprovada pelo dono em 2026-12-29. A decisão não muda; a lista de tokens ganha dois, e nenhum token existente foi alterado.
+
+- `--fc-hero-size-max: 54px`: teto do número em destaque, igual ao tamanho de `--fc-text-hero`.
+- `--fc-hero-size-min: 20px`: piso do ajuste; abaixo dele o número quebra de linha em vez de ser cortado.
+
+Motivo: em telas de 320 a 360 px o número principal era cortado na borda do card. O `AmountText` em tamanho hero passa a calcular a fonte pela largura do contêiner, entre esses dois limites (`src/components/fc/lib/amount-fit.ts`, `src/components/fc/fc.css`). Pendência registrada na task: conferir em iPhone real, porque a largura por caractere foi calibrada com a fonte do Windows.
