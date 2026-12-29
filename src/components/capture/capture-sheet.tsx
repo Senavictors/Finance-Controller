@@ -4,7 +4,7 @@ import { Sensitive } from '@/components/fc/privacy/sensitive'
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 
-import { Banner, Button, Chip, Sheet, Skeleton, toast } from '@/components/fc'
+import { Banner, Button, Chip, Sheet, Skeleton, toast, useRevealError } from '@/components/fc'
 import { useCapture } from '@/components/shell/capture-provider'
 
 import { saveCapture, undoCapture } from './capture-api'
@@ -36,6 +36,7 @@ export function CaptureSheet() {
   const preview = useStatementPreview(isOpen ? (view?.preview ?? null) : null)
   const [picker, setPicker] = React.useState<PickerKind | null>(null)
   const warningsId = React.useId()
+  const formId = React.useId()
   const [saving, setSaving] = React.useState(false)
   const savingRef = React.useRef(false)
   const inputRef = React.useRef<HTMLInputElement | null>(null)
@@ -129,18 +130,50 @@ export function CaptureSheet() {
   const failure =
     state.failure && state.failure.signature === view?.signature ? state.failure.message : null
   const showDraft = state.text !== '' || Object.keys(state.locks).length > 0
+  const picking = picker !== null && view !== null && context !== null
+  // A falha nasce acima do rodapé fixo: traz o aviso à vista.
+  const formRef = useRevealError<HTMLFormElement>(failure)
 
   return (
     <Sheet
       open={isOpen}
       onOpenChange={changeOpen}
       title={picker ? PICKER_TITLES[picker] : 'Novo lançamento'}
+      // Altura fixa na busca: a lista filtrada não faz o campo descer a cada letra.
+      snap={picker === 'category' ? 'tall' : 'auto'}
+      avoidKeyboard
+      footer={
+        picking ? null : (
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="glass"
+              size="lg"
+              disabled={!canSave}
+              onMouseDown={keepFocus}
+              onClick={() => void save(true)}
+            >
+              Salvar e outro
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              size="lg"
+              loading={saving}
+              disabled={!canSave}
+              onMouseDown={keepFocus}
+            >
+              Salvar
+            </Button>
+          </div>
+        )
+      }
     >
       {picker && view && context ? (
         <CapturePicker
           picker={picker}
           view={view}
           context={context}
+          recentCategoryIds={memory?.recent.flatMap((merchant) => merchant.categoryId ?? [])}
           onBack={() => setPicker(null)}
           onPick={(patch) => {
             dispatch({ type: 'lock', patch })
@@ -149,6 +182,8 @@ export function CaptureSheet() {
         />
       ) : (
         <form
+          id={formId}
+          ref={formRef}
           noValidate
           className="flex flex-col gap-3"
           onSubmit={(event) => {
@@ -247,27 +282,6 @@ export function CaptureSheet() {
               {failure}
             </Banner>
           ) : null}
-
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <Button
-              variant="glass"
-              size="lg"
-              disabled={!canSave}
-              onMouseDown={keepFocus}
-              onClick={() => void save(true)}
-            >
-              Salvar e outro
-            </Button>
-            <Button
-              type="submit"
-              size="lg"
-              loading={saving}
-              disabled={!canSave}
-              onMouseDown={keepFocus}
-            >
-              Salvar
-            </Button>
-          </div>
         </form>
       )}
     </Sheet>

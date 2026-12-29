@@ -7,6 +7,7 @@ import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/fc/button'
 import { IconButton } from '@/components/fc/icon-button'
+import { COMPACT_VIEWPORT_PX, useKeyboardInset } from '@/components/fc/motion/use-keyboard-inset'
 import { useFormDirty } from '@/components/fc/motion/use-form-dirty'
 import { useSheetDrag } from '@/components/fc/motion/use-sheet-drag'
 
@@ -20,6 +21,10 @@ export type SheetProps = {
   className?: string
   /** Alterações fora de campos (chips, listas). Campos de formulário são detectados sozinhos. */
   dirty?: boolean
+  /** Ações fixas abaixo do corpo rolável. */
+  footer?: React.ReactNode
+  /** Sobe o sheet acima do teclado virtual (`visualViewport`). */
+  avoidKeyboard?: boolean
 }
 
 /**
@@ -36,10 +41,29 @@ export function Sheet({
   snap = 'auto',
   className,
   dirty = false,
+  footer,
+  avoidKeyboard = false,
 }: SheetProps) {
+  const keyboard = useKeyboardInset(open && avoidKeyboard)
   const [confirming, setConfirming] = React.useState(false)
   const { ref: dirtyRef, isDirty } = useFormDirty(open)
   if (!open && confirming) setConfirming(false)
+
+  // Pouca altura com o teclado: o rodapé fixo cobriria o campo, então rola junto do conteúdo.
+  const footerScrolls = keyboard !== null && keyboard.height < COMPACT_VIEWPORT_PX
+  const footerSlot = footer ? (
+    <div
+      data-slot="sheet-footer"
+      className={cn(
+        'border-fc-divider border-t pt-3',
+        footerScrolls
+          ? 'mt-3'
+          : 'px-fc-gutter shrink-0 pb-[calc(var(--fc-space-4)+env(safe-area-inset-bottom))] in-data-keyboard:pb-3',
+      )}
+    >
+      {footer}
+    </div>
+  ) : null
 
   /** `false`: há alteração e a confirmação foi aberta no lugar de fechar. */
   const requestClose = () => {
@@ -88,6 +112,15 @@ export function Sheet({
           aria-modal="true"
           data-slot="sheet"
           data-snap={snap}
+          data-keyboard={keyboard ? true : undefined}
+          style={
+            keyboard
+              ? ({
+                  '--fc-sheet-kb': `${keyboard.inset}px`,
+                  '--fc-sheet-visible': `${keyboard.height}px`,
+                } as React.CSSProperties)
+              : undefined
+          }
           className={cn(
             'fc-sheet-popup fc-glass-surface fc-blur-sheet fixed inset-x-0 bottom-0 z-(--fc-z-sheet)',
             'mx-auto flex w-full max-w-lg flex-col outline-none',
@@ -95,6 +128,9 @@ export function Sheet({
             snap === 'tall'
               ? 'h-[calc(100dvh-env(safe-area-inset-top)-var(--fc-space-8))]'
               : 'max-h-[85dvh]',
+            // Teclado virtual aberto: ancora no fim da área visível e cabe nela.
+            'data-keyboard:bottom-(--fc-sheet-kb) data-keyboard:max-h-[calc(var(--fc-sheet-visible)-var(--fc-space-2))]',
+            snap === 'tall' && 'data-keyboard:h-[calc(var(--fc-sheet-visible)-var(--fc-space-2))]',
             className,
           )}
         >
@@ -141,10 +177,15 @@ export function Sheet({
           ) : null}
           <div
             data-slot="sheet-body"
-            className="px-fc-gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pt-2 pb-[calc(var(--fc-space-4)+env(safe-area-inset-bottom))]"
+            className={cn(
+              'px-fc-gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pt-2',
+              footer ? 'pb-3' : 'pb-[calc(var(--fc-space-4)+env(safe-area-inset-bottom))]',
+            )}
           >
             {children}
+            {footerScrolls ? footerSlot : null}
           </div>
+          {footerScrolls ? null : footerSlot}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

@@ -3,7 +3,8 @@
 import * as React from 'react'
 import { ArrowLeft, Check } from 'lucide-react'
 
-import { Button, CategoryIcon, Field, ListRow, MoneyField } from '@/components/fc'
+import { CategoryPicker } from '@/components/category-picker/category-picker'
+import { Button, Field, ListRow, MoneyField } from '@/components/fc'
 
 import {
   shiftDay,
@@ -11,7 +12,6 @@ import {
   type CaptureContext,
   type CaptureView,
   type ContextAccount,
-  type ContextCategory,
   type Locks,
   type PickerKind,
   type TypeChoice,
@@ -43,6 +43,8 @@ export type CapturePickerProps = {
   picker: PickerKind
   view: CaptureView
   context: CaptureContext
+  /** Categorias dos lançamentos recentes, mais recente primeiro. */
+  recentCategoryIds?: readonly string[]
   /** Trava os campos escolhidos e volta ao rascunho. */
   onPick: (patch: Locks) => void
   onBack: () => void
@@ -52,7 +54,14 @@ function check(selected: boolean) {
   return selected ? <Check aria-label="Selecionado" className="text-fc-iris size-5" /> : undefined
 }
 
-export function CapturePicker({ picker, view, context, onPick, onBack }: CapturePickerProps) {
+export function CapturePicker({
+  picker,
+  view,
+  context,
+  recentCategoryIds,
+  onPick,
+  onBack,
+}: CapturePickerProps) {
   return (
     <div className="flex flex-col gap-2">
       <Button autoFocus variant="ghost" onClick={onBack} className="self-start">
@@ -74,7 +83,14 @@ export function CapturePicker({ picker, view, context, onPick, onBack }: Capture
       ) : null}
 
       {picker === 'category' ? (
-        <CategoryList view={view} categories={context.categories} onPick={onPick} />
+        <CategoryPicker
+          categories={context.categories.filter((category) => category.type === view.categoryType)}
+          selectedId={view.categoryId}
+          suggestedIds={view.alternativeIds}
+          recentIds={recentCategoryIds}
+          allowNone
+          onPick={(categoryId) => onPick({ categoryId })}
+        />
       ) : null}
 
       {picker === 'account' || picker === 'toAccount' ? (
@@ -89,50 +105,6 @@ export function CapturePicker({ picker, view, context, onPick, onBack }: Capture
 }
 
 type ListProps = Pick<CapturePickerProps, 'view' | 'onPick'>
-
-function CategoryList({
-  view,
-  categories,
-  onPick,
-}: ListProps & { categories: readonly ContextCategory[] }) {
-  const options = categories.filter((category) => category.type === view.categoryType)
-  const byId = new Map(options.map((category) => [category.id, category]))
-  const suggested = view.alternativeIds.flatMap((id) => byId.get(id) ?? [])
-
-  const row = (category: ContextCategory, keyPrefix: string) => {
-    const parent = category.parentId ? byId.get(category.parentId) : undefined
-    return (
-      <ListRow
-        key={`${keyPrefix}${category.id}`}
-        leading={
-          <CategoryIcon size="sm" icon={category.icon ?? undefined} colorKey={category.colorKey} />
-        }
-        title={parent ? `${parent.name} › ${category.name}` : category.name}
-        trailing={check(view.categoryId === category.id)}
-        onPress={() => onPick({ categoryId: category.id })}
-      />
-    )
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      {suggested.length > 0 ? (
-        <div>
-          <p className="fc-text-label text-fc-text-3">Sugestões</p>
-          {suggested.map((category) => row(category, 'sug:'))}
-        </div>
-      ) : null}
-      <div>
-        <ListRow
-          title="Sem categoria"
-          trailing={check(view.categoryId === null)}
-          onPress={() => onPick({ categoryId: null })}
-        />
-        {options.map((category) => row(category, ''))}
-      </div>
-    </div>
-  )
-}
 
 function AccountList({
   picker,

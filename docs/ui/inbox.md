@@ -1,7 +1,7 @@
 ---
 estado: parcial
-fonte: src/server/modules/review/, src/server/modules/tools/domains/revisao.ts, src/app/(app)/lancamentos/inbox/ (task FC2-F4-05)
-ultima-revisao: FC2-F4-05 2026-12-24
+fonte: src/server/modules/review/, src/server/modules/tools/domains/revisao.ts, src/app/(app)/lancamentos/inbox/, src/components/category-picker/ (tasks FC2-F4-05, FC2-EX-31)
+ultima-revisao: FC2-EX-31 2026-12-29
 ---
 
 # Inbox de revisão
@@ -13,6 +13,7 @@ Entram lançamentos `NEEDS_REVIEW` não previstos e não adiados. O ajuste da co
 
 ## Ações
 - Tela: Aceitar sugestão (ou Confirmar), Escolher categoria (com "sempre usar neste estabelecimento", que cria ou atualiza uma regra do dono; em Pix, TED e boleto a regra usa a contraparte na descrição, e sem parte específica nenhuma regra é criada e a tela avisa), Adiar até amanhã. O envio espera 6 s, com Desfazer. Teclado: `X`, `E`, `Z`.
+- Escolher categoria usa o `CategoryPicker` da captura (busca sem acento; ver [`captura.md`](captura.md)) em chips, com os filhos logo depois do pai.
 - Conector: `listar_para_revisao`, `resumo_da_revisao`, `revisar_lancamento`, `revisar_em_lote`, `adiar_revisao`.
 
 ## Escrita no ledger

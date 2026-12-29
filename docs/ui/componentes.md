@@ -93,7 +93,8 @@ Linha padrão de listas.
 
 Painel modal inferior (captura, edição, filtros), sobre Base UI Dialog.
 
-- Props: `open`, `onOpenChange`, `title`, `children`, `snap` (`auto` | `tall`), `className`.
+- Props: `open`, `onOpenChange`, `title`, `children`, `snap` (`auto` | `tall`), `className`, `dirty`, `footer`, `avoidKeyboard`.
+- `footer`: ações fixas abaixo do corpo rolável (botão de fora do `form` usa `form={id}`). `avoidKeyboard`: com o teclado virtual aberto (`visualViewport`), o sheet ancora no fim da área visível e não passa da altura dela; com menos de 280 px visíveis (iPhone deitado), o `footer` passa a rolar com o conteúdo.
 - Scrim `--fc-scrim` (`--fc-z-scrim`), corpo `--fc-glass-sheet` com `--fc-blur-sheet`, cantos `--fc-radius-sheet`, alça, `--fc-z-sheet`, `padding-bottom: calc(var(--fc-space-4) + env(safe-area-inset-bottom))`.
 - Fecha com Esc, toque no scrim, botão ou arrasto para baixo (alça/cabeçalho, ou o corpo no topo da rolagem), com rubber band, velocidade e mola; ver [`motion.md`](motion.md). Prende o foco e o devolve ao elemento de origem.
 - Requer `viewport-fit=cover` no `<meta viewport>` para o `env(safe-area-inset-*)` valer no iPhone (declarado em `src/app/layout.tsx` pela F0-05).

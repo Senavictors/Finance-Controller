@@ -21,7 +21,7 @@ export default async function InboxPage() {
   ])
   const choices = categories
     .filter((c) => !c.isArchived)
-    .map(({ id, name, type }) => ({ id, name, type }))
+    .map(({ id, name, type, parentId }) => ({ id, name, type, parentId }))
 
   return (
     <>

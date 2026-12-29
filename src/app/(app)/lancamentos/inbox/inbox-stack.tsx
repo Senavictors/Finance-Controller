@@ -5,6 +5,7 @@ import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { Inbox } from 'lucide-react'
 
+import { CategoryPicker } from '@/components/category-picker/category-picker'
 import {
   AmountText,
   Banner,
@@ -25,7 +26,12 @@ import type { ReviewItem, ReviewReason } from '@/server/modules/review/domain/qu
 import { createDeferredDelete, UNDO_WINDOW_MS } from '../deferred-delete'
 import { resolveReviewAction, snoozeReviewAction, type ReviewActionResult } from './actions'
 
-export type InboxCategory = { id: string; name: string; type: 'INCOME' | 'EXPENSE' }
+export type InboxCategory = {
+  id: string
+  name: string
+  type: 'INCOME' | 'EXPENSE'
+  parentId?: string | null
+}
 
 const REASON_LABEL: Record<ReviewReason, string> = {
   SEM_CATEGORIA: 'Sem categoria',
@@ -251,7 +257,13 @@ export function InboxStack({
         </GlassCard>
       </div>
 
-      <Sheet open={picking} onOpenChange={setPicking} title="Escolher categoria" snap="tall">
+      <Sheet
+        open={picking}
+        onOpenChange={setPicking}
+        title="Escolher categoria"
+        snap="tall"
+        avoidKeyboard
+      >
         <div className="flex flex-col gap-4">
           <label className="fc-text-body text-fc-text min-h-fc-touch flex items-center gap-3">
             <input
@@ -262,17 +274,12 @@ export function InboxStack({
             />
             Sempre usar neste estabelecimento
           </label>
-          <div className="flex flex-wrap gap-3">
-            {options.map((category) => (
-              <Chip
-                key={category.id}
-                selected={category.id === (suggestion?.categoryId ?? item.categoryId)}
-                onPress={() => choose(category.id)}
-              >
-                {category.name}
-              </Chip>
-            ))}
-          </div>
+          <CategoryPicker
+            layout="chips"
+            categories={options}
+            selectedId={suggestion?.categoryId ?? item.categoryId}
+            onPick={(categoryId) => categoryId && choose(categoryId)}
+          />
         </div>
       </Sheet>
     </div>
