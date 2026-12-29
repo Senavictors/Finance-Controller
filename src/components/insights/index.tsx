@@ -82,6 +82,10 @@ export function RefundsNote({ cents }: { cents: number }) {
   )
 }
 
+/**
+ * Rótulo e valor. O valor nunca trunca: numa fileira `flex flex-wrap`, os blocos dividem o espaço
+ * por igual e descem de linha quando o número não cabe.
+ */
 export function Stat({
   label,
   cents,
@@ -94,9 +98,9 @@ export function Stat({
   hint?: string
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-min flex-1 flex-col gap-1">
       <span className="fc-text-caption text-fc-text-2 uppercase">{label}</span>
-      <AmountText cents={cents} tone={tone} className="truncate" />
+      <AmountText cents={cents} tone={tone} />
       {hint ? (
         <span className="fc-text-sub text-fc-text-3">
           <Sensitive>{hint}</Sensitive>
@@ -281,9 +285,15 @@ export function BarList({ rows, tone }: { rows: BarRow[]; tone?: 'in' | 'iris' }
         <li key={row.key} className="flex items-center gap-3">
           {row.leading ? <span className="shrink-0">{row.leading}</span> : null}
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="fc-text-body text-fc-text truncate">{row.label}</span>
-              <AmountText cents={row.cents} tone="neutral" className="fc-text-label shrink-0" />
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="fc-text-body text-fc-text min-w-28 flex-1 wrap-break-word">
+                {row.label}
+              </span>
+              <AmountText
+                cents={row.cents}
+                tone="neutral"
+                className="fc-text-label ml-auto shrink-0"
+              />
             </div>
             <div className="rounded-fc-pill bg-fc-glass-strong h-1.5 overflow-hidden">
               <div
@@ -336,7 +346,7 @@ export function StackedBar({ parts }: { parts: Array<DonutSlice & { hint?: strin
                 className="rounded-fc-pill size-2 shrink-0"
                 style={{ background: colorVar(part.colorKey, index) }}
               />
-              <span className="truncate">{part.label}</span>
+              <span className="min-w-0 wrap-break-word">{part.label}</span>
             </span>
             <span className="fc-text-label text-fc-text fc-tabular">
               <Sensitive>{percent(total ? part.value / total : 0)}</Sensitive>

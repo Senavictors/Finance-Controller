@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { AmountText } from './amount-text'
 import { IconButton } from './icon-button'
+import { ListRow } from './list-row'
 import { Segmented } from './segmented'
 
 /** O formato fixado usa espaço não separável entre `R$` e o número. */
@@ -77,5 +78,24 @@ describe('IconButton (SSR) — nome acessível', () => {
     expect(html).toContain('size-fc-touch')
     expect(html).toContain('min-h-fc-touch')
     expect(html).toContain('type="button"')
+  })
+})
+
+describe('ListRow (SSR) — FC2-EX-29', () => {
+  const row = (wrap?: boolean) =>
+    render(createElement(ListRow, { title: 'Título', subtitle: 'Sub', trailing: 'R$ 1,00', wrap }))
+
+  it('limita título e subtítulo a duas linhas, sem truncar em uma', () => {
+    expect(row().match(/line-clamp-2/g)).toHaveLength(2)
+    expect(row()).not.toContain('truncate')
+  })
+
+  it('com wrap não limita as linhas', () => {
+    expect(row(true)).not.toContain('line-clamp')
+  })
+
+  it('o trailing desce alinhado à direita quando não cabe', () => {
+    expect(row()).toContain('flex-wrap')
+    expect(row()).toContain('ml-auto shrink-0')
   })
 })

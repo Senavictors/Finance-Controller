@@ -68,7 +68,7 @@ export function TxnListView({
           inputMode="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar por descrição, categoria ou conta"
+          placeholder="Descrição, categoria ou conta"
           className="fc-text-body text-fc-text placeholder:text-fc-text-3 min-w-0 flex-1 py-3 outline-none"
         />
       </label>

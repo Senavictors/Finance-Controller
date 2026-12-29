@@ -55,7 +55,7 @@ export function CashflowSection({
           <span className="fc-text-caption text-fc-text-2 uppercase">Resultado</span>
           <AmountText cents={totals.net} size="hero" showSign />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="flex flex-wrap gap-4">
           <Stat label="Entrou" cents={totals.inflow} tone="in" />
           <Stat label="Saiu" cents={totals.outflow} />
         </div>
@@ -88,15 +88,21 @@ export function CashflowSection({
             {months.map((month) => (
               <li
                 key={month.month}
-                className="border-fc-divider flex items-center justify-between gap-3 border-b py-2.5 last:border-b-0"
+                className="border-fc-divider flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2.5 last:border-b-0"
               >
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="fc-text-body text-fc-text">{shortMonth(month.month)}</span>
                   <span className="fc-text-sub text-fc-text-3 fc-tabular">
-                    + <Money cents={month.inflow} /> · − <Money cents={month.outflow} />
+                    <span className="whitespace-nowrap">
+                      + <Money cents={month.inflow} />
+                    </span>{' '}
+                    ·{' '}
+                    <span className="whitespace-nowrap">
+                      − <Money cents={month.outflow} />
+                    </span>
                   </span>
                 </div>
-                <div className="flex shrink-0 flex-col items-end gap-0.5">
+                <div className="ml-auto flex shrink-0 flex-col items-end gap-0.5">
                   <AmountText cents={month.net} showSign className="fc-text-label" />
                   <span className="fc-text-caption text-fc-text-3 fc-tabular">
                     acum. <Money cents={month.cumulative} />

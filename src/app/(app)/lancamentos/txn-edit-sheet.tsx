@@ -3,12 +3,16 @@
 import * as React from 'react'
 
 import { Banner, Button, Sheet, Skeleton } from '@/components/fc'
+import { Sensitive } from '@/components/fc/privacy/sensitive'
 import type { TransactionDto } from '@/server/modules/ledger/http/dto'
 
 import { RefundPanel } from './refund-panel'
 import { fetchTxn, patchTxn, type TxnApiResult } from './txn-api'
 import type { CategoryChoice } from './txn-edit'
 import { TxnEditForm } from './txn-edit-form'
+
+/** A partir daqui a descrição não cabe no campo de uma linha de um celular. */
+const LONG_DESCRIPTION = 30
 
 export type TxnEditTarget = {
   id: string
@@ -116,14 +120,23 @@ function TxnEditContent({
     )
   }
 
+  const { description } = detail.data
   return (
-    <TxnEditForm
-      txn={detail.data}
-      categories={categories}
-      save={(body) => patchTxn(id, body)}
-      onSaved={onSaved}
-      onClose={onClose}
-      onDelete={onDelete}
-    />
+    <>
+      {/* O campo tem uma linha só: descrição longa aparece inteira aqui em cima. */}
+      {description.length > LONG_DESCRIPTION ? (
+        <p className="fc-text-body text-fc-text wrap-break-word">
+          <Sensitive>{description}</Sensitive>
+        </p>
+      ) : null}
+      <TxnEditForm
+        txn={detail.data}
+        categories={categories}
+        save={(body) => patchTxn(id, body)}
+        onSaved={onSaved}
+        onClose={onClose}
+        onDelete={onDelete}
+      />
+    </>
   )
 }

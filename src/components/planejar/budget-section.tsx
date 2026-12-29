@@ -132,12 +132,14 @@ export function BudgetSection({
                     size="sm"
                   />
                   <div className="flex min-w-0 flex-1 flex-col gap-2">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="fc-text-body text-fc-text truncate">{category.name}</span>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span className="fc-text-body text-fc-text min-w-28 flex-1 wrap-break-word">
+                        {category.name}
+                      </span>
                       <AmountText
                         cents={category.spentCents}
                         tone="neutral"
-                        className="fc-text-label shrink-0"
+                        className="fc-text-label ml-auto shrink-0"
                       />
                     </div>
                     <ProgressBar
@@ -167,9 +169,14 @@ export function BudgetSection({
           <h3 className="fc-text-caption text-fc-text-2 uppercase">Vigiadas</h3>
           <ul className="flex flex-col gap-2">
             {flex.watchlists.map((watch) => (
-              <li key={watch.categoryId} className="flex items-baseline justify-between gap-3">
-                <span className="fc-text-body text-fc-text min-w-0 truncate">{watch.name}</span>
-                <span className={cn('fc-text-label shrink-0', STATUS[watch.status].text)}>
+              <li
+                key={watch.categoryId}
+                className="flex flex-wrap items-baseline justify-between gap-x-3"
+              >
+                <span className="fc-text-body text-fc-text min-w-28 flex-1 wrap-break-word">
+                  {watch.name}
+                </span>
+                <span className={cn('fc-text-label ml-auto', STATUS[watch.status].text)}>
                   {STATUS[watch.status].label} · <Sensitive>{Math.round(watch.pct)}%</Sensitive> de{' '}
                   <Money cents={watch.limitCents} />
                 </span>

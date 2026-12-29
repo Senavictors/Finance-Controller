@@ -48,6 +48,8 @@ export function TxnRow({
   return (
     <ListRow
       onPress={onPress}
+      // Sem toque não há detalhe: a própria linha precisa mostrar o texto inteiro.
+      wrap={!onPress}
       leading={<CategoryIcon icon={line.icon ?? undefined} colorKey={line.colorKey} />}
       title={line.description}
       subtitle={subtitle}

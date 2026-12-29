@@ -1,7 +1,7 @@
 ---
 estado: planejado
 fonte: docs/product/especificacao-fc2.md
-ultima-revisao: 2026-12-24
+ultima-revisao: 2026-12-29
 ---
 
 # Padrões de tela
@@ -22,6 +22,17 @@ Layout e hierarquia das telas do 2.0, em 390×844 com gutter de 18px. Estrutura 
 ```
 
 Hierarquia comum: foco (hero ou resumo) → o que exige ação (vencimentos, inbox) → detalhe (listas, gráficos) → histórico. Seções começam por um caption em `--fc-text-caption`.
+
+## Telas estreitas (320 a 412 px)
+
+Estado: implementado (FC2-EX-29). Quando falta largura, a prioridade é:
+
+1. **Valores em reais e datas** nunca truncam nem quebram no meio, e o sinal fica junto do número. Quem cede é a descrição.
+2. **Título da tela** nunca trunca: os botões do `ScreenHeader` descem para a linha de baixo quando não cabem; o botão principal pode virar só ícone, mantendo o rótulo para leitor de tela (Contas).
+3. **Descrições** usam até duas linhas antes das reticências (`ListRow`). O texto truncado precisa de um lugar onde se leia inteiro; sem toque ou detalhe, a linha quebra sem limite (`ListRow wrap`). A descrição do item em revisão na Inbox aparece inteira.
+4. Se o texto ficaria estreito demais ao lado do valor, o valor desce inteiro para a linha de baixo (`ListRow`); blocos de `Stat` em `flex flex-wrap` fazem o mesmo.
+5. O **chip de período ativo** está à vista ao abrir (`PeriodNav`, sem animação).
+6. Sem rolagem lateral do documento.
 
 ## Hoje
 

@@ -17,6 +17,7 @@ import {
   Stat,
   categoryColorKey,
 } from '@/components/insights'
+import { PeriodNav } from '@/components/insights/period-nav'
 import { TxnRow } from '@/components/insights/txn-row'
 import { ScreenHeader } from '@/components/shell'
 import { formatAmountText } from '@/components/fc/lib/amount'
@@ -70,7 +71,7 @@ export default async function AnalisePage({
   const months = Math.max(1, report.byMonth.filter((point) => point.count > 0).length)
 
   const periodSwitch = (
-    <nav aria-label="Período" className="flex gap-2 overflow-x-auto pb-1">
+    <PeriodNav activeKey={period.key}>
       {PERIODS.map((option) => (
         <Link
           key={option.key}
@@ -86,7 +87,7 @@ export default async function AnalisePage({
           {option.label}
         </Link>
       ))}
-    </nav>
+    </PeriodNav>
   )
 
   if (totals.count === 0) {
@@ -143,25 +144,29 @@ export default async function AnalisePage({
                 {totals.savingsRate === null
                   ? 'Sem renda registrada no período.'
                   : totals.net < 0
-                    ? `Para cada R$ 100 que entraram, saíram R$ ${Math.round((1 - totals.savingsRate) * 100)}.`
+                    ? `Para cada R$\u00a0100 que entraram, saíram R$\u00a0${Math.round((1 - totals.savingsRate) * 100)}.`
                     : `Sobraram ${Math.round(totals.savingsRate * 100)}% do que entrou.`}
               </Sensitive>
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Stat label="Renda" cents={totals.income} tone="in" />
-            <Stat label="Gastos" cents={totals.expense} />
-            <Stat
-              label="Gasto médio por mês"
-              cents={totals.averageMonthlyExpense}
-              hint={`${months} ${months === 1 ? 'mês' : 'meses'} com movimento`}
-            />
-            <Stat
-              label="Renda média por mês"
-              cents={totals.averageMonthlyIncome}
-              tone="in"
-              hint={`${totals.count} lançamentos`}
-            />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="flex flex-wrap gap-4">
+              <Stat label="Renda" cents={totals.income} tone="in" />
+              <Stat label="Gastos" cents={totals.expense} />
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <Stat
+                label="Gasto médio por mês"
+                cents={totals.averageMonthlyExpense}
+                hint={`${months} ${months === 1 ? 'mês' : 'meses'} com movimento`}
+              />
+              <Stat
+                label="Renda média por mês"
+                cents={totals.averageMonthlyIncome}
+                tone="in"
+                hint={`${totals.count} lançamentos`}
+              />
+            </div>
           </div>
           <RefundsNote cents={totals.refunds} />
         </GlassCard>
@@ -248,6 +253,7 @@ export default async function AnalisePage({
               {report.topMerchants.slice(0, 10).map((merchant) => (
                 <ListRow
                   key={merchant.name}
+                  wrap
                   title={merchant.name}
                   subtitle={`${merchant.count}x · média ${formatAmountText(merchant.average)}${merchant.category ? ` · ${merchant.category}` : ''}`}
                   trailing={
@@ -267,6 +273,7 @@ export default async function AnalisePage({
                 {report.frequentSmall.map((merchant) => (
                   <ListRow
                     key={merchant.name}
+                    wrap
                     title={merchant.name}
                     subtitle={`${merchant.count} vezes · ${formatAmountText(merchant.average)} em média`}
                     trailing={

@@ -90,6 +90,7 @@ export function WeightSection({ overview }: { overview: RecurrenceOverviewResult
                 className="border-fc-divider border-b last:border-b-0"
               >
                 <ListRow
+                  wrap
                   divider={false}
                   title={item.nome}
                   subtitle={`${item.tipo === 'parcela' ? 'Parcelamento' : 'Empréstimo'} · termina em ${monthYear(item.mesFinal)}`}

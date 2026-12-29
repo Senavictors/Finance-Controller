@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { ChartPie } from 'lucide-react'
 
 import { EmptyState } from '@/components/fc'
+import { PeriodNav } from '@/components/insights/period-nav'
 import { ScreenHeader } from '@/components/shell'
 import { todayInBusinessZone } from '@/lib/period'
 import { cn } from '@/lib/utils'
@@ -46,7 +47,7 @@ export default async function RelatoriosPage({
     <>
       <ScreenHeader title="Relatórios" />
       <div className="flex flex-col gap-6">
-        <nav aria-label="Período" className="flex gap-2 overflow-x-auto pb-1">
+        <PeriodNav activeKey={period.key}>
           {PERIOD_OPTIONS.map((option) => (
             <Link
               key={option.key}
@@ -66,7 +67,7 @@ export default async function RelatoriosPage({
               {option.label}
             </Link>
           ))}
-        </nav>
+        </PeriodNav>
 
         {empty ? (
           <EmptyState

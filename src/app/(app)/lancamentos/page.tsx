@@ -77,7 +77,7 @@ export default async function LancamentosPage({
               'Mês anterior',
               <ChevronLeft aria-hidden="true" className="size-5" />,
             )}
-            <h2 className="fc-text-h2 text-fc-text text-center">
+            <h2 className="fc-text-h2 max-[24rem]:fc-text-body text-fc-text text-center">
               {capitalize(monthLabel(month, { year: true }))}
             </h2>
             {monthLink(
@@ -87,7 +87,7 @@ export default async function LancamentosPage({
               month >= shiftMonth(currentMonth, 1),
             )}
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="flex flex-wrap gap-3">
             <Stat label="Renda" cents={totals.income} tone="in" />
             <Stat label="Gastos" cents={totals.expense} />
             <Stat label="Saldo" cents={totals.net} tone="auto" />

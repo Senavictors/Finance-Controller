@@ -94,9 +94,10 @@ export function AccountsView({ accounts, totals }: AccountsViewProps) {
       <ScreenHeader
         title="Contas"
         actions={
-          <Button onClick={openCreate}>
+          // Em tela estreita sobra só o ícone; o rótulo continua para o leitor de tela.
+          <Button onClick={openCreate} className="max-[25rem]:w-fc-touch max-[25rem]:px-0">
             <Plus aria-hidden="true" className="size-4" />
-            Nova conta
+            <span className="max-[25rem]:sr-only">Nova conta</span>
           </Button>
         }
       />

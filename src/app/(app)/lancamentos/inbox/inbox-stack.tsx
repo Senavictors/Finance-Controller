@@ -189,9 +189,9 @@ export function InboxStack({
 
       <div role="list">
         <GlassCard role="listitem" variant="strong" className="flex flex-col gap-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="fc-text-h2 text-fc-text truncate">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <div className="min-w-44 flex-1">
+              <h2 className="fc-text-h2 text-fc-text wrap-break-word">
                 <Sensitive>{item.description}</Sensitive>
               </h2>
               <p className="fc-text-sub text-fc-text-2">

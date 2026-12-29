@@ -32,12 +32,14 @@ export function DebtsSection({ plan }: { plan: PlanView }) {
                 key={debt.id}
                 className="border-fc-divider flex flex-col gap-1 border-t pt-3 first:border-t-0 first:pt-0"
               >
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="fc-text-body text-fc-text min-w-0 truncate">{debt.name}</span>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="fc-text-body text-fc-text min-w-28 flex-1 wrap-break-word">
+                    {debt.name}
+                  </span>
                   <AmountText
                     cents={debt.outstandingCents}
                     tone="debt"
-                    className="fc-text-label shrink-0"
+                    className="fc-text-label ml-auto shrink-0"
                   />
                 </div>
                 <span className="fc-text-sub text-fc-text-2">

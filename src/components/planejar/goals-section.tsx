@@ -32,7 +32,7 @@ function GoalCard({
   return (
     <GlassCard as="li" className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="fc-text-body text-fc-text min-w-0 truncate">{goal.name}</h3>
+        <h3 className="fc-text-body text-fc-text min-w-0 wrap-break-word">{goal.name}</h3>
         <Chip>{GOAL_KIND_LABEL[goal.kind]}</Chip>
       </div>
       <ProgressBar

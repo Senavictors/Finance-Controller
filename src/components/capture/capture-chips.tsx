@@ -51,7 +51,7 @@ export function CaptureChips({ chips, onPick, onUnlock, disabled }: CaptureChips
             onRemove={chip.locked && lockKey && !disabled ? () => onUnlock(lockKey) : undefined}
             removeLabel={`Destravar ${chip.field.toLocaleLowerCase('pt-BR')}`}
           >
-            <span className="block max-w-48 truncate">
+            <span className="line-clamp-2 wrap-break-word">
               <Sensitive>{chip.label}</Sensitive>
             </span>
           </Chip>

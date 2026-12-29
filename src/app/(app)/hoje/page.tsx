@@ -157,7 +157,7 @@ export default async function HojePage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-wrap gap-4">
               <Stat label="Renda" cents={totals.income} tone="in" />
               <Stat label="Gastos" cents={totals.expense} tone="neutral" />
             </div>

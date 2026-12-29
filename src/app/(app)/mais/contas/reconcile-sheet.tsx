@@ -65,10 +65,16 @@ export function ReconcileSheet({ account, onClose }: ReconcileSheetProps) {
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
-      title={account ? `Conferir saldo: ${account.name}` : 'Conferir saldo'}
+      // O título do sheet é uma linha só: o nome da conta vai no corpo, onde quebra.
+      title="Conferir saldo"
       snap="tall"
     >
-      {account ? <ReconcileForm key={account.id} account={account} /> : null}
+      {account ? (
+        <>
+          <p className="fc-text-body text-fc-text-2 pb-3 wrap-break-word">{account.name}</p>
+          <ReconcileForm key={account.id} account={account} />
+        </>
+      ) : null}
     </Sheet>
   )
 }

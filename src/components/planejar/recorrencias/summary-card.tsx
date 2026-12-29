@@ -22,7 +22,7 @@ export function SummaryCard({ overview }: { overview: RecurrenceOverviewResult }
         <AmountText cents={overview.oQueFaltaPagarCents} tone="neutral" size="hero" />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="flex flex-wrap gap-4">
         <Stat label="Gastos recorrentes" cents={totalDeGastos.totalCents} />
         <Stat label="Já pago" cents={totalDeGastos.pagoCents} tone="in" />
       </div>
@@ -54,6 +54,7 @@ export function SummaryCard({ overview }: { overview: RecurrenceOverviewResult }
               {atrasadosAnteriores.itens.map((item) => (
                 <li key={item.id}>
                   <ListRow
+                    wrap
                     title={item.nome}
                     subtitle={[shortDay(item.data), item.conta].filter(Boolean).join(' · ')}
                     trailing={<AmountText cents={item.valorCents} tone="pend" />}

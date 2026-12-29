@@ -80,6 +80,7 @@ export function RecurrenceList({
             {outside.map((item) => (
               <li key={item.serieId} className="border-fc-divider border-b last:border-b-0">
                 <ListRow
+                  wrap
                   divider={false}
                   title={item.nome}
                   subtitle={item.conta}
@@ -113,6 +114,7 @@ function ItemRow({ item, health }: { item: OverviewItem; health: Health | undefi
 
   return (
     <ListRow
+      wrap
       divider={false}
       title={item.nome}
       subtitle={[shortDay(item.data), item.conta].filter(Boolean).join(' · ')}

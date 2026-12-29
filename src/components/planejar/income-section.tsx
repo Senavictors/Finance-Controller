@@ -58,7 +58,7 @@ export function AllocationBar({ allocation }: { allocation: AllocationResult }) 
                 className="rounded-fc-pill size-2 shrink-0"
                 style={{ background: ALLOCATION_STYLE[segment.key].color }}
               />
-              <span className="truncate">{ALLOCATION_STYLE[segment.key].label}</span>
+              <span className="min-w-0 wrap-break-word">{ALLOCATION_STYLE[segment.key].label}</span>
             </span>
             <span className="fc-text-label text-fc-text fc-tabular">
               <Money cents={segment.cents} />

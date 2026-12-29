@@ -58,6 +58,7 @@ export function RecurringSection({
           {outstanding.map((item) => (
             <ListRow
               key={item.id}
+              wrap
               title={item.name}
               subtitle={`${shortDay(item.date)} · ${item.daysOverdue} dias de atraso`}
               trailing={
@@ -90,6 +91,7 @@ export function RecurringSection({
                   className="border-fc-divider flex items-center gap-1 border-b last:border-b-0"
                 >
                   <ListRow
+                    wrap
                     divider={false}
                     className="min-w-0 flex-1"
                     title={item.name}
@@ -132,6 +134,7 @@ export function RecurringSection({
             {inactive.map((item) => (
               <li key={item.id} className="flex items-center gap-2">
                 <ListRow
+                  wrap
                   divider={false}
                   className="min-w-0 flex-1"
                   title={item.name}

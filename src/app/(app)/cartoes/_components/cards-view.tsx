@@ -107,8 +107,10 @@ export function CardStrip({
           >
             <CreditCard aria-hidden="true" className="text-fc-text-2 size-5 shrink-0" />
             <span className="flex min-w-0 flex-col">
-              <span className="fc-text-label text-fc-text truncate">{card.name}</span>
-              <span className="fc-text-sub text-fc-text-2 truncate">
+              <span className="fc-text-label text-fc-text line-clamp-2 wrap-break-word">
+                {card.name}
+              </span>
+              <span className="fc-text-sub text-fc-text-2">
                 {card.closingDay && card.dueDay
                   ? `fecha ${card.closingDay} · vence ${card.dueDay}`
                   : 'a configurar'}
@@ -179,7 +181,7 @@ function StatementHero({ overview }: { overview: CardOverview }) {
         ) : null}
       </div>
       {statement.paid > 0 ? (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="flex flex-wrap gap-4">
           <Stat label="Pago" cents={statement.paid} tone="in" />
           <Stat label="Em aberto" cents={statement.open} />
         </div>
@@ -309,7 +311,7 @@ function LimitCard({ overview }: { overview: CardOverview }) {
   return (
     <Section title="Limite">
       <GlassCard className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="flex flex-wrap gap-4">
           <Stat label="Disponível" cents={summary.available} />
           <Stat label="Usado" cents={summary.used} />
         </div>
@@ -362,7 +364,7 @@ function Upcoming({ overview, selectedKey }: { overview: CardOverview; selectedK
             href={cardHref(overview.summary.accountId, statement.statementKey)}
             current={statement.statementKey === selectedKey}
             title={statementTitle(statement.dueDate, overview.today)}
-            subtitle={`fecha ${dayMonth(statement.closingDate)} · vence ${fullDay(statement.dueDate)}`}
+            subtitle={`fecha ${dayMonth(statement.closingDate)} · vence\u00a0${fullDay(statement.dueDate)}`}
             trailing={
               <span className="flex flex-col items-end">
                 <StatementAmount statement={statement} />
@@ -420,6 +422,7 @@ function Installments({ overview }: { overview: CardOverview }) {
             {activePurchases.map((purchase) => (
               <ActionRow
                 key={purchase.purchaseId}
+                wrap
                 target={{ type: 'purchase', id: purchase.purchaseId }}
                 title={purchase.description}
                 subtitle={`${purchase.nextNumber}/${purchase.installmentCount} · termina ${monthYear(purchase.lastStatementKey)}`}
@@ -482,6 +485,7 @@ function Entries({
               return (
                 <ActionRow
                   key={entry.id}
+                  wrap
                   target={actions?.entries[txn.id] ? { type: 'entry', id: txn.id } : null}
                   title={entry.title}
                   subtitle={entry.subtitle}

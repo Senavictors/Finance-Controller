@@ -52,6 +52,7 @@ export function AccountCard({
             radius="md"
           />
         }
+        wrap
         title={account.name}
         subtitle={typeLabel(account.type)}
         trailing={<AmountText cents={current} />}
@@ -91,7 +92,7 @@ export function AccountCard({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      <div className="flex flex-wrap justify-between gap-1 sm:justify-start sm:gap-2 [&>button]:px-2 sm:[&>button]:px-5">
         {!account.isArchived ? (
           <Button variant="ghost" disabled={busy} onClick={() => onReconcile(account)}>
             Conferir saldo

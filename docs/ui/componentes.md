@@ -70,7 +70,8 @@ Atributo editável do rascunho de captura (categoria, valor, conta, data, tipo, 
 
 Linha padrão de listas.
 
-- Props: `leading`, `title`, `subtitle`, `trailing`, `onPress` (linha inteira vira botão), `divider` (padrão true; some na última linha), `className`.
+- Props: `leading`, `title`, `subtitle`, `tag`, `detail`, `trailing`, `wrap`, `onPress` (linha inteira vira botão), `divider` (padrão true; some na última linha), `className`.
+- Título e subtítulo vão até duas linhas; `wrap` tira o limite (linha sem detalhe para abrir). Se o texto ficaria estreito demais, o `trailing` desce para a linha de baixo (FC2-EX-29).
 - Altura mínima 56px, divisor `--fc-divider`, sem vidro (coloque várias linhas dentro de um único `GlassCard`).
 - Don't: duas ações concorrentes no mesmo toque; valor sem `AmountText`.
 

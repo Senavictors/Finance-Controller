@@ -65,6 +65,7 @@ function SuggestionLists({
               className="border-fc-divider flex min-w-0 flex-col gap-1 border-b pb-3 last:border-b-0"
             >
               <ListRow
+                wrap
                 divider={false}
                 title={item.nome}
                 subtitle={frequencyLabel(item)}
@@ -134,6 +135,7 @@ export function DismissedList({
         return (
           <li key={chave} className="flex min-w-0 items-center gap-2">
             <ListRow
+              wrap
               divider={false}
               className="min-w-0 flex-1"
               title={name}
@@ -168,6 +170,7 @@ export function KnownList({ items }: { items: SuggestRecurrencesResult['jaCadast
       {items.map((item) => (
         <li key={item.chave}>
           <ListRow
+            wrap
             title={item.nome}
             detail={
               <Sensitive>
