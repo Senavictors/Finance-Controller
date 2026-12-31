@@ -2,6 +2,7 @@ import { categoryBuckets, watchlistsFromLines } from '../domain/buckets'
 import type { CycleMode, ResolvedCycle } from '../domain/cycle'
 import { computeFlex } from '../domain/flex'
 import { toFlexTxs } from '../domain/ledger-rows'
+import { computeLimits, type LimitsResult } from '../domain/limits'
 import type { BudgetBucket, FlexResult } from '../domain/types'
 import { getBudgetCycle } from './get-budget-cycle'
 import type { BudgetCategory, BudgetDeps } from './ports'
@@ -22,6 +23,8 @@ export interface FlexView extends FlexResult {
   /** Categorias de despesa ativas, mais as arquivadas que aparecem no resultado. */
   categories: FlexCategoryView[]
   assumptions: BudgetAssumption[]
+  /** Limites separados do ciclo (FC2-EX-38). */
+  limits: LimitsResult
 }
 
 export async function getFlex(
@@ -60,6 +63,13 @@ export async function getFlex(
 
   return {
     ...result,
+    limits: computeLimits({
+      today: input.today,
+      cycle: window,
+      categories,
+      lines: budget.lines,
+      flex: result,
+    }),
     today: input.today,
     cycle: budget.cycle,
     mode: budget.mode,

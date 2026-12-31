@@ -13,6 +13,7 @@ import type { GoalView } from '@/server/modules/goals'
 import type { SeriesView } from '@/server/modules/recurring'
 
 import { BudgetSection } from './budget-section'
+import type { CategoryParents } from './category-parents'
 import { DebtsSection } from './debts-section'
 import { ConfirmSheet, type Confirmation } from './confirm-sheet'
 import { FlexSheet, type FlexValues } from './flex-sheet'
@@ -37,12 +38,14 @@ export function PlanningView({
   plan,
   series,
   budget,
+  categoryParents = {},
 }: {
   plan: PlanView
   /** Todas as séries (ativas e desativadas). */
   series: SeriesView[]
   /** Linhas e renda esperada do ciclo; `null` quando a leitura falhou. */
   budget: BudgetCycleView | null
+  categoryParents?: CategoryParents | null
 }) {
   const router = useRouter()
   const [flexOpen, setFlexOpen] = useState(false)
@@ -274,6 +277,7 @@ export function PlanningView({
       <div className="grid min-w-0 grid-cols-1 gap-6 lg:block lg:columns-2 lg:[&>*]:mb-6 lg:[&>*]:break-inside-avoid">
         <BudgetSection
           plan={plan}
+          categoryParents={categoryParents}
           busy={busyFlex}
           onEdit={() => setFlexOpen(true)}
           onUseSuggestion={(flexCents) =>
@@ -378,6 +382,7 @@ export function PlanningView({
         line={editingLine}
         lines={budget?.lines ?? []}
         categories={plan.categories}
+        categoryParents={categoryParents}
         onSave={saveLine}
       />
       <ConfirmSheet confirmation={confirmation} onClose={() => setConfirmation(null)} />

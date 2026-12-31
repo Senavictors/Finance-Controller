@@ -32,6 +32,7 @@ import {
 import { computeAllocation, type AllocationResult } from '../domain/allocation'
 import { addCalendarDays } from '../domain/cash-series'
 import { resolveCycle, type ResolvedCycle } from '../domain/cycle'
+import type { LimitsResult, SpendingLimit } from '../domain/limits'
 import { computeLivingCost, type LivingCostResult } from '../domain/living-cost'
 import { explainFlexSuggestion, type FlexSuggestion } from '../domain/suggest-flex'
 import type { FlexStatus } from '../domain/types'
@@ -146,6 +147,16 @@ export interface PlanWatch {
   status: FlexStatus
 }
 
+export type PlanLimit = SpendingLimit & {
+  /** Nome da categoria do limite; `null` em `rest`. */
+  categoryName: string | null
+}
+
+export type PlanLimits = Omit<LimitsResult, 'items' | 'restCategories'> & {
+  items: PlanLimit[]
+  restCategories: Array<{ categoryId: string | null; name: string; spentCents: number }>
+}
+
 export interface PlanFlex {
   isVirtual: boolean
   inheritedFrom: string | null
@@ -157,6 +168,7 @@ export interface PlanFlex {
   idealSpentTodayCents: number
   categories: PlanFlexCategory[]
   watchlists: PlanWatch[]
+  limits: PlanLimits
   suggestion: FlexSuggestion | null
 }
 
@@ -260,6 +272,17 @@ function toPlanFlex(flex: FlexView): PlanFlex {
     idealSpentTodayCents: flex.idealSpentTodayCents,
     categories,
     watchlists: flex.watch.map((item) => ({ ...item, name: nameOf(item.categoryId) })),
+    limits: {
+      ...flex.limits,
+      items: flex.limits.items.map((item) => ({
+        ...item,
+        categoryName: item.categoryId === null ? null : nameOf(item.categoryId),
+      })),
+      restCategories: flex.limits.restCategories.map((item) => ({
+        ...item,
+        name: nameOf(item.categoryId),
+      })),
+    },
     suggestion: null,
   }
 }

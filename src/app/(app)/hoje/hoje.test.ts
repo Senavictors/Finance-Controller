@@ -65,6 +65,13 @@ function view(
     },
     dueItems: full.items,
     outstanding: [],
+    limits: {
+      items: [],
+      allocatedCents: 0,
+      overAllocatedCents: 0,
+      restCategories: [],
+      uncoveredCents: 0,
+    },
   }
 }
 

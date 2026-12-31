@@ -367,7 +367,7 @@ export async function seedTesters(): Promise<void> {
   const budgetDeps = getBudgetDeps()
   await upsertBudgetCycle(
     userId,
-    { today: todayIso, flexCents: 350_000, cushionCents: 50_000, expectedIncomeCents: 1_260_000 },
+    { today: todayIso, flexCents: 1_200_000, cushionCents: 50_000, expectedIncomeCents: 1_260_000 },
     budgetDeps,
   )
   const lines = [
@@ -379,6 +379,8 @@ export async function seedTesters(): Promise<void> {
     ['FLEX', 'Transporte por aplicativo', 'app-taxi', 30_000],
     // Teto do cartão de transporte da Hoje (FC2-EX-37): a linha da categoria mãe.
     ['FLEX', 'Transporte', 'transporte', 100_000],
+    // Limites separados (FC2-EX-38): Restaurantes fica dentro deste, como app-taxi em Transporte.
+    ['FLEX', 'Comida fora', 'alimentacao-fora', 90_000],
   ] as const
   for (const [bucket, label, category, plannedCents] of lines) {
     const current = await getBudgetCycle(userId, { today: todayIso }, budgetDeps)

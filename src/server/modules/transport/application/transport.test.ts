@@ -118,6 +118,25 @@ describe('getTransportOverview', () => {
     expect(overview.byPurpose.workCents).toBe(2_000)
   })
 
+  it('gasto e teto são os do limite de Transporte (FC2-EX-38)', async () => {
+    const env = setup([
+      row('a', -3_000),
+      row('b', -1_500, { categoryId: 'transporte' }),
+      row('c', 250, { kind: 'ADJUSTMENT', tags: ['estorno'] }),
+      row('d', -900, { categoryId: 'mercado' }),
+    ])
+    await addLine(env, '2026-10-05', 'transporte', 60_000)
+
+    const overview = await getTransportOverview(USER, { today: TODAY }, env.deps)
+    const flex = await getFlex(USER, { today: TODAY }, env.budget)
+    const limit = flex.limits.items.find((item) => item.categoryId === 'transporte')
+    expect(limit).toMatchObject({ limitCents: 60_000, spentCents: 4_250 })
+    expect(overview.limitCents).toBe(limit?.limitCents)
+    expect(overview.spentCents).toBe(limit?.spentCents)
+    expect(overview.remainingCents).toBe(limit?.remainingCents)
+    expect(overview.status).toBe(limit?.status)
+  })
+
   it('ciclo virtual herda o teto', async () => {
     const env = setup()
     await addLine(env, '2026-09-05', 'transporte', 42_000)

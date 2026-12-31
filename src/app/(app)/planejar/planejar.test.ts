@@ -22,6 +22,9 @@ vi.mock('@/server/modules/budget/infra/default-deps', () => ({
 vi.mock('@/server/modules/recurring/infra/default-deps', () => ({
   getRecurringDeps: () => ({}),
 }))
+vi.mock('@/server/modules/categories/infra/default-repository', () => ({
+  prismaCategoryRepository: {},
+}))
 
 import { PlanningView } from '@/components/planejar/planning-view'
 import PlanejarPage from './page'
@@ -142,6 +145,7 @@ const plan: PlanView = {
         status: 'OK',
       },
     ],
+    limits: { items: [], allocatedCents: 0, overAllocatedCents: 0, restCategories: [] },
     suggestion: {
       flexCents: 80_000,
       capacityCents: 80_000,

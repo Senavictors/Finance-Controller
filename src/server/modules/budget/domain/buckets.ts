@@ -14,7 +14,7 @@ export interface BucketLine {
 }
 
 /** A própria categoria e seus ancestrais, da mais específica para a raiz (protege de ciclos). */
-function lineage(id: string, parents: ReadonlyMap<string, string | null>): string[] {
+export function lineage(id: string, parents: ReadonlyMap<string, string | null>): string[] {
   const chain: string[] = []
   let current: string | null = id
   while (current !== null && !chain.includes(current)) {
@@ -24,7 +24,7 @@ function lineage(id: string, parents: ReadonlyMap<string, string | null>): strin
   return chain
 }
 
-const parentMap = (categories: readonly CategoryNode[]) =>
+export const parentMap = (categories: readonly CategoryNode[]) =>
   new Map(categories.map((category) => [category.id, category.parentId]))
 
 /**

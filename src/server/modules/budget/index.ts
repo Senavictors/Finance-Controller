@@ -26,6 +26,8 @@ export {
   type PlanFlexCategory,
   type PlanIncomeEvent,
   type PlanIncomeReader,
+  type PlanLimit,
+  type PlanLimits,
   type PlanSeries,
   type PlanSource,
   type PlanView,
@@ -97,6 +99,17 @@ export {
   type ResolvedCycle,
 } from './domain/cycle'
 export { computeFlex, limitStatus, type FlexOptions } from './domain/flex'
+export {
+  computeLimits,
+  uncoveredLimitsCents,
+  LEISURE_CATEGORY_KEY,
+  REST_LIMIT_KEY,
+  REST_LIMIT_LABEL,
+  REST_LIMIT_LABEL_WITH_LEISURE,
+  type LimitsInput,
+  type LimitsResult,
+  type SpendingLimit,
+} from './domain/limits'
 export {
   explainFlexSuggestion,
   suggestFlex,

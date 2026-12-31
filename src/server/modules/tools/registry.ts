@@ -45,6 +45,7 @@ import {
 import { refundFields } from './refund-fields'
 import { dateString, ToolError, type DomainTool, type ToolContext } from './kit'
 import { PERIOD_RETRY_HINT, withPeriodLock } from './period-lock'
+import { withSpendingLimits } from './spending-limits'
 
 export { ToolError, type ToolContext }
 
@@ -603,7 +604,9 @@ const ALL_TOOLS: readonly ToolDefinition[] = [
   ...fromDomain('transporte', TRANSPORTE_TOOLS),
 ]
 
-export const TOOLS: readonly ToolDefinition[] = ALL_TOOLS.map(withPeriodLock)
+/** `limitesDoCiclo` envolve a trava por fora. */
+export const TOOLS: readonly ToolDefinition[] =
+  ALL_TOOLS.map(withPeriodLock).map(withSpendingLimits)
 
 export function listTools(opts: { writeEnabled: boolean }): ToolDefinition[] {
   return TOOLS.filter((tool) => opts.writeEnabled || !tool.write)

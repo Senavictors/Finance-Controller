@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/server/modules/budget/ (domain, application, infra); src/app/api/available/; task FC2-F3-02; ADR-021; spec §5.1
-ultima-revisao: 2026-12-24
+fonte: src/server/modules/budget/ (domain, application, infra); src/app/api/available/; tasks FC2-F3-02 e FC2-EX-38; ADR-021; ADR-035; spec §5.1
+ultima-revisao: 2026-12-31
 ---
 
 # Disponível: quanto posso gastar
@@ -67,6 +67,18 @@ O ciclo é o do orçamento (`docs/domain/flex.md`): começa no `payDay` nominal.
 
 Vem de `getFlex`. Sem ciclo gravado e sem ciclo anterior para herdar, a engine recebe `flex = 0` e gasto `0` (com herança, usa o flex herdado, ainda com `budget.isVirtual`): `pace = null`, `livre = min(0, caixa − colchão)`. O gasto real segue em `budget.spentFlexCents`. O colchão das configurações continua valendo. Parcela de cartão `PLANNED` com data já alcançada conta como gasto mesmo antes do sync de status.
 
+## Limites do ciclo (FC2-EX-38)
+
+`getAvailable` devolve `limits`: o mesmo `LimitsResult` de `getFlex` (ver `flex.md`) mais `uncoveredCents`. Nenhuma consulta nova, e nenhum número do Disponível muda.
+
+```text
+uncoveredCents = max(0, Σ restantes positivos dos principais e de rest − max(0, livre))
+```
+
+Sublimite não entra na soma: já está dentro do limite da mãe. O valor é maior que zero quando algum limite estourou ou quando o caixa é menor que o Flex.
+
+Exemplo fictício: restantes de 245,00, 200,00 e 800,00 (soma 1.245,00) com livre limitado pelo caixa em 900,00 dão `uncoveredCents` de 345,00. Os restantes de cada limite não mudam.
+
 ## Cenários
 
 | Cenário | Entrada | Resultado |
@@ -108,6 +120,7 @@ No cliente: `GET /api/available` (mesmo objeto; `?date=AAAA-MM-DD` só fora de p
 | `today`, `nextIncomeDate` | datas usadas no cálculo |
 | `budget` | `isVirtual` (convide a definir o flex), `mode`, `flexCents`, `spentFlexCents`, `cushionCents`, `assumptions` |
 | `dueItems` | "vence em breve": itens até o horizonte, por data, com `label` |
+| `limits` | limites separados do ciclo e `uncoveredCents` |
 | `outstanding` | vencidos com `daysOverdue` (previsto só além da tolerância da série) |
 
 Com `budget.isVirtual`, o `freeCents = 0` não significa "nada a gastar": mostre o convite para definir o flex.

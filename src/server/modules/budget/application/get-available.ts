@@ -4,6 +4,7 @@ import { computeAvailable } from '../domain/available'
 import type { AvailableResult, DueItem } from '../domain/available.types'
 import type { CycleMode } from '../domain/cycle'
 import { buildDueItems, readLimit } from '../domain/due-items'
+import { uncoveredLimitsCents, type LimitsResult } from '../domain/limits'
 import { getFlex } from './get-flex'
 import type { AvailableDeps } from './ports'
 import type { BudgetAssumption } from './shared'
@@ -39,6 +40,8 @@ export interface AvailableView extends AvailableResult {
   dueItems: DueItem[]
   /** Saídas e entradas vencidas (previstos só além da tolerância da série). */
   outstanding: OutstandingDueItem[]
+  /** Os limites do ciclo e quanto os restantes passam do livre (FC2-EX-38). */
+  limits: LimitsResult & { uncoveredCents: number }
 }
 
 const noon = (iso: string) => new Date(`${iso}T12:00:00.000Z`)
@@ -108,6 +111,10 @@ export async function getAvailable(
     ...result,
     today,
     nextIncomeDate,
+    limits: {
+      ...flex.limits,
+      uncoveredCents: uncoveredLimitsCents(flex.limits, result.freeCents),
+    },
     budget: {
       isVirtual: flex.isVirtual,
       mode: flex.mode,

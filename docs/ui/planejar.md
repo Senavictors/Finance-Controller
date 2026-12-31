@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/(app)/planejar/, src/components/planejar/, src/server/modules/budget/application/get-plan.ts; tasks FC2-F3-05 e FC2-F3-09
-ultima-revisao: 2026-12-24
+fonte: src/app/(app)/planejar/, src/components/planejar/, src/components/limits/, src/server/modules/budget/application/get-plan.ts; tasks FC2-F3-05, FC2-F3-09 e FC2-EX-38
+ultima-revisao: 2026-12-31
 ---
 
 # Tela Planejar
@@ -12,7 +12,7 @@ Responde "para onde vai a renda deste ciclo". `page.tsx` é um Server Component 
 
 | Seção | Conteúdo | Ações |
 | --- | --- | --- |
-| Orçamento do ciclo | restante, barra geral com marcador do dia, categorias, vigiadas (OK, Atenção, Estourado), sugestão, colchão | Editar flex, colchão e renda esperada; "usar" a sugestão (`PUT /api/budget`) |
+| Orçamento do ciclo | restante, barra geral com marcador do dia, categorias, limites, sugestão, colchão | Editar flex, colchão e renda esperada; "usar" a sugestão (`PUT /api/budget`) |
 | Linhas do orçamento | linhas Fixa, Não mensal (valor anual e parte do ciclo) e Vigiada (watchlist) | criar (`POST /api/budget/lines`), editar (`PATCH`), remover com confirmação (`DELETE`) |
 | Renda e alocação | renda prevista (base, dias presenciais × adicional, data), DAS, teto do MEI, barra de alocação | link para `/mais` |
 | Contas fixas previstas | atrasados, séries ativas | Nova recorrência (`POST /api/recurring`), tocar na linha edita (`PATCH`), desativar com confirmação (`DELETE`), reativar |
@@ -21,6 +21,14 @@ Responde "para onde vai a renda deste ciclo". `page.tsx` é um Server Component 
 | Quanto custa a sua vida | custo por mês, por dia e meses cobertos pela reserva | |
 
 Toda mutação mostra toast e recarrega com `router.refresh()`. Há Desfazer em todas, menos arquivar meta e comprar desejo: não existe rota que as reverta. O botão de envio fica bloqueado durante a chamada (o backend não é idempotente em aportes) e o erro aparece dentro da sheet.
+
+## Limites (FC2-EX-38)
+
+- O cartão "Limites" (antes "Vigiadas") usa a mesma linha da Hoje, com restante, situação em texto e sublimites (ver [`padroes-de-tela.md`](padroes-de-tela.md)). Aparece com pelo menos uma linha que seja limite, mesmo sem Flex (aí não há "Lazer e outros").
+- Em "Lazer e outros", "O que entra aqui" abre as categorias que formam o gasto e explica: "É o Flex menos os outros limites. Para mudar, edite o Flex."
+- Em "Gasto flex por categoria", a barra com limite próprio que soma subcategorias também listadas diz "com as subcategorias".
+- Ajuda da linha Vigiada: "Separa um limite para a categoria. Aumentar este limite diminui o de Lazer e outros." Com a categoria dentro de outra com limite: "Fica dentro do limite de {nome} e não muda Lazer e outros."
+- O parentesco das categorias desses dois textos vem de `listCategoryTree`, lido em `page.tsx` (o `PlanView` não o traz). Se a leitura falhar, os textos de subcategoria não aparecem.
 
 ## Edição
 

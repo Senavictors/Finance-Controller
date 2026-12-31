@@ -411,3 +411,36 @@ describe('marcar a devolução pelo id', () => {
     }
   })
 })
+
+describe('marcar devolução: isolamento por usuário (QA da FC2-EX-38)', () => {
+  it('vínculo que aponta para gasto de outro usuário não libera a marcação', async () => {
+    const env = makeLedgerEnv()
+    const create = async (userId: string, accountId: string, categoryId: string | null) => {
+      const { transaction } = await env.svc.createTransaction(
+        { userId },
+        {
+          accountId,
+          kind: categoryId ? 'EXPENSE' : 'INCOME',
+          amount: 900,
+          date: day('2026-10-06'),
+          description: 'Lancamento Exemplo',
+          categoryId,
+        },
+      )
+      return transaction.id
+    }
+    env.repo.addAccount({ id: 'sintetico-outra-conta', userId: 'sintetico-outro' })
+    const foreign = await create('sintetico-outro', 'sintetico-outra-conta', 'app-taxi')
+    const refund = await create(USER, 'acc-a', null)
+    // Forçado: o ledger não deixa ligar entre usuários.
+    env.repo.txns.get(refund)!.refundOfId = foreign
+
+    await expect(
+      markTransportPurpose(
+        USER,
+        { items: [{ id: refund, purpose: 'WORK' }] },
+        { categories: { listCategories: async () => CATEGORIES }, ledger: env.svc },
+      ),
+    ).rejects.toMatchObject({ code: 'TRANSPORT_NOT_TRANSPORT' })
+  })
+})

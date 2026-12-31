@@ -54,7 +54,21 @@ Ainda não entregue (itens da lista abaixo): ritual e sequência, contas, "Confi
 
 Estado: implementado; conferido em navegador no ambiente de testadores, sem aparelho real. Números de `getTransportOverview` (ver [`../domain/transporte.md`](../domain/transporte.md)); a tela não soma.
 
-**Ordem dos blocos da Hoje no celular:** 1. hero; 2. transporte; 3. vence em breve; 4. caixa projetado e caixa no fim do ciclo; 5. ritual; 6. análise do mês. A partir de 1024px, hero, transporte e vencimentos ficam na coluna da esquerda e o caixa na da direita.
+**Ordem dos blocos da Hoje no celular** (o DOM segue a ordem da tela):
+
+- **Modo Normal:** 1. limites; 2. hero; 3. transporte; 4. vence em breve; 5. caixa projetado e caixa no fim do ciclo; 6. ritual; 7. análise do mês.
+- **Modo Aperto:** 1. hero; 2. transporte; 3. limites; 4. vence em breve; 5. caixa; 6. ritual; 7. análise. O que vence antes do salário é o mais urgente.
+
+Sem cartão de limites ou de transporte, os demais sobem. A partir de 1024px, limites, hero, transporte e vencimentos ficam na coluna da esquerda, na mesma ordem, e o caixa na da direita.
+
+### Cartão de limites (FC2-EX-38)
+
+Estado: implementado; conferido em navegador no ambiente de testadores no modo Normal, sem aparelho real. O Aperto só tem teste de componente. Números de `AvailableView.limits` (ver [`../domain/flex.md`](../domain/flex.md)); a tela não soma.
+
+- Só aparece com pelo menos uma linha que seja limite e Flex definido. Não mostra valor por dia (esse fica no cartão de transporte).
+- **Linha** (`src/components/limits/limit-list.tsx`, a mesma de Planejar): nome em até duas linhas, "restam R$ X", barra com o marcador do dia e "gasto de limite · situação". Situação nesta ordem: "Passou R$ X", "Limite atingido", "Atenção" (a partir de 80%), "acima do ritmo", "dentro do ritmo".
+- **Sublimite:** recuado, sem barra, com o nome do pai para o leitor de tela. O número é o que cabe (`availableCents`); quando a mãe aperta, "limitado por {mãe}"; quando ela estourou, "{mãe} passou do limite".
+- **Rodapé:** "Total livre no ciclo" e, quando houver, os avisos "Os limites somam R$ X a mais do que está livre." e "As linhas somam R$ X a mais que o Flex.", este com link para Planejar.
 
 - **Cartão** (slot `transport` do `AvailablePanel`), estados nesta ordem: sem teto (gasto, divisão e "Definir teto"; some sem teto e sem gasto); acima do teto ("Passou R$ X do teto", sem valor por dia); sem regra de renda ("Restam R$ X do teto"); sem dia presencial até o fim do ciclo; normal (valor por dia presencial, dias que faltam e gasto de hoje, barra com o marcador do dia, divisão Trabalho, Pessoal e A marcar, média e dias que cabem). "Perto do teto" e "O teto acabou" vão em texto, não só na cor. Sem média, a linha dela some. Botão "Marcar N gastos" ou "Ver gastos".
 - **Falhas:** o erro da engine Disponível não tira o cartão; o erro do transporte tira só o cartão e o log leva só o nome do erro. Sem nenhum lançamento, aparece quando há teto.
@@ -98,7 +112,7 @@ Foco: para onde vai a renda do ciclo.
 1. **Renda do ciclo**: base mais adicional presencial (calculado pelo calendário) e DAS, com o acumulado contra o teto anual do MEI em `ProgressTrack`.
 2. **Barra de alocação**: contas e assinaturas, parcelas de dívida, DAS, Flex e "para sair do vermelho / reserva", em segmentos coloridos pela semântica (`--fc-debt`, `--fc-info`, `--fc-in`).
 3. **Dívidas e juros**: lista ordenada por taxa (rotativo, cheque especial, Pix no crédito e limite convertido, consignado) com custo mensal em R$, saldo devedor e data prevista de quitação.
-4. **Flex por categoria**: `ProgressTrack` com marcador do dia por balde; watchlists.
+4. **Flex por categoria**: `ProgressTrack` com marcador do dia por balde; limites separados.
 5. **Metas**: Reserva, Prioridade, Desejo e Quitação, com progresso e prazo estimado.
 
 ## Cartões

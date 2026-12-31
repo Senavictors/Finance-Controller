@@ -156,6 +156,7 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
         where: { userId, type: 'EXPENSE' },
         select: {
           id: true,
+          key: true,
           name: true,
           parentId: true,
           icon: true,

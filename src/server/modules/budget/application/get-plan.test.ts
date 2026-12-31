@@ -210,6 +210,40 @@ describe('getPlan', () => {
     expect(JSON.parse(JSON.stringify(view))).toEqual(view)
   })
 
+  it('repassa os limites com os nomes das categorias', async () => {
+    const { deps } = await setup()
+    await upsertBudgetCycle(USER, { today: TODAY, flexCents: 100_000 }, deps.budget)
+    await upsertBudgetLine(
+      USER,
+      {
+        today: TODAY,
+        bucket: 'FLEX',
+        label: 'Feira',
+        plannedCents: 30_000,
+        categoryId: 'mercado',
+      },
+      deps.budget,
+    )
+    const view = await getPlan(USER, { today: TODAY }, deps)
+
+    expect(view.flex?.limits).toMatchObject({ allocatedCents: 30_000, overAllocatedCents: 0 })
+    expect(view.flex?.limits.items).toMatchObject([
+      { label: 'Feira', categoryName: 'Mercado', spentCents: 20_000, remainingCents: 10_000 },
+      { key: 'rest', categoryName: null, spentCents: 0, limitCents: 70_000 },
+    ])
+    expect(view.flex?.limits.restCategories).toEqual([])
+  })
+
+  it('o restante lista as categorias com nome', async () => {
+    const { deps } = await setup()
+    await upsertBudgetCycle(USER, { today: TODAY, flexCents: 100_000 }, deps.budget)
+    const view = await getPlan(USER, { today: TODAY }, deps)
+
+    expect(view.flex?.limits.restCategories).toEqual([
+      { categoryId: 'mercado', name: 'Mercado', spentCents: 20_000 },
+    ])
+  })
+
   it('isola por usuário: outro userId não vê nada', async () => {
     const { deps, calls } = await setup()
     await upsertBudgetCycle(USER, { today: TODAY, flexCents: 100_000 }, deps.budget)

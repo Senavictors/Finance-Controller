@@ -1,7 +1,7 @@
 ---
 id: FC2-EX-38
 title: Limites separados no ciclo (Transporte, Comida fora, Lazer e outros)
-status: backlog
+status: completed
 type: feature
 owner: orquestrador
 depends_on: [FC2-EX-37]
@@ -259,18 +259,157 @@ Só dados sintéticos, em código, testes, docs, task, ADR e commit. O repositó
 
 ### Estado do repositório no início
 
+Branch `feat/fc2-painel-claude`, HEAD `a89dfaa` (FC2-EX-37); a única mudança local era a movimentação desta task de `backlog/` para `active/`. O texto foi escrito em `ed18709`; desde então entrou o módulo `transport`, que já existe (vale o caso "o cartão de transporte já existe" da seção 5) e acrescentou campos opcionais em `BudgetLedgerRow`. Nada disso exigiu mudar o desenho dos limites. Não há teto de cinco categorias vigiadas no código.
+
 ### Domínio e leitura (dominio-financeiro)
+
+- `budget/domain/limits.ts`: `computeLimits` e `uncoveredLimitsCents`, exportados por `budget/index.ts`. `lineage` e `parentMap` de `buckets.ts` passaram a ser exportados (só dentro do módulo).
+- `FlexView.limits`, `AvailableView.limits` (com `uncoveredCents`) e `PlanView.flex.limits` (com `categoryName` por item e `name` em `restCategories`). `BudgetCategory.key` opcional, lido no `select` do Prisma; o repositório em memória já repassa os campos da categoria.
+- `computeFlex`, `FlexResult`, `watch` e `byCategory` sem alteração.
+- ADR-035; `docs/domain/flex.md` e `docs/domain/disponivel.md`.
+- Testes: `budget/domain/limits.test.ts` (exemplo da seção 3, casos de borda e RN-10 em 2.000 combinações geradas), `budget/application/limits.test.ts`, dois casos em `get-plan.test.ts` e um de paridade em `transport.test.ts`. Em `hoje.test.ts` e `planejar.test.ts` entrou só o campo `limits` nas fixtures, sem mudar expectativas.
 
 ### Casos de uso, ações e tools (api-servidor)
 
+- `tools/spending-limits.ts`: `withSpendingLimits` (19 escritas, aplicado por fora de `withPeriodLock` em `registry.ts`), formatação `limitsOut` e os nomes de categoria.
+- `tools/domains/planejamento.ts`: `limites` em `consultar_orcamento` e `consultar_disponivel` (este com `faltaCobrir`), `restante` e `dentroDe` nas linhas, `flexPlanejadoNasLinhas` por `allocatedCents` e descrições.
+- `tools/mcp.ts`: frase de `limitesDoCiclo` em `INSTRUCTIONS`. Registro continua com 117 tools.
+- `scripts/testers/seed.ts`: linha `FLEX` "Comida fora" (`alimentacao-fora`, R$ 900,00). Transporte (R$ 1.000,00) mantido; reservado R$ 2.800,00 de R$ 3.500,00, sobram R$ 700,00 para "Lazer e outros".
+- Testes em `tools/spending-limits.test.ts`; `docs/integrations/mcp.md`.
+- Custo medido no `fc2_testers`: um `getFlex` faz 10 consultas; cada escrita embrulhada faz 20 a mais (antes e depois), e nenhuma em simulação.
+
 ### Tela (telas-produto)
+
+- `src/components/limits/limit-list.tsx`: linha de limite e de sublimite, compartilhada pela Hoje e por Planejar (só primitivos e tokens).
+- Hoje: `_components/limits-card.tsx` e `available-panel.tsx` (Normal: limites, hero, transporte, vencimentos; Aperto: hero, transporte, limites, vencimentos).
+- Planejar: "Vigiadas" virou "Limites", "O que entra aqui" em Lazer e outros, "com as subcategorias" e os dois textos de ajuda da linha Vigiada. `page.tsx` passa a ler `listCategoryTree` para o parentesco (`components/planejar/category-parents.ts`), porque o `PlanView` não o traz.
+- Testes: `hoje/limits-card.test.ts` e `planejar/limits.test.ts`; mock do repositório de categorias em `planejar.test.ts`. `page.test.ts` e `hoje.test.ts` não precisaram de outra mudança.
+- Seed: o Flex do ciclo passou de R$ 3.500,00 para R$ 12.000,00 (linhas e gastos sem mudança). Com R$ 12.000,00: Lazer e outros R$ 9.200,00, restam R$ 3.671,82 em 2026-12-31.
+- Docs: `docs/ui/padroes-de-tela.md` e `docs/ui/planejar.md`.
+
+#### Conferência em navegador (CA-08), 2026-12-31
+
+Chromium do Playwright contra `npm run testers:dev` (porta 3110, database `fc2_testers`), com medição do DOM e capturas fora do Git. Larguras 360x780, 390x844, 430x932 e 1440x900, Hoje e Planejar. O servidor (PID 8844, e os pais 5060, 25300 e 13236) foi encerrado pelo PID.
+
+- **360x780:** sem rolagem horizontal; nada fora do cartão; "Transporte por aplicativo" em duas linhas; no estado normal o cartão de limites inteiro (até y=618) fica acima da tab bar (topo 704) sem rolar; no fim da rolagem o conteúdo termina acima da tab bar.
+- **390x844:** o mesmo; cartão até y=597, tab bar em 768; todos os limites e o total livre visíveis sem tocar.
+- **430x932:** o mesmo; cartão até y=597, tab bar em 856.
+- **1440x900:** sem rolagem horizontal; limites, hero e transporte na coluna da esquerda, caixa na da direita; a navegação é lateral.
+- **Ordem (Normal):** limites, hero, transporte, medida pela posição nas quatro larguras.
+- **Alvos:** "O que entra aqui" e "Ajustar em Planejar" com 44 px de altura. O cartão de limites não tem outro alvo.
+- **Nome comprido:** com texto e valor longos injetados no DOM (o seed não tem linha com nome comprido), o nome ficou em duas linhas com reticências e o valor continuou dentro do cartão nas quatro larguras.
+- **Privacidade:** nenhum valor visível em Hoje e Planejar nas quatro larguras.
+- **Estouro** (Flex R$ 3.500,00): "Passou R$ 4.828,18" em Lazer e outros e o aviso dos limites acima do livre. **Linhas acima do Flex** (Flex temporário de R$ 2.000,00, desfeito): os dois avisos e o link.
+- **Normal** (Flex R$ 12.000,00): "Atenção" em Mercado, "dentro do ritmo" nos demais, sem avisos.
+- **Planejar:** "com as subcategorias" em Transporte e Alimentação fora; no sheet, Combustível mostra "Fica dentro do limite de Transporte..." e Lazer o texto padrão.
 
 ### Decisões
 
+- (dominio-financeiro) `restCategories` só lista categorias com gasto líquido diferente de zero e fica vazia com Flex zero (não há `rest`).
+- (dominio-financeiro) `uncoveredCents` existe só em `AvailableView`; `getPlan` não conhece o livre.
+- (api-servidor) "Mudou" é mudança de teto, gasto ou `cabe`: um sublimite entra com `diferencaNoGasto: 0` quando a mãe passa a apertar o que cabe nele.
+- (api-servidor) Simulação é o `dryRun` já com o padrão do schema; `aplicar_vinculos_de_estorno` simula sem o argumento e é tratada à parte. Argumento inválido não gera leitura.
+- (api-servidor) `diferencaNoGasto` é a única subtração feita na tool (duas leituras do domínio, em centavos).
+
 ### Divergências
+
+- (dominio-financeiro) `key` em `BudgetCategory` também passa a aparecer em `FlexView.categories` e, por isso, em `GET /api/budget/flex`. É campo a mais; nenhum existente mudou.
+- (api-servidor) `flexPlanejadoNasLinhas` passa a ignorar também linha `FLEX` sem categoria (consequência de usar `allocatedCents`, como pede a seção 6).
+- (api-servidor) Linha `FLEX` com categoria e valor zero não é limite, mas tem `gasto`: o `restante` dela é o gasto com o sinal trocado.
+- (api-servidor) Na repetição com o mesmo `clientRequestId`, o `motivo` diz que o lançamento não conta nos limites, embora ele já conte desde a primeira chamada (texto fixado na seção 6; `jaExistia` acompanha).
+- (api-servidor) Em `consultar_disponivel`, categoria arquivada aparece como "Categoria arquivada" (a tool não carrega o nome); `consultar_orcamento` mostra o nome.
 
 ### Pendências
 
+- (telas-produto) Modo Aperto não visto em navegador: os saldos sintéticos não permitem chegar nele mudando só Flex e linhas. Ordem e conteúdo cobertos por teste de componente.
+- (telas-produto) Não conferidos: iPhone real e WebKit, texto de "limitado por {mãe}" e de mãe estourada em navegador (só testes), contraste medido e leitor de tela real.
+- (telas-produto) O `PlanView` não traz o parentesco das categorias; a página lê `listCategoryTree` à parte. Se o papel de domínio preferir, `parentId` em `PlanView.categories` dispensa essa leitura.
+- (telas-produto) O chip do sheet e o grupo de "Linhas do orçamento" continuam chamando a linha de "Vigiada"; a task só pede renomear o cartão.
+- (dominio-financeiro) Tools, telas, seed de testadores, `docs/ui/`, `docs/integrations/mcp.md`, `PLANS.md` e `CONTEXT.md`: ficam com os próximos papéis. A tabela de `.agents/decisions/README.md` é regenerada pelo `bootstrap-audit` e não foi editada.
+
 ## Validação
 
+Domínio e leitura, em 2026-12-31: `npm run lint`, `npm run typecheck` e `npm run guard:data` (196 testes) sem erro; `npm test` com 4183 aprovados, 1 `expected fail` já conhecido e 104 pulados; Prettier nos arquivos alterados sem pendência; cobertura de `limits.ts` de 100% das linhas e 96,66% dos ramos. Não rodados: `next build`, conferência em navegador e a consulta Prisma contra um banco real.
+
+Telas, em 2026-12-31: `npm run lint`, `npm run typecheck` e `npm run guard:data` sem erro; (196 testes); `npm test` com 4222 aprovados e 104 pulados; Prettier nos arquivos alterados sem pendência; `npm run testers:db` no `fc2_testers` sem lançamentos novos. `next build` não rodado.
+
+Tools e seed, em 2026-12-31: `npm run lint`, `npm run typecheck` e `npm run guard:data` (196 testes) sem erro; `npm test` com 4205 aprovados e 104 pulados; Prettier nos arquivos alterados sem pendência; `npm run testers:db` duas vezes no `fc2_testers` (0 lançamentos novos) e `consultar_orcamento` lido desse banco. Não rodados: `next build` e uma escrita pelo conector contra banco real.
+
 ## Parecer do qa-revisor
+
+Revisão em 2026-12-31, sobre o trabalho não commitado em `bee44a0`. **Veredito: APROVADO COM RESSALVAS.** Nenhum achado bloqueante e nenhum defeito de cálculo. Ressalvas: fazer o achado 1 antes do commit; CA-01 e parte do CA-08 só se fecham no iPhone do dono (e o modo Aperto, visto só por teste de componente).
+
+### Critérios de aceite
+
+| CA | Situação | Evidência |
+| --- | --- | --- |
+| CA-01 | atendido no código; iPhone não conferido | `available-panel.tsx:31`; `limits-card.test.ts` (ordem no DOM); medição em 390x844 registrada acima (não refeita) |
+| CA-02 | atendido | tabela refeita à mão (355+700+700 = 1.755; 245+200+800 = 1.245; 1.500 reservados; churrasco 820/680; 1.245-900 = 345); `domain/limits.test.ts`, `application/limits.test.ts` |
+| CA-03 | atendido | `limits.test.ts` (churrasco não muda os três primeiros itens) |
+| CA-04 | atendido | `limits.ts:119-134`; RN-10 em 2.000 combinações; categoria não se repete no ciclo (`upsert-budget-line.ts:59`) |
+| CA-05 | atendido | `computeFlex` e `flex.ts` sem diff; nenhum `expect` antigo removido ou alterado |
+| CA-06 | atendido | `spending-limits.test.ts`, `spending-limits.qa.test.ts` |
+| CA-07 | atendido | os três caminhos saem de `getFlex` → `computeLimits`; nenhuma soma na tela nem na tool |
+| CA-08 | parcial | conferência do implementador (não refeita); Aperto, WebKit e aparelho real pendentes |
+| CA-09 | atendido | `git diff -- package.json package-lock.json prisma` vazio; `guard:data` 196/196; só dados sintéticos; ADR-022 intacto |
+| CA-10 | atendido | ver comandos |
+
+### Comandos (rodados nesta revisão)
+
+- `npm run lint`, `npm run typecheck`: sem erro.
+- `npm test`: 4249 aprovados, 104 pulados, 0 falhas (4222 antes dos testes do QA). Depois do último ajuste de formatação, rodados de novo só os arquivos do QA e de `transport` (86/86).
+- `npm run guard:data`: 196/196.
+- Prettier nos arquivos da task (`--end-of-line auto`): sem pendência. `npm run format:check` local aponta 19 arquivos que a task não tocou (checkout em CRLF; no índice são LF).
+- `next build` com `DATABASE_URL` inválida: concluiu.
+- Cobertura de `domain/limits.ts`: 100% linhas, 96,66% ramos; `spending-limits.ts`: 100% linhas, 85,36% ramos.
+
+### Testes acrescentados
+
+- `tools/spending-limits.qa.test.ts`: compra parcelada (só a parcela do ciclo), repetição, estorno, exclusão e antecipação no cartão; `lancar_por_texto`; `importar_arquivo`; composição com a trava de período conferido; `consultar_orcamento` em ciclo herdado; as 19 escritas do registro lendo os limites antes de gravar. Todos passam.
+- `transport.qa.test.ts`: vínculo para gasto de outro usuário não libera a marcação (ajuste da EX-37).
+
+### Achados
+
+Bloqueantes: nenhum.
+
+Importante:
+1. `PLANS.md` e `.agents/context/CONTEXT.md` não foram atualizados (seção 11, item 3). Fazer antes do commit.
+
+Menores:
+
+2. `planejar/page.tsx:38`: se `listCategoryTree` falhar, a ajuda da linha de uma subcategoria passa a dizer "Aumentar este limite diminui o de Lazer e outros", o que é falso (`line-sheet.tsx`). O doc diz só que o texto não aparece. Reprodução: `LineForm` com `categoryParents={}`. Corrigir quando o `PlanView` trouxer o parentesco.
+3. `spending-limits.ts:143`: `importar_arquivo` com `dryRun: false` que volta `precisaDeMapeamento` (`importacao.ts:240`) não grava, mas traz `limitesDoCiclo` com o motivo "O lançamento não conta...".
+4. `planejamento.ts:917`: `definir_flex` passou a chamar `getFlex` depois de gravar, sem proteção; se a leitura falhar, uma escrita feita volta como erro. É repetível sem efeito duplo.
+5. Fora da lista das 19 (a especificação foi seguida), mas podem mudar um limite: `converter_desejo_em_compra`, `aplicar_sugestao_de_transferencia`, `aplicar_sugestao_de_pagamento_de_fatura` e `pagar_parcela_de_emprestimo` (se a categoria for Flex). Levar ao dono.
+6. `mcp.ts:22`: a frase pede o "restante"; num sublimite apertado pela mãe o número que vale é `cabe`. Texto fixado pelo dono: levar a ele.
+
+### Divergências e dúvidas
+
+| Ponto | Julgamento |
+| --- | --- |
+| Sublimite em `mudaram` com `diferencaNoGasto: 0` | aceitar |
+| `motivo` na repetição com o mesmo `clientRequestId` | aceitar (texto da especificação; `jaExistia` acompanha) |
+| `diferencaNoGasto` calculada na tool | aceitar |
+| `flexPlanejadoNasLinhas` ignora linha sem categoria | aceitar |
+| Linha com valor zero: `restante` = -gasto | aceitar |
+| "Categoria arquivada" em `consultar_disponivel` | aceitar; só o campo `categoria`, os números são iguais |
+| `key` a mais em `GET /api/budget/flex` | aceitar (aditivo) |
+| Cerca de 20 consultas por escrita | aceitar; é uma leitura antes e uma depois por chamada, não por item |
+| `page.tsx` lê `listCategoryTree` | aceitar; mesmo padrão de Lançamentos, árvore limitada a 2 níveis, sem divergir da linhagem do domínio (ver achado 2) |
+| "restam -R$ X" com "Passou R$ X" | aceitar (a especificação pede os dois) |
+| Aviso de linhas acima do Flex só na Hoje | levar ao dono; repetir em Planejar, onde se corrige, seria útil |
+| Rótulo "Vigiada" no chip e no grupo (`components/planejar/ui.ts:37`) | levar ao dono; recomendo trocar por "Limite" |
+| Seed com Flex de R$ 12.000,00 | aceitar; idempotente e mostra o estado normal |
+
+### Não verificado
+
+iPhone, WebKit e leitor de tela; modo Aperto e larguras em navegador; consulta Prisma e escrita pelo conector contra banco real; `scripts/testers/seed.ts` não foi executado nesta revisão.
+
+## Fechamento (orquestrador, 2026-12-31)
+- Achado 1 do QA: `PLANS.md` e `CONTEXT.md` atualizados.
+- Achado 2 corrigido: se a árvore de categorias não puder ser lida, a ajuda da linha `FLEX` diz só "Separa um limite para a categoria.", sem afirmar nada sobre "Lazer e outros".
+- Achado 3 corrigido: `importar_arquivo` que só pede o mapeamento das colunas não devolve `limitesDoCiclo`.
+- Achado 4 corrigido: em `definir_flex`, falha na leitura dos limites depois de gravar não vira erro; `totais` vem `null`.
+- Achados 5 e 6 e os rótulos/avisos de tela: levados ao dono, sem mudança de código.
+- As correções 2 a 4 passaram por lint, typecheck e suíte, mas não por nova rodada do QA nem ganharam teste próprio.
+- Não conferido: iPhone real, WebKit, leitor de tela, modo Aperto em navegador, escrita pelo conector contra banco real.

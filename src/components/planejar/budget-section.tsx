@@ -1,4 +1,4 @@
-import { Money, Sensitive } from '@/components/fc/privacy/sensitive'
+import { Money } from '@/components/fc/privacy/sensitive'
 import { PiggyBank } from 'lucide-react'
 
 import {
@@ -13,17 +13,14 @@ import {
   type ProgressTone,
 } from '@/components/fc'
 import { Section } from '@/components/insights'
+import { LimitList } from '@/components/limits/limit-list'
 import { shortDay } from '@/lib/period'
-import { cn } from '@/lib/utils'
 import type { PlanFlex, PlanView } from '@/server/modules/budget'
 
+import { ancestorIds, type CategoryParents } from './category-parents'
 import { fillPercent, markerAmountCents, markerPercent } from './marker-position'
 
-const STATUS = {
-  OK: { label: 'OK', tone: 'in', text: 'text-fc-in' },
-  WARN: { label: 'Atenção', tone: 'pend', text: 'text-fc-pend' },
-  OVER: { label: 'Estourado', tone: 'out', text: 'text-fc-out' },
-} as const
+const STATUS_TONE = { OK: 'in', WARN: 'pend', OVER: 'out' } as const
 
 const overallTone = (flex: PlanFlex): ProgressTone =>
   flex.remainingCents < 0 ? 'out' : flex.pace !== null && flex.pace > 1 ? 'pend' : 'iris'
@@ -33,11 +30,13 @@ export function BudgetSection({
   busy,
   onEdit,
   onUseSuggestion,
+  categoryParents = {},
 }: {
   plan: PlanView
   busy: boolean
   onEdit: () => void
   onUseSuggestion: (cents: number) => void
+  categoryParents?: CategoryParents | null
 }) {
   const { flex, cycle } = plan
   const hint = `${shortDay(cycle.start)} a ${shortDay(cycle.end)} · dia ${cycle.dayIndex} de ${cycle.daysInCycle}`
@@ -52,7 +51,13 @@ export function BudgetSection({
 
   const hasFlex = flex.flexCents > 0
   const marker = markerPercent(cycle.dayIndex, cycle.daysInCycle)
-  const { suggestion } = flex
+  const { suggestion, limits } = flex
+  // Categorias que têm alguma subcategoria também na lista.
+  const withListedChildren = new Set(
+    flex.categories.flatMap((category) =>
+      category.categoryId === null ? [] : ancestorIds(category.categoryId, categoryParents ?? {}),
+    ),
+  )
 
   return (
     <Section title="Orçamento do ciclo" hint={hint}>
@@ -122,6 +127,11 @@ export function BudgetSection({
           <ul className="flex flex-col gap-4">
             {flex.categories.map((category) => {
               const planned = category.plannedCents
+              // Só a barra com limite próprio soma as subcategorias.
+              const sumsChildren =
+                planned !== null &&
+                category.categoryId !== null &&
+                withListedChildren.has(category.categoryId)
               // Sem flex, a barra é a parte da categoria no total já gasto.
               const reference = planned ?? (hasFlex ? flex.flexCents : flex.spentCents)
               return (
@@ -146,7 +156,7 @@ export function BudgetSection({
                       label={`Gasto em ${category.name}`}
                       value={fillPercent(category.spentCents, reference) / 100}
                       markerAt={planned === null ? undefined : marker / 100}
-                      tone={hasFlex || planned !== null ? STATUS[category.status].tone : 'iris'}
+                      tone={hasFlex || planned !== null ? STATUS_TONE[category.status] : 'iris'}
                     />
                     {planned !== null ? (
                       <span className="fc-text-sub text-fc-text-2">
@@ -154,6 +164,7 @@ export function BudgetSection({
                         <Money
                           cents={markerAmountCents(planned, cycle.dayIndex, cycle.daysInCycle)}
                         />
+                        {sumsChildren ? ' · com as subcategorias' : null}
                       </span>
                     ) : null}
                   </div>
@@ -164,27 +175,53 @@ export function BudgetSection({
         </GlassCard>
       ) : null}
 
-      {flex.watchlists.length > 0 ? (
-        <GlassCard aria-label="Categorias vigiadas" className="flex flex-col gap-2">
-          <h3 className="fc-text-caption text-fc-text-2 uppercase">Vigiadas</h3>
-          <ul className="flex flex-col gap-2">
-            {flex.watchlists.map((watch) => (
-              <li
-                key={watch.categoryId}
-                className="flex flex-wrap items-baseline justify-between gap-x-3"
-              >
-                <span className="fc-text-body text-fc-text min-w-28 flex-1 wrap-break-word">
-                  {watch.name}
-                </span>
-                <span className={cn('fc-text-label ml-auto', STATUS[watch.status].text)}>
-                  {STATUS[watch.status].label} · <Sensitive>{Math.round(watch.pct)}%</Sensitive> de{' '}
-                  <Money cents={watch.limitCents} />
-                </span>
-              </li>
-            ))}
-          </ul>
+      {limits.items.some((item) => item.kind === 'CATEGORY') ? (
+        <GlassCard aria-label="Limites" className="flex flex-col gap-3">
+          <h3 className="fc-text-caption text-fc-text-2 uppercase">Limites</h3>
+          <LimitList
+            items={limits.items}
+            markerAt={marker / 100}
+            restExtra={<RestDetails categories={limits.restCategories} />}
+          />
         </GlassCard>
       ) : null}
     </Section>
+  )
+}
+
+/** De onde vem o gasto de "Lazer e outros". */
+function RestDetails({ categories }: { categories: PlanFlex['limits']['restCategories'] }) {
+  return (
+    <details>
+      <summary className="fc-text-label text-fc-iris-hi focus-visible:outline-fc-iris rounded-fc-sm min-h-fc-touch flex cursor-pointer items-center outline-none focus-visible:outline-2">
+        O que entra aqui
+      </summary>
+      <div className="flex flex-col gap-2">
+        <p className="fc-text-sub text-fc-text-2">
+          É o Flex menos os outros limites. Para mudar, edite o Flex.
+        </p>
+        {categories.length > 0 ? (
+          <ul className="flex flex-col gap-1">
+            {categories.map((category) => (
+              <li
+                key={category.categoryId ?? 'none'}
+                className="flex flex-wrap items-baseline justify-between gap-x-3"
+              >
+                <span className="fc-text-sub text-fc-text line-clamp-2 min-w-28 flex-1 wrap-break-word">
+                  {category.name}
+                </span>
+                <AmountText
+                  cents={category.spentCents}
+                  tone="neutral"
+                  className="fc-text-sub ml-auto"
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="fc-text-sub text-fc-text-2">Nenhum gasto aqui neste ciclo.</p>
+        )}
+      </div>
+    </details>
   )
 }

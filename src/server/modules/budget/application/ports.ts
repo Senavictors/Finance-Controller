@@ -34,6 +34,8 @@ export type BudgetLineData = Omit<BudgetLineRecord, 'id' | 'cycleId'>
 
 export interface BudgetCategory {
   id: string
+  /** Chave estável; os limites a usam só para nomear o restante (FC2-EX-38, RN-05). */
+  key?: string
   name: string
   parentId: string | null
   icon: string | null

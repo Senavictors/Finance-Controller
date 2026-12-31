@@ -7,6 +7,7 @@ import type { BudgetBucket, BudgetLineView, PlanView } from '@/server/modules/bu
 
 import type { ApiFailure } from '@/lib/api-errors'
 
+import { ancestorIds, type CategoryParents } from './category-parents'
 import { ErrorBanner, useSubmit } from './form-kit'
 import { BUCKET_LABEL, INPUT_CLASS } from './ui'
 
@@ -18,7 +19,7 @@ const BUCKETS: BudgetBucket[] = ['FIXED', 'NON_MONTHLY', 'FLEX']
 const BUCKET_HINT: Record<BudgetBucket, string> = {
   FIXED: 'O gasto desta categoria sai do Flex. Use para parcela de empréstimo e DAS.',
   NON_MONTHLY: 'Informe o valor do ano; o ciclo reserva a parte dele e a categoria sai do Flex.',
-  FLEX: 'Vigia a categoria dentro do Flex, com limite próprio.',
+  FLEX: 'Separa um limite para a categoria. Aumentar este limite diminui o de Lazer e outros.',
 }
 
 export interface LineBody {
@@ -36,6 +37,8 @@ interface LineProps {
   /** Linhas do ciclo: uma categoria só entra em uma. */
   lines: BudgetLineView[]
   categories: PlanView['categories']
+  /** `null`: parentesco desconhecido (a leitura da árvore falhou). */
+  categoryParents?: CategoryParents | null
   onSave: SaveLine
 }
 
@@ -64,7 +67,21 @@ export function LineSheet({
   )
 }
 
-export function LineForm({ line, lines, categories, onSave }: LineProps) {
+/** Linha que é limite (FLEX com valor) na categoria ancestral mais próxima. */
+function enclosingLimit(
+  categoryId: string,
+  lines: BudgetLineView[],
+  parents: CategoryParents,
+): BudgetLineView | undefined {
+  for (const id of ancestorIds(categoryId, parents)) {
+    const found = lines.find(
+      (item) => item.bucket === 'FLEX' && item.categoryId === id && item.plannedCents > 0,
+    )
+    if (found) return found
+  }
+}
+
+export function LineForm({ line, lines, categories, categoryParents = {}, onSave }: LineProps) {
   const [bucket, setBucket] = useState<BudgetBucket>(line?.bucket ?? 'FIXED')
   const [categoryId, setCategoryId] = useState(line?.categoryId ?? '')
   const [label, setLabel] = useState(line?.label ?? '')
@@ -76,6 +93,15 @@ export function LineForm({ line, lines, categories, onSave }: LineProps) {
     (category) => category.type === 'EXPENSE' && !used.has(category.id),
   )
   const categoryName = categories.find((category) => category.id === categoryId)?.name
+
+  const enclosing =
+    bucket === 'FLEX' && categoryId && categoryParents
+      ? enclosingLimit(categoryId, lines, categoryParents)
+      : undefined
+  const hint =
+    bucket === 'FLEX' && categoryParents === null
+      ? 'Separa um limite para a categoria.'
+      : BUCKET_HINT[bucket]
 
   return (
     <form
@@ -100,7 +126,11 @@ export function LineForm({ line, lines, categories, onSave }: LineProps) {
           </Chip>
         ))}
       </div>
-      <p className="fc-text-sub text-fc-text-2">{BUCKET_HINT[bucket]}</p>
+      <p className="fc-text-sub text-fc-text-2">
+        {enclosing
+          ? `Fica dentro do limite de ${enclosing.label} e não muda Lazer e outros.`
+          : hint}
+      </p>
       <Field label="Categoria" error={errors.category}>
         {(control) => (
           <select

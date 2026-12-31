@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/server/modules/budget/ (domain, application, infra, http); tasks FC2-F3-03 e FC2-EX-10; ADR-021; ADR-022
-ultima-revisao: 2026-12-24
+fonte: src/server/modules/budget/ (domain, application, infra, http); tasks FC2-F3-03 e FC2-EX-10; ADR-021; ADR-022; ADR-035; task FC2-EX-38
+ultima-revisao: 2026-12-31
 ---
 
 # Orçamento Flex: 3 baldes, ciclo e watchlists
@@ -79,6 +79,38 @@ Status por categoria:
 - Com watchlist: gasto contra o limite próprio; `WARN` a partir de 80%, `OVER` a partir de 100%. `pace` também é contra o limite.
 - Sem watchlist: `WARN` acima de 40% do flex, `OVER` acima de 60% (parametrizável em `computeFlex(input, { warnAbovePct, overAbovePct })`); `pace` contra o flex inteiro.
 
+## Limites separados (FC2-EX-38, ADR-035)
+
+Cada linha `FLEX` com categoria e valor é um limite que responde por si; o que sobra do Flex é mais um limite, calculado. `computeLimits` (`budget/domain/limits.ts`, puro) recebe as linhas, as categorias e o resultado de `computeFlex`, e não muda nenhum número do Flex.
+
+| Regra | O que vale |
+| --- | --- |
+| RN-01 principal | linha limite sem nenhum ancestral com limite |
+| RN-02 sublimite | o pai é o ancestral mais próximo com limite (mesma linhagem das watchlists) |
+| RN-03 gasto | o de `computeFlex().watch`; `remainingCents = limitCents − spentCents`, pode ser negativo |
+| RN-04 `rest` | `limite = max(0, Flex − Σ principais)`; `gasto = gasto do Flex − Σ gasto dos principais` (inclui sem categoria; pode ser negativo por devolução); não existe com Flex zero |
+| RN-05 nome | "Lazer e outros"; "Outros gastos" se houver limite na categoria de chave `lazer` |
+| RN-06 excesso | `overAllocatedCents = max(0, Σ principais − Flex)`, só com Flex maior que zero; nada é bloqueado |
+| RN-07 o que cabe | `availableCents = min(restante, availableCents do pai)`; no principal e em `rest`, o próprio restante |
+| RN-08 ritmo | situação por `limitStatus` (80% e 100%); `pace = gasto × dias / (limite × dia)`, `null` com limite zero; `idealSpentTodayCents = floor(limite × dia / dias)` |
+| RN-09 independência | um gasto muda o limite da categoria dele (e os sublimites) ou `rest`; o que passa do livre aparece em `uncoveredCents` (ver `disponivel.md`) |
+| RN-10 fechamento | sem excesso, Σ restantes dos principais e de `rest` = restante do Flex, ao centavo |
+| RN-11 fora | linha `FLEX` sem categoria ou com valor zero continua dentro de `rest`; `FIXED` e `NON_MONTHLY` ficam de fora |
+| RN-12 | centavos inteiros; `today` é parâmetro; nenhuma soma na tela nem na tool |
+
+Campos: `limits.items` (principais na ordem das linhas, cada um seguido dos sublimites, `rest` por último), `allocatedCents` (só os principais), `overAllocatedCents` e `restCategories` (categorias que formaram o gasto de `rest`, do maior para o menor). Cada item tem `key` (`line:<id>` ou `rest`), `kind`, `lineId`, `categoryId`, `label`, `parentKey`, `limitCents`, `spentCents`, `remainingCents`, `availableCents`, `pct`, `pace`, `idealSpentTodayCents` e `status`. Ciclo herdado usa os limites herdados (`lineId` com `inherited:`). Em `getPlan`, `flex.limits` traz também `categoryName` por item e `name` em `restCategories`.
+
+Exemplo fictício (Flex 3.000,00, ciclo 05/10 a 04/11, hoje 20/10):
+
+| Limite | Valor | Gasto | Restante | Situação |
+| --- | --- | --- | --- | --- |
+| Transporte | 600,00 | 355,00 | 245,00 | `OK` |
+| Comida fora | 900,00 | 700,00 | 200,00 | `OK` |
+| Restaurantes, dentro de Comida fora | 400,00 | 380,00 | 20,00 | `WARN` |
+| Lazer e outros | 1.500,00 | 700,00 | 800,00 | `OK` |
+
+Gasto do Flex 1.755,00; restante 1.245,00 = 245,00 + 200,00 + 800,00. Reservado nas linhas: 1.500,00, e não 1.900,00. Um churrasco de 120,00 em lazer muda só "Lazer e outros" (gasto 820,00, restante 680,00).
+
 ## Sugestão do flex
 
 `capacidade = max(0, renda − fixas − parcelas − DAS − provisão − colchão − reserva)`.
@@ -97,7 +129,8 @@ Na borda (rota, job, bot): `const deps = getBudgetDeps()` de `@/server/modules/b
 | --- | --- |
 | `resolveCycle(today, { mode, payDay })` | janela e posição no ciclo (puro) |
 | `computeFlex(input)` | `FlexResult` (puro) |
-| `getFlex(userId, { today }, deps)` | `FlexResult` + `cycle`, `mode`, `isVirtual`, `cushionCents`, `fixedPlannedCents`, `nonMonthlyProvisionCents`, `categories` (nome e balde), `assumptions` |
+| `computeLimits(input)` | `LimitsResult` (puro) |
+| `getFlex(userId, { today }, deps)` | `FlexResult` + `cycle`, `mode`, `isVirtual`, `cushionCents`, `fixedPlannedCents`, `nonMonthlyProvisionCents`, `categories` (nome e balde), `assumptions`, `limits` |
 | `getBudgetCycle(userId, { today }, deps)` | ciclo (virtual se não gravado: herda o anterior ou flex 0 e colchão das settings), linhas com `cyclePlannedCents`, totais, premissas |
 | `upsertBudgetCycle(userId, { today, flexCents?, cushionCents?, expectedIncomeCents? }, deps)` | cria/atualiza o ciclo que contém `today`; campo omitido não muda |
 | `upsertBudgetLine(userId, { today, id?, bucket?, categoryId?, label?, plannedCents? }, deps)` | sem `id` cria no ciclo corrente (criando o ciclo); com `id` edita |
@@ -124,5 +157,5 @@ Todas exigem sessão. Erros: `BUDGET_INVALID_INPUT` 400, `BUDGET_LINE_NOT_FOUND`
 
 ## Limites conhecidos
 
-- Não há teto de 5 watchlists (ADR-022): toda linha FLEX com categoria e valor é vigiada.
+- Não há teto de 5 watchlists: toda linha FLEX com categoria e valor é um limite (ADR-035, que substitui esse ponto do ADR-022).
 - O abatimento da reserva acumulada de `NON_MONTHLY` pelo gasto real não é calculado.

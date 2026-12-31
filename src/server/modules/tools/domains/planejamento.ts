@@ -57,6 +57,7 @@ import {
   operationKey,
 } from '../kit'
 import type { DomainTool } from '../kit'
+import { categoryLabel, categoryNamer, limitsOut } from '../spending-limits'
 
 interface AccountRef {
   id: string
@@ -291,10 +292,11 @@ const dueOut = (item: AvailableView['dueItems'][number]) => ({
   vencido: item.isOverdue,
 })
 
-const totalsOut = (cycle: BudgetCycleView) => ({
+const totalsOut = (cycle: BudgetCycleView, limits: FlexView['limits']) => ({
   fixas: reais(cycle.totals.fixedCents),
   provisaoNaoMensais: reais(cycle.totals.nonMonthlyProvisionCents),
-  flexPlanejadoNasLinhas: reais(cycle.totals.flexPlannedCents),
+  // Sem o sublimite: ele já está dentro do limite da mãe.
+  flexPlanejadoNasLinhas: reais(limits.allocatedCents),
 })
 
 const lineOut = (line: BudgetLineView, name: Names) => ({
@@ -313,7 +315,7 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
     name: 'consultar_disponivel',
     title: 'Quanto posso gastar (Disponível)',
     description:
-      'Quanto o dono ainda pode gastar no ciclo e por dia, a próxima renda, as obrigações já consideradas (previstos, faturas, parcelas), o modo Aperto e os atrasados, a série de caixa dia a dia, o piso do cheque especial e o uso dele. O id dos itens previstos serve para confirmar_previsto (não o de fatura, origem STATEMENT, nem o de parcela calculada, com "#"). É a resposta para "posso gastar?". Valores em reais.',
+      'Quanto o dono ainda pode gastar no ciclo e por dia, a próxima renda, as obrigações já consideradas (previstos, faturas, parcelas), o modo Aperto e os atrasados, a série de caixa dia a dia, o piso do cheque especial e o uso dele. O id dos itens previstos serve para confirmar_previsto (não o de fatura, origem STATEMENT, nem o de parcela calculada, com "#"). É a resposta para "posso gastar?". Para "posso gastar com X?", vale o limite de X em limites.itens (campo cabe; sem limite próprio, o de Lazer e outros); podeGastar é o total do ciclo. limites.faltaCobrir é quanto os restantes dos limites passam do livre. Valores em reais.',
     write: false,
     schema: z.object({}),
     run: (deps: PlanejamentoDeps, ctx) =>
@@ -369,6 +371,10 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
           menorSaldoProjetado: reais(view.minBalanceCents),
           primeiraDataAbaixoDoLimite: view.firstBelowFloorDate,
           premissas: view.budget.assumptions.map((a) => a.message),
+          limites: {
+            ...limitsOut(view.limits, categoryLabel(name.category)),
+            faltaCobrir: reais(view.limits.uncoveredCents),
+          },
           cashSeries: view.cashSeries.map((point) => ({
             data: point.date,
             saldo: reais(point.balanceCents),
@@ -822,7 +828,7 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
     name: 'consultar_orcamento',
     title: 'Orçamento do ciclo atual',
     description:
-      'Flex do ciclo, gasto, linhas (com id), gasto por categoria do Flex e watchlist. O gasto por linha só é calculado nas linhas FLEX com categoria; nas demais vem null. Valores em reais.',
+      'Flex do ciclo, gasto, linhas (com id), gasto por categoria do Flex, watchlist e limites. O gasto e o restante por linha só são calculados nas linhas FLEX com categoria; nas demais vêm null. limites tem um item por linha FLEX com categoria e valor, mais Lazer e outros (o que sobra do Flex); o de subcategoria fica dentroDe o limite da mãe, sem somar de novo. Valores em reais.',
     write: false,
     schema: z.object({}),
     run: (deps: PlanejamentoDeps, ctx) =>
@@ -834,12 +840,27 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
           names(deps, ctx.userId),
         ])
         const categoryLabel = (ref: string | null) => name.category(ref) ?? 'Sem categoria'
-        const spentOf = (line: BudgetLineView) => {
+        const spentCentsOf = (line: BudgetLineView) => {
           if (line.bucket !== 'FLEX' || line.categoryId === null) return null
           const found =
             flex.watch.find((w) => w.categoryId === line.categoryId) ??
             flex.byCategory.find((c) => c.categoryId === line.categoryId)
-          return reais(found?.spentCents ?? 0)
+          return found?.spentCents ?? 0
+        }
+        const limits = limitsOut(flex.limits, categoryNamer(flex.categories))
+        const limitOfLine = new Map(
+          flex.limits.items.map((item, index) => [item.lineId, limits.itens[index]]),
+        )
+        const lineWithSpending = (line: BudgetLineView) => {
+          const spent = spentCentsOf(line)
+          const limit = limitOfLine.get(line.id)
+          return {
+            ...lineOut(line, name),
+            gasto: spent === null ? null : reais(spent),
+            // Linha com valor zero não é limite: o restante é o gasto com o sinal trocado.
+            restante: limit?.restante ?? (spent === null ? null : reais(0 - spent)),
+            dentroDe: limit?.dentroDe ?? null,
+          }
         }
         return {
           ciclo: { inicio: cycle.cycle.start, fim: cycle.cycle.end, modo: cycle.mode },
@@ -855,8 +876,9 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
           },
           rendaEsperada:
             cycle.expectedIncomeCents === null ? null : reais(cycle.expectedIncomeCents),
-          totais: totalsOut(cycle),
-          linhas: cycle.lines.map((line) => ({ ...lineOut(line, name), gasto: spentOf(line) })),
+          totais: totalsOut(cycle, flex.limits),
+          linhas: cycle.lines.map(lineWithSpending),
+          limites: limits,
           gastoFlexPorCategoria: flex.byCategory.map((c) => ({
             categoria: categoryLabel(c.categoryId),
             gasto: reais(c.spentCents),
@@ -890,17 +912,20 @@ export const PLANEJAMENTO_TOOLS: DomainTool<PlanejamentoDeps>[] = [
       .refine((v) => Object.keys(v).length > 0, 'Informe ao menos um campo'),
     run: (deps: PlanejamentoDeps, ctx, args) =>
       guard(async () => {
-        const cycle = await deps.upsertBudgetCycle(
-          ctx.userId,
-          defined({ ...args, today: deps.today() }),
-        )
+        const today = deps.today()
+        const cycle = await deps.upsertBudgetCycle(ctx.userId, defined({ ...args, today }))
+        // A gravação já aconteceu: falha nesta leitura não pode virar erro da escrita.
+        const limits = await deps
+          .getFlex(ctx.userId, today)
+          .then((flex) => flex.limits)
+          .catch(() => null)
         return {
           ciclo: { inicio: cycle.cycle.start, fim: cycle.cycle.end },
           flex: reais(cycle.flexCents),
           colchao: reais(cycle.cushionCents),
           rendaEsperada:
             cycle.expectedIncomeCents === null ? null : reais(cycle.expectedIncomeCents),
-          totais: totalsOut(cycle),
+          totais: limits ? totalsOut(cycle, limits) : null,
         }
       }),
   }),

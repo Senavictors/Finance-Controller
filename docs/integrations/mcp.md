@@ -1,6 +1,6 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20, 21, 22, 24 e 37); decisões em ADR-025, ADR-033 e ADR-034
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20, 21, 22, 24, 37 e 38); decisões em ADR-025, ADR-033, ADR-034 e ADR-035
 ultima-revisao: 2026-12-31
 ---
 
@@ -61,6 +61,54 @@ Regras em [`../domain/transporte.md`](../domain/transporte.md) e ADR-034; as too
 | `marcar_finalidade_de_transporte` | `ids` (1 a 100) e `finalidade` (`trabalho`, `pessoal` ou `null`) | `finalidade` e `alterados` (`id`, `finalidadeAnterior`), tudo ou nada |
 
 A escrita muda só as tags: não passa pela trava de período conferido e não tem `clientRequestId`, porque repetir a mesma marcação não regrava. `sugestao` nunca vira marcação sem o dono dizer a finalidade. Em `importar_lancamentos`, `tags` aceita `trabalho` ou `pessoal` em gasto de transporte.
+
+### Limites do ciclo (FC2-EX-38)
+
+Regras em [`../domain/flex.md`](../domain/flex.md) e ADR-035. Nenhuma tool nova. Valores em reais.
+
+**Regra de uso.** Para "posso gastar com X?", vale o limite de X (`cabe`); sem limite próprio, o de "Lazer e outros". `podeGastar` é o total do ciclo. Depois de registrar um gasto, o agente diz ao dono o restante de cada limite que veio em `limitesDoCiclo.mudaram`.
+
+`consultar_orcamento` e `consultar_disponivel` trazem `limites`:
+
+```json
+"limites": {
+  "itens": [
+    {
+      "nome": "Restaurantes",
+      "categoria": "Restaurantes",
+      "dentroDe": "Comida fora",
+      "limite": 400,
+      "gasto": 380,
+      "restante": 20,
+      "cabe": 20,
+      "percentual": 95,
+      "ritmo": 1.84,
+      "situacao": "WARN"
+    }
+  ],
+  "reservado": 1500,
+  "acimaDoFlex": 0,
+  "oQueEntraEmLazerEOutros": [{ "categoria": "Cinema e shows", "gasto": 700 }]
+}
+```
+
+| Campo | Significado |
+| --- | --- |
+| `itens` | Limites principais na ordem das linhas, cada um seguido dos sublimites; o restante do Flex por último (`categoria: null`, ausente com Flex zero) |
+| `dentroDe` | Nome do limite da mãe; `null` no limite principal |
+| `restante`, `cabe` | `limite - gasto` (pode ser negativo) e o mesmo limitado pelo que cabe no limite da mãe |
+| `percentual`, `ritmo`, `situacao` | Como em `watchlist`; `ritmo` `null` com limite zero; `OK`, `WARN` ou `OVER` |
+| `reservado`, `acimaDoFlex` | Soma dos limites principais e quanto ela passa do Flex |
+| `faltaCobrir` | Só em `consultar_disponivel`: quanto os restantes passam do livre |
+
+Em `consultar_orcamento`, cada item de `linhas` ganhou `restante` e `dentroDe` (`restante` é `null` onde `gasto` é `null`). `totais.flexPlanejadoNasLinhas`, nela e em `definir_flex`, é o `reservado`: não conta o sublimite de novo nem linha Flex sem categoria.
+
+**`limitesDoCiclo`.** Acrescentado à resposta de `criar_lancamento`, `lancar_por_texto`, `criar_compra_no_cartao`, `excluir_compra_no_cartao`, `estornar_compra_no_cartao`, `antecipar_parcelas`, `importar_lancamentos`, `importar_arquivo`, `desfazer_importacao`, `desfazer_lancamento_por_texto`, `atualizar_lancamento`, `excluir_lancamento`, `revisar_lancamento`, `revisar_em_lote`, `confirmar_previsto`, `casar_lancamento_com_previsto`, `vincular_estorno`, `desvincular_estorno` e `aplicar_vinculos_de_estorno`.
+
+- `{ "mudaram": [ ... ] }`: só os limites em que o teto, o gasto ou o `cabe` mudou, com os campos de `itens` e `diferencaNoGasto` (pode ser 0 num sublimite cujo `cabe` mudou pela mãe).
+- Nada mudou: `{ "mudaram": [], "motivo": "O lançamento não conta nos limites deste ciclo." }`. É também a resposta da repetição com o mesmo `clientRequestId`, porque o bloco é lido na hora.
+- `null`: a escrita foi feita, mas a leitura dos limites falhou; consulte `consultar_orcamento`.
+- Ausente em simulação (`dryRun`, inclusive quando é o padrão) e quando a escrita falha.
 
 ### Argumentos acrescentados na FC2-EX-14
 
