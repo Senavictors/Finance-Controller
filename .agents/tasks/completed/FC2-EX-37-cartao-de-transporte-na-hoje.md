@@ -400,3 +400,12 @@ Navegador e larguras (não refeitos), iPhone real, VoiceOver, `select` do Prisma
 - Achado 1 (devolução, neste ciclo, de gasto a marcar de outro ciclo entra em "A marcar" sem item na lista): o código segue a RN-05 como escrita; fica com o dono decidir. O `it.fails` que o reproduz continua na suíte.
 - Achado 5 e divergências (a) a (g): aceitos pelo QA, mantidos.
 - Não conferido: iPhone real, VoiceOver, e os estados sem teto, estourado, sem regra e sem dia presencial em navegador (só teste de renderização).
+
+## Ajuste pós-fechamento (2026-12-31): devolução de gasto antigo a marcar
+
+Decisão do dono sobre o achado 1 do QA: "Mostrar na lista".
+
+- A parte ligada de uma devolução cujo gasto é de outro ciclo e está sem finalidade (ou com as duas) vira item marcável, com o id da devolução e valor negativo, somado à sobra sem vínculo se houver. A finalidade é a das tags da devolução, a sugestão vem da data dela, e o item conta em `pendingCount` e `isPartial`. Gasto antigo com finalidade continua herdando, sem item; devolução de gasto do ciclo não mudou.
+- `markTransportPurpose` recusava devolução sem categoria de transporte (por exemplo, entrada sem categoria ligada a uma corrida); agora aceita também a devolução ligada, por `refundOfId` ou por partes, a um gasto da árvore `transporte`.
+- Total, `spentCents` e a igualdade com o Flex não mudaram.
+- O `it.fails` de `transport.qa.test.ts` virou `it`, com os casos novos no mesmo arquivo.

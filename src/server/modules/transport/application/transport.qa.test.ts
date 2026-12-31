@@ -248,19 +248,166 @@ describe('CA-05 e marcação de estorno sem vínculo', () => {
   })
 })
 
-describe('defeito conhecido (parecer do QA)', () => {
-  // RN-05/RN-08: devolução de gasto A MARCAR de outro ciclo entra em "a marcar" sem item na
-  // lista: o cartão mostra "A marcar −X" e não há o que tocar. Remover o `.fails` ao corrigir.
-  it.fails('todo valor a marcar tem um item para marcar', () => {
-    const result = computeTransportOverview(
-      input([
-        row('r', 1_000, {
-          kind: 'ADJUSTMENT',
-          tags: ['estorno'],
-          refundOf: original('anterior', -3_000),
-        }),
-      ]),
+describe('devolução de gasto de outro ciclo (achado 1 do QA)', () => {
+  const back = (originalTags: string[], tags: string[] = [], extra = {}) =>
+    row('r', 1_000, {
+      kind: 'ADJUSTMENT',
+      tags: ['estorno', ...tags],
+      refundOf: original('anterior', -3_000, 'app-taxi', originalTags),
+      ...extra,
+    })
+
+  const overview = (...rows: BudgetLedgerRow[]) => {
+    const result = computeTransportOverview(input(rows))
+    const { workCents, personalCents, unmarkedCents } = result.byPurpose
+    expect(workCents + personalCents + unmarkedCents).toBe(result.spentCents)
+    return result
+  }
+
+  it('todo valor a marcar tem um item para marcar; marcar move o valor', () => {
+    const pending = overview(back([]))
+    expect(pending).toMatchObject({
+      spentCents: -1_000,
+      byPurpose: { workCents: 0, personalCents: 0, unmarkedCents: -1_000 },
+      pendingCount: 1,
+      isPartial: true,
+    })
+    expect(pending.items).toEqual([
+      expect.objectContaining({ id: 'r', netCents: -1_000, purpose: null, suggested: 'WORK' }),
+    ])
+
+    const marked = overview(back([], ['trabalho']))
+    expect(marked).toMatchObject({
+      spentCents: -1_000,
+      byPurpose: { workCents: -1_000, personalCents: 0, unmarkedCents: 0 },
+      pendingCount: 0,
+      isPartial: false,
+    })
+    expect(marked.items).toEqual([expect.objectContaining({ id: 'r', purpose: 'WORK' })])
+  })
+
+  it('devolução de hoje conta como pendência sem tornar a média parcial', () => {
+    expect(overview(back([], [], { date: TODAY }))).toMatchObject({
+      pendingCount: 1,
+      isPartial: false,
+    })
+  })
+
+  it('original com finalidade: herda, mesmo com outra tag na devolução, sem item', () => {
+    expect(overview(back(['pessoal'], ['trabalho']))).toMatchObject({
+      byPurpose: { workCents: 0, personalCents: -1_000, unmarkedCents: 0 },
+      items: [],
+      pendingCount: 0,
+      isPartial: false,
+    })
+  })
+
+  it('original com as duas finalidades: aparece para marcar', () => {
+    const result = overview(back(['trabalho', 'pessoal']))
+    expect(result).toMatchObject({ pendingCount: 1, byPurpose: { unmarkedCents: -1_000 } })
+    expect(result.items).toEqual([expect.objectContaining({ id: 'r', netCents: -1_000 })])
+  })
+
+  it('parte ligada e sobra: um item só, com o total', () => {
+    // 4.000 devolvidos de um gasto de 3.000: 3.000 ligados e 1.000 de sobra.
+    const result = overview(back([], [], { amount: 4_000 }))
+    expect(result).toMatchObject({ spentCents: -4_000, pendingCount: 1 })
+    expect(result.items).toEqual([expect.objectContaining({ id: 'r', netCents: -4_000 })])
+
+    // Com finalidade no original, a parte ligada herda e só a sobra fica na lista.
+    const inherited = overview(back(['trabalho'], [], { amount: 4_000 }))
+    expect(inherited.byPurpose).toEqual({
+      workCents: -3_000,
+      personalCents: 0,
+      unmarkedCents: -1_000,
+    })
+    expect(inherited.items).toEqual([expect.objectContaining({ id: 'r', netCents: -1_000 })])
+  })
+
+  it('reembolso dividido: cada original decide a sua parte', () => {
+    const result = overview(
+      row('current', -2_000),
+      row('r', 6_000, {
+        kind: 'INCOME',
+        categoryId: null,
+        tags: ['estorno', 'pix'],
+        allocations: [
+          part('current', 500, 'app-taxi'),
+          part('old-a', 1_000, 'app-taxi'),
+          part('old-b', 1_500, 'app-taxi', ['pessoal']),
+          part('old-c', 2_000, 'app-taxi', ['trabalho', 'pessoal']),
+          part('market', 1_000, 'mercado'),
+        ],
+      }),
     )
-    expect(result.byPurpose.unmarkedCents === 0 || result.pendingCount > 0).toBe(true)
+    expect(result.byPurpose).toEqual({
+      workCents: 0,
+      personalCents: -1_500,
+      unmarkedCents: -1_500,
+    })
+    expect(result.items.map((item) => [item.id, item.netCents])).toEqual([
+      ['current', 1_500],
+      ['r', -3_000],
+    ])
+    expect(result.pendingCount).toBe(2)
+  })
+})
+
+describe('marcar a devolução pelo id', () => {
+  async function setup() {
+    const env = makeLedgerEnv()
+    const create = async (
+      kind: 'EXPENSE' | 'INCOME',
+      amount: number,
+      categoryId: string | null,
+      tags: string[] = [],
+    ) => {
+      const { transaction } = await env.svc.createTransaction(env.ctx, {
+        accountId: 'acc-a',
+        kind,
+        amount,
+        date: day('2026-10-06'),
+        description: 'Lancamento Exemplo',
+        categoryId,
+        tags,
+      })
+      return transaction.id
+    }
+    const mark = (id: string) =>
+      markTransportPurpose(
+        USER,
+        { items: [{ id, purpose: 'WORK' }] },
+        { categories: { listCategories: async () => CATEGORIES }, ledger: env.svc },
+      )
+    const refund = () => create('INCOME', 900, null, ['estorno', 'pix'])
+    return { ...env, create, mark, refund }
+  }
+
+  it('aceita devolução sem categoria ligada a gasto de transporte, inteira ou dividida', async () => {
+    const env = await setup()
+    const ride = await env.create('EXPENSE', 3_000, 'app-taxi')
+    const market = await env.create('EXPENSE', 3_000, 'mercado')
+
+    const linked = await env.refund()
+    await env.svc.linkRefund(env.ctx, linked, ride)
+    const split = await env.refund()
+    await env.svc.linkRefund(env.ctx, split, market, 400)
+    await env.svc.linkRefund(env.ctx, split, ride, 500)
+
+    for (const id of [linked, split]) {
+      expect((await env.mark(id)).changed).toEqual([{ id, previous: null }])
+      expect(env.repo.txns.get(id)!.tags).toEqual(['estorno', 'pix', 'trabalho'])
+    }
+  })
+
+  it('recusa devolução sem vínculo com transporte', async () => {
+    const env = await setup()
+    const market = await env.create('EXPENSE', 3_000, 'mercado')
+    const linked = await env.refund()
+    await env.svc.linkRefund(env.ctx, linked, market)
+
+    for (const id of [linked, await env.refund()]) {
+      await expect(env.mark(id)).rejects.toMatchObject({ code: 'TRANSPORT_NOT_TRANSPORT' })
+    }
   })
 })

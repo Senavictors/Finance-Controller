@@ -154,8 +154,12 @@ export function computeTransportOverview(input: TransportOverviewInput): Transpo
 
   // Cada lançamento próprio é um item; a parte ligada abate no gasto original (RN-05).
   const items = new Map<string, TransportItem>()
-  for (const { row, cents, linked } of pieces) {
-    if (linked) continue
+  const addToItem = (row: BudgetLedgerRow, cents: number) => {
+    const item = items.get(row.id)
+    if (item) {
+      item.netCents += cents
+      return
+    }
     items.set(row.id, {
       id: row.id,
       date: row.date,
@@ -165,14 +169,26 @@ export function computeTransportOverview(input: TransportOverviewInput): Transpo
       suggested: presential ? (presential.has(row.date) ? 'WORK' : 'PERSONAL') : null,
     })
   }
+  for (const { row, cents, linked } of pieces) {
+    if (!linked) addToItem(row, cents)
+  }
 
-  /** Devolução de gasto que não está neste ciclo: vale a data dela e as tags do original. */
-  const orphans: Array<{ date: string; cents: number; purpose: Purpose | null }> = []
+  /**
+   * Devolução de gasto que não está neste ciclo. Se o original tem finalidade, ela é herdada, na
+   * data da devolução e sem item. Se não tem (ou tem as duas), não há o que marcar nele: a parte
+   * vai para o item da própria devolução (somada à sobra, se houver), com as tags dela.
+   */
+  const orphans: Array<{ date: string; cents: number; purpose: Purpose }> = []
   for (const { row, cents, linked } of pieces) {
     if (!linked) continue
-    const item = linked.expenseId === undefined ? undefined : items.get(linked.expenseId)
-    if (item) item.netCents += cents
-    else orphans.push({ date: row.date, cents, purpose: purposeOf(linked.tags) })
+    const original = linked.expenseId === undefined ? undefined : items.get(linked.expenseId)
+    if (original) {
+      original.netCents += cents
+      continue
+    }
+    const inherited = purposeOf(linked.tags)
+    if (inherited) orphans.push({ date: row.date, cents, purpose: inherited })
+    else addToItem(row, cents)
   }
 
   const byPurpose = { workCents: 0, personalCents: 0, unmarkedCents: 0 }

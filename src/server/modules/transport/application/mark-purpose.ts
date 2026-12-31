@@ -29,6 +29,31 @@ function assertItems(items: MarkPurposeInput['items']): void {
   }
 }
 
+type LedgerUow = Parameters<Parameters<MarkPurposeDeps['ledger']['runInTransaction']>[1]>[0]
+type LedgerTxn = NonNullable<Awaited<ReturnType<LedgerUow['findTransaction']>>>
+
+/**
+ * De transporte é o lançamento na árvore `transporte` ou a devolução ligada a um gasto dela: a
+ * devolução pode estar sem categoria (ou em outra) e ainda assim aparecer na lista.
+ */
+async function isTransport(uow: LedgerUow, txn: LedgerTxn, categoryIds: ReadonlySet<string>) {
+  const inTree = ({ categoryId }: LedgerTxn) => categoryId !== null && categoryIds.has(categoryId)
+  if (inTree(txn)) return true
+
+  const parts = await uow.listRefundAllocations({ refundIds: [txn.id] })
+  // Quem tem partes vale só por elas, mesmo que o `refundOfId` tenha ficado preenchido.
+  const expenseIds = parts.length
+    ? parts.map((part) => part.expenseId)
+    : txn.refundOfId
+      ? [txn.refundOfId]
+      : []
+  for (const expenseId of expenseIds) {
+    const expense = await uow.findTransaction(expenseId)
+    if (expense && inTree(expense)) return true
+  }
+  return false
+}
+
 /**
  * Grava a finalidade nas tags (RN-01), tudo ou nada, numa só transação do ledger. Só as tags
  * mudam: saldo, fatura, categoria e situação ficam como estão. Quem já está na finalidade pedida
@@ -51,7 +76,7 @@ export async function markTransportPurpose(
       if (!txn) {
         throw new TransportError('TRANSPORT_TXN_NOT_FOUND', 'Gasto não encontrado.', { id })
       }
-      if (txn.categoryId === null || !categoryIds.has(txn.categoryId)) {
+      if (!(await isTransport(uow, txn, categoryIds))) {
         throw new TransportError('TRANSPORT_NOT_TRANSPORT', 'Este gasto não é de transporte.', {
           id,
         })

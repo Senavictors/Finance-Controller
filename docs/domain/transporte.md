@@ -20,9 +20,9 @@ Fica nas tags do lançamento (ADR-034): `trabalho` e `pessoal`; `lazer` é lida 
 
 ## Estornos
 
-- A parte ligada herda a finalidade do gasto original, mesmo de outro ciclo, e abate o `netCents` dele. Gasto devolvido por inteiro sai da lista.
+- A parte ligada herda a finalidade do gasto original e abate o `netCents` dele (gasto de outro ciclo: ver abaixo). Gasto devolvido por inteiro sai da lista.
 - A sobra, e o estorno sem vínculo, usam as próprias tags e aparecem na lista com valor negativo.
-- Devolução neste ciclo de gasto do ciclo anterior conta no total e na finalidade do original, sem item na lista (o id original continua marcável).
+- Devolução neste ciclo de gasto de outro ciclo: se o original tem finalidade, a parte ligada a herda, sem item na lista. Se não tem (ou tem as duas), ela vira um item marcável com o id da devolução, somado à sobra se houver, e vale a finalidade marcada na devolução.
 
 ## Dias presenciais
 
@@ -44,13 +44,13 @@ status     = OK, WARN a partir de 80%, OVER a partir de 100%
 A conta por dia supõe que o resto do teto vai só para o trabalho.
 
 - `null` sem teto (`remaining`, `status`, por dia, cabem), sem regra (por dia, média, cabem) ou sem dias que faltam (por dia). A média é `null` sem dias passados ou sem gasto de trabalho positivo. Se a média arredondar para zero, `cabem` é `null`.
-- Na média, o gasto vale na data do gasto e já líquido: um estorno posterior tira o valor dela. Devolução de gasto de outro ciclo vale na data da devolução.
+- Na média, o gasto vale na data do gasto e já líquido: um estorno posterior tira o valor dela. A parte de devolução de gasto de outro ciclo vale na data da devolução.
 - `isPartial`: há item a marcar com data antes de hoje. `pendingCount`: itens a marcar.
 - **Sugestão**: data presencial sugere `trabalho`, as outras `pessoal`. Nada é gravado nem entra na média sem confirmação.
 
 ## Marcar
 
-`markTransportPurpose` recebe de 1 a 100 itens sem id repetido e roda numa única `runInTransaction`, em ordem de id. Cada lançamento precisa ser do usuário e estar na árvore `transporte`; um id inválido derruba o lote. Quem já está na finalidade pedida não é regravado. Só as tags mudam (também em conciliado e em compra no cartão), como edição do usuário (`userLocked.tags`). `changed[].previous` serve para desfazer.
+`markTransportPurpose` recebe de 1 a 100 itens sem id repetido e roda numa única `runInTransaction`, em ordem de id. Cada lançamento precisa ser do usuário e estar na árvore `transporte`, ou ser devolução ligada a um gasto dela; um id inválido derruba o lote. Quem já está na finalidade pedida não é regravado. Só as tags mudam (também em conciliado e em compra no cartão), como edição do usuário (`userLocked.tags`). `changed[].previous` serve para desfazer.
 
 ## Como chamar
 
