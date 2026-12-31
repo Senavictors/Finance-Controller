@@ -28,6 +28,7 @@ Documentos do 1.x movidos para cá; descrevem o comportamento antigo e serão re
 - [`captura.md`](captura.md) — sintaxe do quick-add, valor, data, conta e confiança (F2-01)
 - [`merchants.md`](merchants.md) — chave de estabelecimento, memória de categoria e conta, sugestões (F2-02)
 - [`regras-e-merchants.md`](regras-e-merchants.md) — limpeza de descrição e motor de regras (F4-03)
+- [`transporte.md`](transporte.md) — teto do ciclo, valor por dia presencial e finalidade trabalho/pessoal (EX-37)
 
 ## Planejados do 2.0 (nascem sob demanda, por módulo)
 

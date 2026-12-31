@@ -1,7 +1,7 @@
 ---
 estado: real
-fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20, 21, 22 e 24); decisões em ADR-025 e ADR-033
-ultima-revisao: 2026-12-28
+fonte: src/app/api/mcp/route.ts, src/server/modules/tools/ (tasks FC2-EX-01, 02, 04, 11, 12, 14, 20, 21, 22, 24 e 37); decisões em ADR-025, ADR-033 e ADR-034
+ultima-revisao: 2026-12-31
 ---
 
 # MCP (conector do Claude)
@@ -31,7 +31,7 @@ Erros de regra voltam como resultado da tool com `isError: true` e mensagem em p
 
 ### Tools por domínio (FC2-EX-02)
 
-O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 115 tools (47 de leitura e 68 de escrita): as 6 da tabela acima e 109 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
+O conector é a interface principal do dono: toda função do app tem leitura, criação, alteração e exclusão por tool. São 117 tools (48 de leitura e 69 de escrita): as 6 da tabela acima e 111 de domínio, que ficam em `src/server/modules/tools/domains/`, cada uma com o seu `*-deps.ts` (ligação aos serviços) e teste. Regra do projeto: nenhuma função nova é concluída sem as tools correspondentes.
 
 | Domínio | Arquivo | Tools |
 | --- | --- | --- |
@@ -48,7 +48,19 @@ O conector é a interface principal do dono: toda função do app tem leitura, c
 | Ritual semanal | `domains/ritual.ts` | `consultar_ritual` |
 | Estornos e reembolsos | `domains/estornos.ts` | `sugerir_vinculos_de_estorno`, `aplicar_vinculos_de_estorno`, `vincular_estorno`, `desvincular_estorno` |
 | Análises de recorrência | `domains/recorrencias.ts` | `sugerir_recorrencias`, `resumo_das_recorrencias`, `dispensar_sugestao_de_recorrencia`, `desfazer_dispensa_de_recorrencia` |
+| Transporte | `domains/transporte.ts` | `consultar_transporte`, `marcar_finalidade_de_transporte` |
 | Visões (análise e plano) | `domains/visoes.ts` | `analise_detalhada`, `relatorio_por_categoria`, `consultar_plano`, `listar_categorias` |
+
+### Transporte (FC2-EX-37)
+
+Regras em [`../domain/transporte.md`](../domain/transporte.md) e ADR-034; as tools usam os mesmos casos de uso da tela Hoje.
+
+| Tool | Argumentos | Resposta |
+| --- | --- | --- |
+| `consultar_transporte` | nenhum | `hoje`, `ciclo`, `teto`, `situacao` (`OK`, `WARN` ou `OVER`), `gasto`, `gastoHoje`, `resta`, `porFinalidade` (`trabalho`, `pessoal`, `aMarcar`), `diasPresenciais`, `porDiaPresencial`, `mediaPorDiaDeTrabalho`, `diasQueCabem`, `mediaParcial`, `quantidadeAMarcar` e `gastos` (`id`, `data`, `descricao`, `valor`, `finalidade`, `sugestao`), em reais |
+| `marcar_finalidade_de_transporte` | `ids` (1 a 100) e `finalidade` (`trabalho`, `pessoal` ou `null`) | `finalidade` e `alterados` (`id`, `finalidadeAnterior`), tudo ou nada |
+
+A escrita muda só as tags: não passa pela trava de período conferido e não tem `clientRequestId`, porque repetir a mesma marcação não regrava. `sugestao` nunca vira marcação sem o dono dizer a finalidade. Em `importar_lancamentos`, `tags` aceita `trabalho` ou `pessoal` em gasto de transporte.
 
 ### Argumentos acrescentados na FC2-EX-14
 

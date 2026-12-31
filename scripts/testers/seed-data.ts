@@ -47,6 +47,7 @@ type Template = {
   account: keyof typeof ACCOUNTS
   category: string
   kind?: ImportEntryInput['kind']
+  tags?: string[]
 }
 
 const t = (
@@ -58,7 +59,8 @@ const t = (
   account: keyof typeof ACCOUNTS,
   category: string,
   kind?: ImportEntryInput['kind'],
-): Template => ({ slot, days, description, cents, spread, account, category, kind })
+  tags?: string[],
+): Template => ({ slot, days, description, cents, spread, account, category, kind, tags })
 
 const MONTHLY: Template[] = [
   t('salario', [6], 'Salário Sintético', 950_000, 0, 'checking', 'salario-clt', 'income'),
@@ -85,6 +87,30 @@ const MONTHLY: Template[] = [
     'checking',
     'app-taxi',
   ),
+  // Cartão de transporte da Hoje (FC2-EX-37): as corridas acima ficam a marcar; estas, marcadas.
+  t(
+    'transporte-trabalho',
+    [1, 2, 4, 9, 12, 16],
+    'Corrida Exemplo Trabalho',
+    1_800,
+    700,
+    'checking',
+    'app-taxi',
+    undefined,
+    ['trabalho'],
+  ),
+  t(
+    'transporte-pessoal',
+    [2, 18],
+    'Corrida Exemplo Pessoal',
+    1_500,
+    900,
+    'checking',
+    'app-taxi',
+    undefined,
+    ['pessoal'],
+  ),
+  t('bilhete', [1, 21], 'Recarga de Bilhete Exemplo', 2_000, 0, 'checking', 'transporte'),
   t('farmacia', [10, 24], 'Farmácia Exemplo', 3_500, 6_000, 'checking', 'farmacia'),
   t('padaria', [2, 8, 14, 20, 28], 'Padaria Exemplo', 900, 1_600, 'wallet', 'hortifruti-padaria'),
   t('lazer', [20], 'Cinema Exemplo', 6_000, 5_000, 'card', 'cinema-shows'),
@@ -110,6 +136,7 @@ export function buildEntries(today: Date): ImportEntryInput[] {
           account: ACCOUNTS[item.account],
           category: item.category,
           description: item.description,
+          ...(item.tags ? { tags: item.tags } : {}),
         })
       }
     }

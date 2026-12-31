@@ -33,9 +33,12 @@ import { calendarDayInZone, getAvailable } from '@/server/modules/budget'
 import { getAvailableDeps } from '@/server/modules/budget/infra/default-deps'
 import { toTxnLine } from '@/server/modules/reports'
 import { getFinancialReport, listReportTxns } from '@/server/modules/reports/service'
+import { getTransportOverview } from '@/server/modules/transport'
+import { getTransportDeps } from '@/server/modules/transport/infra/default-deps'
 
 import { AvailablePanel } from './_components/available-panel'
 import { RitualCard } from './_components/ritual-card'
+import { TransportCard } from './_components/transport-card'
 
 export const metadata: Metadata = { title: 'Hoje' }
 
@@ -46,6 +49,17 @@ async function loadAvailable(userId: string) {
     return await getAvailable(userId, { today }, getAvailableDeps())
   } catch (error) {
     console.error('[hoje] disponível falhou:', error instanceof Error ? error.name : 'unknown')
+    return null
+  }
+}
+
+/** Falha só omite o cartão de transporte. */
+async function loadTransport(userId: string) {
+  try {
+    const today = calendarDayInZone(new Date())
+    return await getTransportOverview(userId, { today }, getTransportDeps())
+  } catch (error) {
+    console.error('[hoje] transporte falhou:', error instanceof Error ? error.name : 'unknown')
     return null
   }
 }
@@ -75,8 +89,9 @@ export default async function HojePage() {
   const today = todayInBusinessZone()
   const month = today.slice(0, 7)
   const bounds = monthBounds(month)
-  const [available, ritual, monthReport, yearReport, around] = await Promise.all([
+  const [available, transport, ritual, monthReport, yearReport, around] = await Promise.all([
     loadAvailable(session.userId),
+    loadTransport(session.userId),
     loadRitual(session.userId),
     getFinancialReport(session.userId, bounds),
     getFinancialReport(session.userId, { from: `${shiftMonth(month, -11)}-01`, to: bounds.to }),
@@ -86,15 +101,24 @@ export default async function HojePage() {
     }),
   ])
 
+  // Sem nenhum lançamento, o cartão de transporte só aparece quando já há teto.
+  const empty = yearReport.totals.count === 0
+  const transportCard =
+    transport && (!empty || transport.limitCents !== null) ? (
+      <TransportCard overview={transport} />
+    ) : null
   const availablePanel = available ? (
-    <AvailablePanel view={available} />
+    <AvailablePanel view={available} transport={transportCard} />
   ) : (
-    <Banner tone="pend" title="Disponível indisponível agora">
-      Não foi possível calcular quanto você pode gastar. Recarregue a página em instantes.
-    </Banner>
+    <div className="flex flex-col gap-6">
+      <Banner tone="pend" title="Disponível indisponível agora">
+        Não foi possível calcular quanto você pode gastar. Recarregue a página em instantes.
+      </Banner>
+      {transportCard}
+    </div>
   )
 
-  if (yearReport.totals.count === 0) {
+  if (empty) {
     return (
       <>
         <ScreenHeader title="Hoje" />

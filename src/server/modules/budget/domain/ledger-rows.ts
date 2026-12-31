@@ -23,6 +23,9 @@ export interface BudgetLedgerRow {
     excludeFromBudget: boolean
     categoryId?: string | null
     amount?: number
+    /** Gasto original e as tags dele (finalidade do transporte); o Flex não os lê. */
+    id?: string
+    tags?: readonly string[]
   } | null
   /** Partes do reembolso dividido; `seriesId` é do gasto (ocorrência fixa não abate o flex). */
   allocations?: ReadonlyArray<{
@@ -33,6 +36,7 @@ export interface BudgetLedgerRow {
       excludeFromBudget: boolean
       categoryId?: string | null
       seriesId?: string | null
+      tags?: readonly string[]
     }
   }>
   /** Tags, descrição e tipo da conta identificam o estorno importado, que não tem `refundOfId`. */

@@ -14,6 +14,8 @@ Branch de trabalho: `main` (sem push desde o bootstrap; tag local `fc-1.x-final`
 
 **FC2-EX-01 (2026-12-23, branch `feat/fc2-painel-claude`)**: fora das fases, a pedido do dono (ADR-033, proposto). Entregue: importação por lote normalizado (`src/server/modules/imports`, `npm run import:batch`), relatórios e diagnóstico (`src/server/modules/reports`), servidor MCP com escrita opcional (`/api/mcp`, `src/server/modules/tools`), telas Hoje, Lançamentos e Mais > Análise, shell largo no desktop. Hospedagem passa a ser Railway. Os dados reais do dono ficam só em `private/` e no banco.
 
+**FC2-EX-37 (2026-12-31)**: cartão de transporte na Hoje (módulo `src/server/modules/transport`), com teto vindo da linha de orçamento de `transporte`, valor por dia presencial e finalidade trabalho/pessoal gravada em tags (ADR-034). Conector com 117 tools. Feita localmente, ainda não publicada. Pendências com o dono: devolução neste ciclo de gasto a marcar de outro ciclo aparece em "A marcar" sem item na lista; aviso e "Desfazer" não chegam ao leitor de tela com o sheet aberto (FC2-EX-39).
+
 ## Iniciativas ativas
 
 - **Finance Controller 2.0** — fases F0 a F7 em `PLANS.md`; especificação em `docs/product/especificacao-fc2.md`. F0 com código concluído; **F1 em execução** (FC2-F1-01 ledger e FC2-F1-07 categorias na onda 1). Skill `.claude/skills/executar-fase/`.

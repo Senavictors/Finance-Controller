@@ -29,6 +29,7 @@ import { DIVIDAS_RENDA_TOOLS, type DividasRendaDeps } from './domains/dividas-re
 import { PLANEJAMENTO_TOOLS, type PlanejamentoDeps } from './domains/planejamento'
 import { REGRAS_TOOLS, type RegrasDeps } from './domains/regras'
 import { RELATORIOS_TOOLS, type RelatoriosDeps } from './domains/relatorios'
+import { TRANSPORTE_TOOLS, type TransporteDeps } from './domains/transporte'
 import {
   CONFIRM_DUPLICATES_HELP,
   MAX_CONFIRMED,
@@ -82,7 +83,9 @@ const entrySchema = z.object({
   tags: z
     .array(z.string())
     .optional()
-    .describe('Forma de pagamento como tag: "credito", "debito" ou "pix".'),
+    .describe(
+      'Forma de pagamento como tag: "credito", "debito" ou "pix". Em gasto de transporte, aceita também a finalidade: "trabalho" ou "pessoal".',
+    ),
   notes: z.string().nullish(),
 })
 
@@ -232,6 +235,7 @@ export interface DomainDeps {
   visoes: VisoesDeps
   estornos: EstornosDeps
   recorrencias: RecorrenciasDeps
+  transporte: TransporteDeps
 }
 
 export interface ToolDefinition {
@@ -596,6 +600,7 @@ const ALL_TOOLS: readonly ToolDefinition[] = [
   ...fromDomain('visoes', VISOES_TOOLS),
   ...fromDomain('estornos', ESTORNOS_TOOLS),
   ...fromDomain('recorrencias', RECORRENCIAS_TOOLS),
+  ...fromDomain('transporte', TRANSPORTE_TOOLS),
 ]
 
 export const TOOLS: readonly ToolDefinition[] = ALL_TOOLS.map(withPeriodLock)

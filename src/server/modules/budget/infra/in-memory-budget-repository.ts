@@ -54,6 +54,25 @@ export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore
       .filter((line) => line.cycleId === cycleId && owns(userId, cycleId))
       .map((line) => ({ ...line }))
 
+  /** Como o join do Prisma: traz as tags do gasto original que estiver no store. */
+  const withExpenseTags = (userId: string, row: BudgetLedgerRow): BudgetLedgerRow => {
+    const tagsOf = (id: string | undefined) =>
+      store.transactions.find((item) => item.userId === userId && item.id === id)?.tags
+    const original = tagsOf(row.refundOf?.id)
+    return {
+      ...row,
+      ...(row.refundOf && original ? { refundOf: { tags: original, ...row.refundOf } } : {}),
+      ...(row.allocations
+        ? {
+            allocations: row.allocations.map((part) => {
+              const tags = tagsOf(part.expenseId)
+              return tags ? { ...part, expense: { tags, ...part.expense } } : part
+            }),
+          }
+        : {}),
+    }
+  }
+
   const repo: BudgetRepository = {
     async getSettings(userId) {
       return store.settings.get(userId) ?? { cycleMode: 'INCOME_CYCLE', cushionCents: 0 }
@@ -155,7 +174,8 @@ export function createInMemoryBudgetRepository(seed: Partial<InMemoryBudgetStore
           delete copy.isCardInstallment
           delete copy.seriesId
           delete copy.refundOfSeriesId
-          return isDueInstallment(row) ? { ...copy, status: 'PENDING' as const } : copy
+          const hydrated = withExpenseTags(userId, copy)
+          return isDueInstallment(row) ? { ...hydrated, status: 'PENDING' as const } : hydrated
         })
     },
   }

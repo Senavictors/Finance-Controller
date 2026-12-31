@@ -227,14 +227,27 @@ export function createPrismaBudgetRepository(db: PrismaClient): BudgetRepository
           status: true,
           excludeFromBudget: true,
           refundOf: {
-            select: { kind: true, excludeFromBudget: true, categoryId: true, amount: true },
+            select: {
+              id: true,
+              kind: true,
+              excludeFromBudget: true,
+              categoryId: true,
+              amount: true,
+              tags: true,
+            },
           },
           refundAllocations: {
             select: {
               expenseId: true,
               amountCents: true,
               expense: {
-                select: { kind: true, excludeFromBudget: true, categoryId: true, seriesId: true },
+                select: {
+                  kind: true,
+                  excludeFromBudget: true,
+                  categoryId: true,
+                  seriesId: true,
+                  tags: true,
+                },
               },
             },
           },

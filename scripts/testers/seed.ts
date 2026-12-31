@@ -377,6 +377,8 @@ export async function seedTesters(): Promise<void> {
     ['FLEX', 'Mercado', 'supermercado', 90_000],
     ['FLEX', 'Restaurantes', 'restaurantes', 40_000],
     ['FLEX', 'Transporte por aplicativo', 'app-taxi', 30_000],
+    // Teto do cartão de transporte da Hoje (FC2-EX-37): a linha da categoria mãe.
+    ['FLEX', 'Transporte', 'transporte', 100_000],
   ] as const
   for (const [bucket, label, category, plannedCents] of lines) {
     const current = await getBudgetCycle(userId, { today: todayIso }, budgetDeps)

@@ -83,6 +83,9 @@ const ALLOWED = [
   'components/planejar/recurring-section.tsx',
   'app/(app)/hoje/page.tsx',
   'app/(app)/hoje/_components/cash-chart.tsx',
+  // Transporte: o texto passa por `Sensitive`; o `aria-label` do chip troca o valor no modo oculto.
+  'app/(app)/hoje/_components/transport-card.tsx',
+  'app/(app)/hoje/_components/transport-view.ts',
   'app/(app)/mais/analise/page.tsx',
   'app/(app)/mais/contas/account-ui.ts',
   'app/(app)/mais/contas/reconcile-ui.ts',

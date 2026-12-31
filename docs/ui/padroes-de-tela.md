@@ -1,7 +1,7 @@
 ---
 estado: planejado
 fonte: docs/product/especificacao-fc2.md
-ultima-revisao: 2026-12-29
+ultima-revisao: 2026-12-31
 ---
 
 # Padrões de tela
@@ -49,6 +49,16 @@ Estado desta subseção: implementado, sem verificação em navegador. Código e
 - Abaixo continua o painel de análise do mês (FC2-EX-01). `loading.tsx` e `error.tsx` cobrem carregamento e erro.
 
 Ainda não entregue (itens da lista abaixo): ritual e sequência, contas, "Confirmar recebimento", gráfico de ritmo (só a barra), tooltip no gráfico de caixa, convite para criar a primeira conta e cache com selo de defasagem.
+
+### Cartão de transporte (FC2-EX-37)
+
+Estado: implementado; conferido em navegador no ambiente de testadores, sem aparelho real. Números de `getTransportOverview` (ver [`../domain/transporte.md`](../domain/transporte.md)); a tela não soma.
+
+**Ordem dos blocos da Hoje no celular:** 1. hero; 2. transporte; 3. vence em breve; 4. caixa projetado e caixa no fim do ciclo; 5. ritual; 6. análise do mês. A partir de 1024px, hero, transporte e vencimentos ficam na coluna da esquerda e o caixa na da direita.
+
+- **Cartão** (slot `transport` do `AvailablePanel`), estados nesta ordem: sem teto (gasto, divisão e "Definir teto"; some sem teto e sem gasto); acima do teto ("Passou R$ X do teto", sem valor por dia); sem regra de renda ("Restam R$ X do teto"); sem dia presencial até o fim do ciclo; normal (valor por dia presencial, dias que faltam e gasto de hoje, barra com o marcador do dia, divisão Trabalho, Pessoal e A marcar, média e dias que cabem). "Perto do teto" e "O teto acabou" vão em texto, não só na cor. Sem média, a linha dela some. Botão "Marcar N gastos" ou "Ver gastos".
+- **Falhas:** o erro da engine Disponível não tira o cartão; o erro do transporte tira só o cartão e o log leva só o nome do erro. Sem nenhum lançamento, aparece quando há teto.
+- **Sheet "Gastos de transporte"** (`snap="tall"`): premissa da conta por dia, "Aceitar N sugestões" (até 100 por vez), `Segmented` "A marcar" e "Todos", grupos por dia (o mais recente primeiro) com "dia presencial" e a sugestão em texto, dois `Chip` por item. Um toque salva e tocar no selecionado limpa; a sugestão não aparece como seleção. Resposta otimista, um envio por item de cada vez, toast com "Desfazer" no toque único e no lote.
 
 ### Alvo completo
 
